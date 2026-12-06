@@ -32,10 +32,14 @@ func (h *Handler) onDBGetMailList(_ gnetsrv.Session, _ uint32, body []byte) ([]b
 			return nil
 		}
 		for i := range mb.Mails {
-			res.MailList = append(res.MailList, mb.Mails[i].Header)
+			hdr := mb.Mails[i].Header
+			normalizeMailHeaderTime(&hdr)
+			res.MailList = append(res.MailList, hdr)
 		}
 		for i := range mb.SysMails {
-			res.MailList = append(res.MailList, mb.SysMails[i].Header)
+			hdr := mb.SysMails[i].Header
+			normalizeMailHeaderTime(&hdr)
+			res.MailList = append(res.MailList, hdr)
 		}
 		return nil
 	})

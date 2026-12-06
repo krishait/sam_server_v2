@@ -138,7 +138,7 @@ func DeliverSystemMail(st *store.Store, receiverRoleID int64, senderName, title,
 				Id:         mailID,
 				Sender:     0,
 				SenderType: 2, // 2 = GM/System text mail
-				Receiver:   int64(now) + 30*86400, // SysMails store expiry unix timestamp in Receiver
+				Receiver:   int64(now),
 				Title:      uproto.EncodeUTF16LE(title),
 				SendTime:   now,
 				Attribute:  1, // bit 0 = unread
@@ -180,6 +180,14 @@ func clearMailAttachments(m *uproto.Mail) {
 
 func mailHasAttachments(m *uproto.Mail) bool {
 	return len(m.AttachObjs) > 0 || m.AttachMoney > 0 || m.AttachBindCash > 0 || m.AttachExp > 0 || m.AttachCash > 0
+}
+
+// normalizeMailHeaderTime repairs legacy stored MailHeader.Receiver values
+// that held a role ID instead of a receive/read Unix timestamp.
+func normalizeMailHeaderTime(hdr *uproto.MailHeader) {
+	if hdr.Receiver < 1_000_000_000 && hdr.SendTime > 0 {
+		hdr.Receiver = int64(hdr.SendTime)
+	}
 }
 
 func emptyDeltaVdata(src *uproto.VitalRoleData) uproto.VitalRoleData {
@@ -491,13 +499,13 @@ func (h *Handler) onDBSendMail(_ gnetsrv.Session, _ uint32, body []byte) ([]byte
 		if m.Header.SendTime == 0 {
 			m.Header.SendTime = now
 		}
+		// MailHeader.Receiver holds the receive/read Unix timestamp used by the client for expiry.
+		m.Header.Receiver = int64(m.Header.SendTime)
 		if m.Header.SenderType != 0 {
 			m.Header.Id = nextFreeSysMailID(&mb)
-			m.Header.Receiver = int64(now) + 30*86400
 			mb.SysMails = append(mb.SysMails, m)
 		} else {
 			m.Header.Id = nextFreeMailID(&mb)
-			m.Header.Receiver = recvID
 			mb.Mails = append(mb.Mails, m)
 		}
 		mailID := m.Header.Id
@@ -596,13 +604,17 @@ func (h *Handler) onDBGetMail(_ gnetsrv.Session, _ uint32, body []byte) ([]byte,
 		if m == nil {
 			return nil
 		}
-		// Mark read if unread bit was set
-		if m.Header.Attribute&0x01 != 0 {
-			m.Header.Attribute &^= 0x01
+		// Mark read and record read timestamp if unread bit was set
+		if m.Header.Attribute&mailAttrUnread != 0 {
+			m.Header.Attribute &^= mailAttrUnread
+			m.Header.Receiver = int64(h.Now())
+			mb.Timestamp = m.Header.Receiver
 			_ = tx.Put("mailbox", key, encodeMsg(&mb))
 		}
+		mailCopy := *m
+		normalizeMailHeaderTime(&mailCopy.Header)
 		res.Retcode = uint8(uproto.ErrSuccess)
-		res.Mail = *m
+		res.Mail = mailCopy
 		return nil
 	})
 	return encodeMsg(&res), nil
@@ -643,13 +655,15 @@ func (h *Handler) onDBGetMailAttach(_ gnetsrv.Session, _ uint32, body []byte) ([
 		req.Vdata.Bag.BindCash = addBindCashClamped(req.Vdata.Bag.BindCash, m.AttachBindCash)
 		res.Vdata.Bag.Money = req.Vdata.Bag.Money
 		res.Vdata.Bag.BindCash = req.Vdata.Bag.BindCash
+		now := int64(h.Now())
 		res.Exp = m.AttachExp
-		res.NewReceiver = m.Header.Receiver
 		attachCash := m.AttachCash
 
 		clearMailAttachments(m)
 		m.Header.Attribute &^= mailAttrUnread
-		mb.Timestamp = int64(h.Now())
+		m.Header.Receiver = now
+		res.NewReceiver = now
+		mb.Timestamp = now
 		if err := tx.Put("mailbox", key, encodeMsg(&mb)); err != nil {
 			res.Retcode = uproto.ErrDBUnknown
 			return err
@@ -729,6 +743,7 @@ func (h *Handler) onDBGetAllMailAttach(_ gnetsrv.Session, _ uint32, body []byte)
 		}
 		var totalCash int64
 		var bagFull bool
+		claimTime := int64(h.Now())
 		claimSlice := func(mails []uproto.Mail, isSys bool) {
 			for i := range mails {
 				m := &mails[i]
@@ -746,6 +761,7 @@ func (h *Handler) onDBGetAllMailAttach(_ gnetsrv.Session, _ uint32, body []byte)
 				res.MailIds = append(res.MailIds, m.Header.Id)
 				clearMailAttachments(m)
 				m.Header.Attribute &^= mailAttrUnread
+				m.Header.Receiver = claimTime
 				if isSys {
 					res.GmMailHeaders = append(res.GmMailHeaders, m.Header)
 				}
@@ -859,10 +875,10 @@ func (h *Handler) deliverMailWholeServer(tx *store.Tx, baseMail uproto.Mail, lev
 		if m.Header.SenderType == 0 {
 			m.Header.SenderType = 2
 		}
-		m.Header.Receiver = int64(now) + 30*86400
 		if m.Header.SendTime == 0 {
 			m.Header.SendTime = now
 		}
+		m.Header.Receiver = int64(m.Header.SendTime)
 		mb.SysMails = append(mb.SysMails, m)
 		mb.Timestamp = int64(now)
 		if err := tx.Put("mailbox", k, encodeMsg(&mb)); err != nil {
@@ -912,10 +928,10 @@ func (h *Handler) onGMSendMailWholeServer(_ gnetsrv.Session, payload []byte) err
 				if m.Header.SenderType == 0 {
 					m.Header.SenderType = 2
 				}
-				m.Header.Receiver = int64(now) + 30*86400
 				if m.Header.SendTime == 0 {
 					m.Header.SendTime = now
 				}
+				m.Header.Receiver = int64(m.Header.SendTime)
 				mb.SysMails = append(mb.SysMails, m)
 				mb.Timestamp = int64(now)
 				if err := tx.Put("mailbox", k, encodeMsg(&mb)); err != nil {

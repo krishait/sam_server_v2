@@ -219,3 +219,89 @@ func TestDBGetAllMailAttachDedupDeltaAndPartialBagFull(t *testing.T) {
 		t.Fatalf("m3 must retain its unclaimed attachments when bag fills up: %+v", savedMB.SysMails)
 	}
 }
+
+func TestMailHeaderReceiverTimestampLifecycle(t *testing.T) {
+	st, h, sess := openMailTestHandler(t)
+	seedRoleForWaveB(t, st, 100002, "acc_recv", "RecvRole")
+
+	// 1. Player mail via DBSendMail sets Header.Receiver = int64(SendTime), never receiver role ID.
+	smBytes, err := h.HandleRPC(sess, uproto.TypeDBSendMail, 21, encodeMsg(&uproto.DBSendMailReq{
+		Mail: uproto.Mail{
+			Header: uproto.MailHeader{
+				Sender:    100001,
+				Receiver:  100002,
+				Attribute: mailAttrUnread,
+			},
+			Context: uproto.EncodeUTF16LE("hi"),
+		},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var smRes uproto.DBSendMailRes
+	_ = decodeMsg(smBytes, &smRes)
+	if smRes.Retcode != uproto.ErrSuccess || smRes.ReceiverRoleid != 100002 {
+		t.Fatalf("DBSendMail failed: %+v", smRes)
+	}
+
+	// 2. DeliverSystemMail also stores Unix receive time (not now + 30d).
+	sysID, err := DeliverSystemMail(st, 100002, "GM", "Sys", "Body", 100, 0, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Seed an old malformed mail with Receiver == 100002 (small role ID) to verify GetMailList repair.
+	_ = st.WriteTx(func(tx *store.Tx) error {
+		key := uproto.KeyI64(100002)
+		raw, _, _ := tx.Get("mailbox", key)
+		var mb uproto.MailBox
+		_ = decodeMsg(raw, &mb)
+		mb.Mails = append(mb.Mails, uproto.Mail{
+			Header: uproto.MailHeader{
+				Id:        77,
+				Sender:    100001,
+				Receiver:  100002, // legacy bug: roleID instead of timestamp
+				SendTime:  1_796_550_000,
+				Attribute: 0,
+			},
+		})
+		return tx.Put("mailbox", key, encodeMsg(&mb))
+	})
+
+	mlBytes, _ := h.HandleRPC(sess, uproto.TypeDBGetMailList, 22, encodeMsg(&uproto.RoleId{Id: 100002}))
+	var mlRes uproto.DBGetMailListRes
+	_ = decodeMsg(mlBytes, &mlRes)
+	if mlRes.Retcode != uproto.ErrSuccess || len(mlRes.MailList) != 3 {
+		t.Fatalf("expected 3 mails, got %+v", mlRes)
+	}
+	for _, hdr := range mlRes.MailList {
+		if hdr.Id == 77 {
+			if hdr.Receiver != 1_796_550_000 {
+				t.Fatalf("expected normalized Receiver=1796550000 for legacy mail 77, got %d", hdr.Receiver)
+			}
+			continue
+		}
+		if hdr.Receiver != int64(hdr.SendTime) || hdr.Receiver < 1_000_000_000 {
+			t.Fatalf("expected Receiver == SendTime (>=1e9), got mail id=%d recv=%d sendTime=%d",
+				hdr.Id, hdr.Receiver, hdr.SendTime)
+		}
+	}
+
+	// 4. DBGetMail updates Receiver to read timestamp when clearing unread bit.
+	gmBytes, _ := h.HandleRPC(sess, uproto.TypeDBGetMail, 23, encodeMsg(&uproto.MailID{Roleid: 100002, MailId: smRes.MailId}))
+	var gmRes uproto.DBGetMailRes
+	_ = decodeMsg(gmBytes, &gmRes)
+	if gmRes.Retcode != uint8(uproto.ErrSuccess) || gmRes.Mail.Header.Receiver < int64(gmRes.Mail.Header.SendTime) {
+		t.Fatalf("DBGetMail unexpected receiver timestamp: %+v", gmRes)
+	}
+
+	// 5. DBGetMailAttach sets NewReceiver >= SendTime.
+	attBytes, _ := h.HandleRPC(sess, uproto.TypeDBGetMailAttach, 24, encodeMsg(&uproto.DBGetMailAttachReq{
+		MailId: uproto.MailID{Roleid: 100002, MailId: sysID},
+	}))
+	var attRes uproto.DBGetMailAttachRes
+	_ = decodeMsg(attBytes, &attRes)
+	if attRes.Retcode != uproto.ErrSuccess || attRes.NewReceiver < 1_000_000_000 {
+		t.Fatalf("expected valid NewReceiver timestamp, got %+v", attRes)
+	}
+}

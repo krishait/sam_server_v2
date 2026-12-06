@@ -218,10 +218,10 @@ func TestPlayerSendMailUsesSenderNameNotReceiverName(t *testing.T) {
 	}
 	aliceName := uproto.EncodeUTF16LE("Alice")
 	hdr := mlRe.MailList[0]
-	if hdr.Sender != aliceID || hdr.Receiver != bobID ||
+	if hdr.Sender != aliceID || hdr.SendTime <= 1_000_000_000 || hdr.Receiver != int64(hdr.SendTime) ||
 		!bytes.Equal(hdr.SenderName, aliceName) || !bytes.Equal(hdr.Title, aliceName) {
-		t.Fatalf("sender/receiver name mismatch in MailHeader: sender=%d recv=%d title=%x senderName=%x want=%x",
-			hdr.Sender, hdr.Receiver, hdr.Title, hdr.SenderName, aliceName)
+		t.Fatalf("sender/receiver timestamp or name mismatch in MailHeader: sender=%d sendTime=%d recv=%d title=%x senderName=%x want=%x",
+			hdr.Sender, hdr.SendTime, hdr.Receiver, hdr.Title, hdr.SenderName, aliceName)
 	}
 
 	_ = ds.gate.pc.SendProto(uproto.TypeGetMail, &uproto.GetMail{
@@ -236,8 +236,9 @@ func TestPlayerSendMailUsesSenderNameNotReceiverName(t *testing.T) {
 	}
 	if !bytes.Equal(gmRe.Mail.Context, uproto.EncodeUTF16LE("hello bob")) ||
 		!bytes.Equal(gmRe.Mail.Header.SenderName, aliceName) ||
-		!bytes.Equal(gmRe.Mail.Header.Title, aliceName) {
-		t.Fatalf("unexpected GetMailRe content/names: %+v", gmRe.Mail)
+		!bytes.Equal(gmRe.Mail.Header.Title, aliceName) ||
+		gmRe.Mail.Header.Receiver < int64(hdr.SendTime) {
+		t.Fatalf("unexpected GetMailRe content/names/receiver: %+v", gmRe.Mail)
 	}
 
 	// 2. Alice cannot send mail to self -> must return 0x12f and release VDataEndSync.
