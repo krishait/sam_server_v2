@@ -562,40 +562,40 @@ func (m *CoupleManager) HandleRemoveEngagement(gatePeer *PeerConn, body []byte) 
 		return
 	}
 	now := m.nowFunc()
+	flag := msg.Flag
+	if flag == 0 && cm.MarryStatus == marryStateRemoveEngaged {
+		flag = 2
+	}
 	var handle int32
-	switch msg.Flag {
+	switch flag {
 	case 0: // sponsor remove engagement
 		if cm.MarryStatus != marryStateEngagement {
 			reply(uproto.ErrMarryStatus)
 			return
 		}
 		handle = coupleHandleRemoveEngagement
-	case 1: // recover engagement
-		if cm.MarryStatus != marryStateRemoveEngaged {
-			reply(uproto.ErrEngageRecoverMarry)
-			return
-		}
-		if cm.RemoveEngTimeout > 0 && now > cm.RemoveEngTimeout {
-			reply(uproto.ErrEngageRecoverTimeout)
-			return
-		}
-		handle = coupleHandleRecoverEngagement
-	case 2: // confirm remove engagement
+	case 1: // sponsor cancels remove engagement
 		if cm.MarryStatus != marryStateRemoveEngaged {
 			reply(uproto.ErrMarryStatus)
 			return
 		}
 		if msg.Roleid != cm.RemoveEngSponser {
-			reply(uproto.ErrRemoveEngagementFailed)
+			reply(uproto.ErrNotRemoveEngSponsor)
 			return
 		}
-		if now < cm.RemoveEngTimeout {
+		handle = coupleHandleRecoverEngagement
+	case 2: // confirm remove engagement (partner immediate, sponsor after 24h)
+		if cm.MarryStatus != marryStateRemoveEngaged {
+			reply(uproto.ErrMarryStatus)
+			return
+		}
+		if msg.Roleid == cm.RemoveEngSponser && now < cm.RemoveEngTimeout {
 			reply(uproto.ErrRemoveEngagementNotTimeout)
 			return
 		}
 		handle = coupleHandleConfirmRemoveEng
 	default:
-		reply(uproto.ErrMarryStatus)
+		reply(uproto.ErrRemoveEngagementFailed)
 		return
 	}
 
@@ -655,13 +655,7 @@ func (m *CoupleManager) HandleDivorce(gatePeer *PeerConn, body []byte) {
 			return
 		}
 		handle = coupleHandleDivorce
-	case 1: // recover marriage
-		if cm.MarryStatus != marryStateInDivorce {
-			reply(uproto.ErrMarryStatus)
-			return
-		}
-		handle = coupleHandleRecoverMarry
-	case 2: // confirm divorce
+	case 1: // sponsor cancels divorce / recovers marriage
 		if cm.MarryStatus != marryStateInDivorce {
 			reply(uproto.ErrMarryStatus)
 			return
@@ -670,13 +664,19 @@ func (m *CoupleManager) HandleDivorce(gatePeer *PeerConn, body []byte) {
 			reply(uproto.ErrNotDivorceSponsor)
 			return
 		}
-		if now < cm.DivorceTimeout {
+		handle = coupleHandleRecoverMarry
+	case 2: // confirm divorce (partner immediate, sponsor after 24h)
+		if cm.MarryStatus != marryStateInDivorce {
+			reply(uproto.ErrMarryStatus)
+			return
+		}
+		if msg.Roleid == cm.DivorceSponser && now < cm.DivorceTimeout {
 			reply(uproto.ErrDivorceNotTimeout)
 			return
 		}
 		handle = coupleHandleConfirmDivorce
 	default:
-		reply(uproto.ErrMarryStatus)
+		reply(uproto.ErrDivorceFailed)
 		return
 	}
 

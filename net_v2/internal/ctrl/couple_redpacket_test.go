@@ -528,7 +528,7 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
 	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
 
-	// 8. Divorce flow: sponsor -> recover -> re-sponsor -> confirm before timeout -> confirm after timeout.
+	// 8. Divorce flow: sponsor -> non-sponsor cancel rejected -> sponsor recover -> re-sponsor -> sponsor confirm before timeout -> partner immediate confirm.
 	_ = e.gate.pc.SendProto(uproto.TypeDivorce, &uproto.Divorce{Roleid: romeoID, Flag: 0, UclientSid: uint32(romeoID)})
 	div1Fr := e.waitGate(t, uproto.TypeDivorceRe)
 	var div1 uproto.DivorceRe
@@ -540,6 +540,15 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 	_ = e.waitLine(t, uproto.TypeMarryInfoNotify)
 	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
 	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
+
+	// Non-sponsor attempting to cancel divorce (Flag=1) -> ErrNotDivorceSponsor (461).
+	_ = e.gate.pc.SendProto(uproto.TypeDivorce, &uproto.Divorce{Roleid: julietID, Flag: 1, UclientSid: uint32(julietID)})
+	divNonSpCancelFr := e.waitGate(t, uproto.TypeDivorceRe)
+	var divNonSpCancel uproto.DivorceRe
+	_ = divNonSpCancel.Decode(gnet.NewReader(divNonSpCancelFr.payload))
+	if divNonSpCancel.Retcode != uproto.ErrNotDivorceSponsor {
+		t.Fatalf("expected ErrNotDivorceSponsor (461) on non-sponsor cancel, got %+v", divNonSpCancel)
+	}
 
 	_ = e.gate.pc.SendProto(uproto.TypeDivorce, &uproto.Divorce{Roleid: romeoID, Flag: 1, UclientSid: uint32(romeoID)})
 	divRecFr := e.waitGate(t, uproto.TypeDivorceRe)
@@ -561,7 +570,7 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
 	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
 
-	// Confirm before timeout -> ErrDivorceNotTimeout (463)
+	// Sponsor confirm before timeout -> ErrDivorceNotTimeout (463)
 	_ = e.gate.pc.SendProto(uproto.TypeDivorce, &uproto.Divorce{Roleid: romeoID, Flag: 2, UclientSid: uint32(romeoID)})
 	divEarlyFr := e.waitGate(t, uproto.TypeDivorceRe)
 	var divEarly uproto.DivorceRe
@@ -570,14 +579,13 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 		t.Fatalf("expected ErrDivorceNotTimeout (463), got %+v", divEarly)
 	}
 
-	// Advance fake time past 24h cooldown and confirm divorce -> MarryStatus=0 & couple removed.
-	fakeNow += 25 * 3600
-	_ = e.gate.pc.SendProto(uproto.TypeDivorce, &uproto.Divorce{Roleid: romeoID, Flag: 2, UclientSid: uint32(romeoID)})
+	// Other spouse (Juliet) confirms mutual divorce (Flag=2) immediately before 24h -> MarryStatus=0 & couple removed.
+	_ = e.gate.pc.SendProto(uproto.TypeDivorce, &uproto.Divorce{Roleid: julietID, Flag: 2, UclientSid: uint32(julietID)})
 	divConfFr := e.waitGate(t, uproto.TypeDivorceRe)
 	var divConf uproto.DivorceRe
 	_ = divConf.Decode(gnet.NewReader(divConfFr.payload))
 	if divConf.Retcode != uproto.ErrSuccess {
-		t.Fatalf("expected Divorce confirm success, got %+v", divConf)
+		t.Fatalf("expected immediate partner Divorce confirm success, got %+v", divConf)
 	}
 	confNotFr := e.waitLine(t, uproto.TypeMarryInfoNotify)
 	var confNot uproto.MarryInfoNotify
@@ -592,7 +600,7 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 		t.Fatalf("expected 0 cached couples after divorce, got %d", e.ctrl.couples.Count())
 	}
 
-	// 9. Engage again + RemoveEngagement sponsor -> recover -> confirm.
+	// 9. Engage again + RemoveEngagement sponsor -> non-sponsor cancel rejected -> early sponsor confirm rejected -> after 24h confirm.
 	_ = e.line.pc.SendProto(uproto.TypeGetEngagedRequest, &uproto.GetEngagedRequest{Requestor: romeoID, Target: julietID})
 	replyProxyRPCOnPeer(t, e.gate, &e.stashG, uproto.TypeGetEngagedNotify, 0)
 	replyProxyRPCOnPeer(t, e.line, &e.stashL, uproto.TypeGetEngage, 1)
@@ -613,6 +621,22 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 	_ = e.waitLine(t, uproto.TypeMarryInfoNotify)
 	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
 	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
+
+	_ = e.gate.pc.SendProto(uproto.TypeRemoveEngagement, &uproto.RemoveEngagement{Roleid: julietID, Flag: 1, UclientSid: uint32(julietID)})
+	rmNonSpFr := e.waitGate(t, uproto.TypeRemoveEngagementRe)
+	var rmNonSp uproto.RemoveEngagementRe
+	_ = rmNonSp.Decode(gnet.NewReader(rmNonSpFr.payload))
+	if rmNonSp.Retcode != uproto.ErrNotRemoveEngSponsor {
+		t.Fatalf("expected ErrNotRemoveEngSponsor (459) on non-sponsor cancel, got %+v", rmNonSp)
+	}
+
+	_ = e.gate.pc.SendProto(uproto.TypeRemoveEngagement, &uproto.RemoveEngagement{Roleid: romeoID, Flag: 2, UclientSid: uint32(romeoID)})
+	rmEarlyFr := e.waitGate(t, uproto.TypeRemoveEngagementRe)
+	var rmEarly uproto.RemoveEngagementRe
+	_ = rmEarly.Decode(gnet.NewReader(rmEarlyFr.payload))
+	if rmEarly.Retcode != uproto.ErrRemoveEngagementNotTimeout {
+		t.Fatalf("expected ErrRemoveEngagementNotTimeout (454), got %+v", rmEarly)
+	}
 
 	fakeNow += 25 * 3600
 	_ = e.gate.pc.SendProto(uproto.TypeRemoveEngagement, &uproto.RemoveEngagement{Roleid: romeoID, Flag: 2, UclientSid: uint32(romeoID)})

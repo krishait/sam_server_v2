@@ -82,6 +82,7 @@ const (
 	ErrMarryOpCD                  int32 = 456
 	ErrTargetMarryOpCD            int32 = 457
 	ErrMarryStatus                int32 = 458
+	ErrNotRemoveEngSponsor        int32 = 459
 	ErrMarryRefuse                int32 = 460
 	ErrNotDivorceSponsor          int32 = 461
 	ErrEngageRecoverMarry         int32 = 462
