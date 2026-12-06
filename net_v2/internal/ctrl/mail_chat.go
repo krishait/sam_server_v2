@@ -299,6 +299,10 @@ func (s *Server) handlePublicChat(p *PeerConn, body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	if msg.Channel == 2 && s.teams != nil {
+		s.teams.HandlePublicTeamChat(&msg)
+		return
+	}
 	var name []byte
 	vip := msg.SrcVip
 	if online, ok := s.roles.GetOnline(msg.Roleid); ok {

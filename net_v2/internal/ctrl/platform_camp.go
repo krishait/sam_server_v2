@@ -836,6 +836,22 @@ func (m *PlatformManager) OnPlayerLogout(roleID int64, _ []byte) {
 	}
 }
 
+func (m *PlatformManager) OnTeamDismissedOrLeft(roleID, _ int64) {
+	m.mu.Lock()
+	removed := m.removeRoleLocked(roleID, -1, 0)
+	m.mu.Unlock()
+	if len(removed) > 0 && !m.srv.cfg.CentralCS && m.srv.CanCross() {
+		for _, qk := range removed {
+			_ = m.srv.central.SendProto(uproto.TypePlatformPlayerLeave, &uproto.PlatformPlayerLeave{
+				ClusterID:    m.srv.cfg.ClusterID,
+				PlatformType: qk.PlatformType,
+				TID:          qk.TID,
+				Roleid:       roleID,
+			})
+		}
+	}
+}
+
 func (m *PlatformManager) HandleDeQueueNotify(body []byte) {
 	var msg uproto.PlatformDeQueueNotify
 	if err := decodeProto(body, &msg); err != nil {

@@ -556,11 +556,13 @@ func (s *Server) handleInstanceCreateRequest(p *PeerConn, body []byte) {
 		msg.From, msg.WorldType, msg.TID, msg.Roleid, msg.TeamID, len(msg.RoleList), targetLine, re.Retcode, re.InstanceID)
 	if msg.From == 0 && msg.Roleid > 0 {
 		sendToCreatorLine(uproto.TypeInstanceCreateRe, re)
-		if re.Retcode == 0 && re.InstanceID > 0 {
-			reason := int32(10)
-			if (hasTempl && templ.InstanceType == 5) || msg.WorldType == 5 {
-				reason = 16
-			}
+	}
+	if re.Retcode == 0 && re.InstanceID > 0 {
+		reason := int32(10)
+		if (hasTempl && templ.InstanceType == 5) || msg.WorldType == 5 {
+			reason = 16
+		}
+		if msg.From == 0 && msg.Roleid > 0 {
 			sendToCreatorLine(uproto.TypePlayerChangeLine, &uproto.PlayerChangeLine{
 				Roleid:     msg.Roleid,
 				UclientSid: uclientSID,
@@ -570,22 +572,25 @@ func (s *Server) handleInstanceCreateRequest(p *PeerConn, body []byte) {
 				Reason:     reason,
 			})
 		}
-	}
-	if re.Retcode == 0 && re.InstanceID > 0 && len(msg.RoleList) > 0 {
-		reason := int32(10)
-		if (hasTempl && templ.InstanceType == 5) || msg.WorldType == 5 {
-			reason = 16
+		var memberIDs []int64
+		if len(msg.RoleList) > 0 {
+			memberIDs = make([]int64, 0, len(msg.RoleList))
+			for _, mem := range msg.RoleList {
+				memberIDs = append(memberIDs, mem.Roleid)
+			}
+		} else if msg.TeamID > 0 && s.teams != nil {
+			memberIDs = s.teams.MemberIDs(msg.TeamID)
 		}
-		for _, mem := range msg.RoleList {
-			if mem.Roleid <= 0 || (msg.From == 0 && mem.Roleid == msg.Roleid) {
+		for _, mid := range memberIDs {
+			if mid <= 0 || (msg.From == 0 && mid == msg.Roleid) {
 				continue
 			}
-			mo, mOnline := s.roles.GetOnline(mem.Roleid)
+			mo, mOnline := s.roles.GetOnline(mid)
 			if !mOnline || mo.LineID <= 0 {
 				continue
 			}
 			_ = s.lines.SendProtoToLine(mo.LineID, uproto.TypePlayerChangeLine, &uproto.PlayerChangeLine{
-				Roleid:     mem.Roleid,
+				Roleid:     mid,
 				UclientSid: mo.UclientSid,
 				LineID:     targetLine,
 				WorldPos:   uproto.UCoordinate{WorldID: re.InstanceID},

@@ -830,6 +830,9 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 			msg.LoginIP = sess.LoginIP
 		}
 	}
+	if msg.TeamID == 0 && s.teams != nil {
+		msg.TeamID = s.teams.TeamIDOf(msg.Roleid)
+	}
 
 	s.roles.SetPending(&PendingLogin{
 		RoleID:       msg.Roleid,
@@ -980,6 +983,9 @@ func (s *Server) handlePlayerLoginRe(_ *PeerConn, lineID int32, body []byte) {
 			}
 			s.roles.mu.Unlock()
 			s.broadcastOnlineNum()
+			if s.teams != nil {
+				s.teams.OnRoleLineChanged(msg.Roleid, useLine)
+			}
 		}
 		re := &uproto.PlayerChangeLineRe{
 			Retcode:    msg.Result,
@@ -1072,6 +1078,9 @@ func (s *Server) handleEnterWorld(p *PeerConn, body []byte) {
 		go s.postOffice.CheckMailOnLogin(msg.Roleid, p.sid, msg.UclientSid)
 	}
 	go s.onRoleLeagueOnline(msg.Roleid)
+	if s.teams != nil {
+		s.teams.OnRoleEnterWorld(msg.Roleid)
+	}
 }
 
 func (s *Server) handleStatusAnnounce(p *PeerConn, body []byte) {
@@ -1088,6 +1097,9 @@ func (s *Server) handleStatusAnnounce(p *PeerConn, body []byte) {
 	}
 	if online, ok := s.roles.RemoveOnline(sess.RoleID); ok {
 		s.onRoleLeagueOffline(sess.RoleID)
+		if s.teams != nil {
+			s.teams.OnRoleOffline(sess.RoleID)
+		}
 		if s.platform != nil {
 			s.platform.OnPlayerLogout(sess.RoleID, sess.AccountID)
 		}
@@ -1157,6 +1169,13 @@ func (s *Server) handleSyncRoleData(body []byte) {
 	if s.pvpLadder != nil {
 		s.pvpLadder.UpdateRoleMeta(msg.Roleid, name, msg.Prof, gender, msg.VipLevel, 0)
 	}
+	if s.teams != nil {
+		var lid int64
+		if c, ok := s.roles.GetCached(msg.Roleid); ok {
+			lid = c.Info.LeagueId
+		}
+		s.teams.OnRoleSyncData(msg.Roleid, msg.Prof, msg.Level, lid)
+	}
 }
 
 func (s *Server) handlePlayerLogoutFromLine(_ *PeerConn, body []byte) {
@@ -1166,6 +1185,9 @@ func (s *Server) handlePlayerLogoutFromLine(_ *PeerConn, body []byte) {
 	}
 	if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
 		s.onRoleLeagueOffline(msg.Roleid)
+		if s.teams != nil {
+			s.teams.OnRoleOffline(msg.Roleid)
+		}
 		if s.platform != nil {
 			s.platform.OnPlayerLogout(msg.Roleid, online.AccountID)
 		}
@@ -1192,6 +1214,9 @@ func (s *Server) handleDisconnectPlayerFromLine(_ *PeerConn, body []byte) {
 	}
 	if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
 		s.onRoleLeagueOffline(msg.Roleid)
+		if s.teams != nil {
+			s.teams.OnRoleOffline(msg.Roleid)
+		}
 		if s.platform != nil {
 			s.platform.OnPlayerLogout(msg.Roleid, online.AccountID)
 		}
@@ -1255,6 +1280,9 @@ func (s *Server) handlePlayerOfflineRe(_ *PeerConn, body []byte) {
 	}
 	if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
 		s.onRoleLeagueOffline(msg.Roleid)
+		if s.teams != nil {
+			s.teams.OnRoleOffline(msg.Roleid)
+		}
 		s.lines.AddPlayer(online.LineID, -1)
 		s.broadcastOnlineNum()
 	}
@@ -1384,6 +1412,9 @@ func (s *Server) onGateDisconnectedCleanup(gateSID uint32) {
 	}
 	for _, online := range removedRoles {
 		s.onRoleLeagueOffline(online.RoleID)
+		if s.teams != nil {
+			s.teams.OnRoleOffline(online.RoleID)
+		}
 		if s.platform != nil {
 			s.platform.OnPlayerLogout(online.RoleID, online.AccountID)
 		}
@@ -1407,6 +1438,9 @@ func (s *Server) onLineDisconnectedCleanup(lineID int32) {
 	}
 	if s.insts != nil {
 		s.insts.RemoveLine(lineID)
+	}
+	if s.teams != nil {
+		s.teams.OnLineDisconnect(lineID)
 	}
 	removed := s.roles.PopOnlineByLine(lineID)
 	if len(removed) == 0 {

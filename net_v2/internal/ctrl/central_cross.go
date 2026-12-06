@@ -549,6 +549,9 @@ func (m *CrossManager) HandlePlayerChangeCSRe(body []byte) {
 
 	if online, ok := m.srv.roles.RemoveOnline(msg.Roleid); ok {
 		m.srv.onRoleLeagueOffline(msg.Roleid)
+		if m.srv.teams != nil {
+			m.srv.teams.OnRoleOffline(msg.Roleid)
+		}
 		m.srv.lines.AddPlayer(online.LineID, -1)
 		m.srv.broadcastOnlineNum()
 	}

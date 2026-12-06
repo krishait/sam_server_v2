@@ -6,6 +6,7 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"samnet/internal/gnet"
 	"samnet/internal/uproto"
@@ -43,6 +44,7 @@ type Server struct {
 	cross      *CrossManager
 	platform   *PlatformManager
 	camp       *CampManager
+	teams      *TeamManager
 
 	gateVersion      atomic.Int32
 	dataDataVer      atomic.Int32
@@ -54,6 +56,8 @@ type Server struct {
 
 	centralTickerStop chan struct{}
 	centralTickerWG   sync.WaitGroup
+	teamTickerStop    chan struct{}
+	teamTickerWG      sync.WaitGroup
 
 	statsMu     sync.Mutex
 	protoCounts map[uint32]uint64
@@ -86,6 +90,7 @@ func NewServer(cfg Config, auth *AuthChecker) *Server {
 	s.cross = newCrossManager(s)
 	s.platform = newPlatformManager(s)
 	s.camp = newCampManager(s)
+	s.teams = newTeamManager(s)
 	s.gates = newGateHub(cfg.CtrlListen, cfg.TCPNoDelay, s)
 	s.lines = newLineHub(cfg.LineListen, cfg.TCPNoDelay, s)
 	s.db = newReconnectClient("db", cfg.DBAddr, cfg.TCPNoDelay, s.onDBConnect, s.onDBFrame, s.onDBRPC)
@@ -133,11 +138,41 @@ func (s *Server) Start() error {
 		s.Close()
 		return err
 	}
+	s.startTeamCleanupLoop()
 	return nil
+}
+
+func (s *Server) startTeamCleanupLoop() {
+	if s.teams == nil {
+		return
+	}
+	s.teamTickerStop = make(chan struct{})
+	s.teamTickerWG.Add(1)
+	go func() {
+		defer s.teamTickerWG.Done()
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-s.teamTickerStop:
+				return
+			case now := <-t.C:
+				s.teams.CleanupStale(now)
+			}
+		}
+	}()
 }
 
 // Close shuts down listeners and outbound clients cleanly.
 func (s *Server) Close() {
+	if s.teamTickerStop != nil {
+		select {
+		case <-s.teamTickerStop:
+		default:
+			close(s.teamTickerStop)
+		}
+		s.teamTickerWG.Wait()
+	}
 	if s.centralTickerStop != nil {
 		select {
 		case <-s.centralTickerStop:
@@ -382,6 +417,16 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 		s.handleQueryRedPacketBrief(p, payload)
 	case uproto.TypeGetRandomRoleName:
 		go s.handleGetRandomRoleName(p, payload)
+	case uproto.TypeTeamApply:
+		go s.teams.HandleTeamApply(p, payload)
+	case uproto.TypeTeamInvite:
+		go s.teams.HandleTeamInvite(p, payload)
+	case uproto.TypeTeamLeave:
+		s.teams.HandleTeamLeave(p, payload)
+	case uproto.TypeTeamAbdicate:
+		s.teams.HandleTeamAbdicate(p, payload)
+	case uproto.TypeTeamInstanceReset:
+		s.teams.HandleTeamInstanceReset(p, payload)
 	case uproto.TypePlatformRegister:
 		s.platform.HandleRegister(p, payload)
 	case uproto.TypePlatformCancel:
@@ -479,6 +524,24 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 		s.platform.HandleGSRandJudgeRe(payload)
 	case uproto.TypePlatformCancelByGS:
 		s.platform.HandleCancelByGS(payload)
+	case uproto.TypeTeamChat:
+		s.teams.HandleTeamChat(payload)
+	case uproto.TypeGTeamInstanceResetRe:
+		s.teams.HandleGTeamInstanceResetRe(payload)
+	case uproto.TypeGTeamMemberInfo:
+		s.teams.HandleGTeamMemberInfo(payload)
+	case uproto.TypeGTeamPickup:
+		s.teams.HandleGTeamPickup(payload)
+	case uproto.TypeGTeamNotifyAddVital:
+		s.teams.HandleGTeamNotifyAddVital(payload)
+	case uproto.TypeGTeamNotifyResetInstanceTimes:
+		s.teams.HandleGTeamNotifyResetInstanceTimes(payload)
+	case uproto.TypeGInstanceTeamInfo:
+		s.teams.HandleGInstanceTeamInfo(lineID, payload)
+	case uproto.TypeTeamInstanceEnter:
+		s.teams.HandleTeamInstanceEnter(payload)
+	case uproto.TypeTeamInstanceLeave:
+		s.teams.HandleTeamInstanceLeave(payload)
 	case uproto.TypePlayerChangeCSRe:
 		go s.cross.HandlePlayerChangeCSRe(payload)
 	case uproto.TypeChangeCS:
@@ -865,6 +928,10 @@ func (s *Server) Stats() map[string]any {
 	if s.platform != nil {
 		platQueues = s.platform.QueueCount()
 	}
+	var teamsCount int
+	if s.teams != nil {
+		teamsCount = s.teams.TeamCount()
+	}
 
 	return map[string]any{
 		"cluster_id":         s.cfg.ClusterID,
@@ -875,6 +942,7 @@ func (s *Server) Stats() map[string]any {
 		"central_cluster_id": s.centralClusterID.Load(),
 		"connected_clusters": connectedClusters,
 		"platform_queues":    platQueues,
+		"teams_count":        teamsCount,
 		"gates_connected":    s.gates.Count(),
 		"lines_connected":    s.lines.Count(),
 		"line_ids":           s.lines.LineIDs(),

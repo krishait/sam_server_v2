@@ -54,7 +54,38 @@ const (
 	TypeInstanceCreateRequest  uint32 = 656
 	TypeInstanceLeave          uint32 = 657
 	TypeInstanceDestroy        uint32 = 658
+	TypeGInstanceTeamInfo      uint32 = 659
+	TypeTeamInstanceNotify     uint32 = 660
+	TypeTeamInstanceEnter      uint32 = 661
+	TypeTeamInstanceLeave      uint32 = 662
 	TypeInstanceStatusSync     uint32 = 663
+	TypeTeamChat               uint32 = 120
+	TypeTeamApply              uint32 = 601
+	TypeTeamApplyRe            uint32 = 602
+	TypeTeamInvite             uint32 = 603
+	TypeTeamInviteRe           uint32 = 604
+	TypeTeamLineNotify         uint32 = 608
+	TypeTeamJoinMember         uint32 = 610
+	TypeTeamLeave              uint32 = 611
+	TypeTeamLeaveRe            uint32 = 612
+	TypeTeamInstanceReset      uint32 = 613
+	TypeTeamInstanceResetRe    uint32 = 614
+	TypeTeamStatus             uint32 = 615
+	TypeTeamInstanceInfo       uint32 = 616
+	TypeGTeamInstanceReset     uint32 = 617
+	TypeGTeamInstanceResetRe   uint32 = 618
+	TypeTeamAbdicate           uint32 = 619
+	TypeTeamAbdicateRe         uint32 = 620
+	TypeGTeamMemberInfo        uint32 = 621
+	TypeTeamMemberInfoNotify   uint32 = 622
+	TypeTeamMemberNotify       uint32 = 623
+	TypeTeamPickup             uint32 = 624
+	TypeGTeamPickup            uint32 = 625
+	TypeTeamMessageNotify      uint32 = 626
+	TypeGTeamNotifyAddVital    uint32 = 627
+	TypeGTeamNotifyResetInstanceTimes uint32 = 628
+	TypeTeamNotifyAddVital     uint32 = 629
+	TypeTeamNotifyResetInstanceTimes uint32 = 630
 	TypePlatformRegister             uint32 = 701
 	TypePlatformRegisterRe           uint32 = 702
 	TypeGPlatformRegisterJudge       uint32 = 703
@@ -254,7 +285,38 @@ func init() {
 		{ID: TypeInstanceCreateRequest, Name: "InstanceCreateRequest", Kind: "protocol"},
 		{ID: TypeInstanceLeave, Name: "InstanceLeave", Kind: "protocol"},
 		{ID: TypeInstanceDestroy, Name: "InstanceDestroy", Kind: "protocol"},
+		{ID: TypeGInstanceTeamInfo, Name: "GInstanceTeamInfo", Kind: "protocol"},
+		{ID: TypeTeamInstanceNotify, Name: "TeamInstanceNotify", Kind: "protocol"},
+		{ID: TypeTeamInstanceEnter, Name: "TeamInstanceEnter", Kind: "protocol"},
+		{ID: TypeTeamInstanceLeave, Name: "TeamInstanceLeave", Kind: "protocol"},
 		{ID: TypeInstanceStatusSync, Name: "InstanceStatusSync", Kind: "protocol"},
+		{ID: TypeTeamChat, Name: "TeamChat", Kind: "protocol"},
+		{ID: TypeTeamApply, Name: "TeamApply", Kind: "protocol"},
+		{ID: TypeTeamApplyRe, Name: "TeamApply_Re", Kind: "protocol"},
+		{ID: TypeTeamInvite, Name: "TeamInvite", Kind: "protocol"},
+		{ID: TypeTeamInviteRe, Name: "TeamInvite_Re", Kind: "protocol"},
+		{ID: TypeTeamLineNotify, Name: "TeamLineNotify", Kind: "protocol"},
+		{ID: TypeTeamJoinMember, Name: "TeamJoinMember", Kind: "protocol"},
+		{ID: TypeTeamLeave, Name: "TeamLeave", Kind: "protocol"},
+		{ID: TypeTeamLeaveRe, Name: "TeamLeave_Re", Kind: "protocol"},
+		{ID: TypeTeamInstanceReset, Name: "TeamInstanceReset", Kind: "protocol"},
+		{ID: TypeTeamInstanceResetRe, Name: "TeamInstanceReset_Re", Kind: "protocol"},
+		{ID: TypeTeamStatus, Name: "TeamStatus", Kind: "protocol"},
+		{ID: TypeTeamInstanceInfo, Name: "TeamInstanceInfo", Kind: "protocol"},
+		{ID: TypeGTeamInstanceReset, Name: "GTeamInstanceReset", Kind: "protocol"},
+		{ID: TypeGTeamInstanceResetRe, Name: "GTeamInstanceReset_Re", Kind: "protocol"},
+		{ID: TypeTeamAbdicate, Name: "TeamAbdicate", Kind: "protocol"},
+		{ID: TypeTeamAbdicateRe, Name: "TeamAbdicate_Re", Kind: "protocol"},
+		{ID: TypeGTeamMemberInfo, Name: "GTeamMemberInfo", Kind: "protocol"},
+		{ID: TypeTeamMemberInfoNotify, Name: "TeamMemberInfoNotify", Kind: "protocol"},
+		{ID: TypeTeamMemberNotify, Name: "TeamMemberNotify", Kind: "protocol"},
+		{ID: TypeTeamPickup, Name: "TeamPickup", Kind: "protocol"},
+		{ID: TypeGTeamPickup, Name: "GTeamPickup", Kind: "protocol"},
+		{ID: TypeTeamMessageNotify, Name: "TeamMessageNotify", Kind: "protocol"},
+		{ID: TypeGTeamNotifyAddVital, Name: "GTeamNotifyAddVital", Kind: "protocol"},
+		{ID: TypeGTeamNotifyResetInstanceTimes, Name: "GTeamNotifyResetInstanceTimes", Kind: "protocol"},
+		{ID: TypeTeamNotifyAddVital, Name: "TeamNotifyAddVital", Kind: "protocol"},
+		{ID: TypeTeamNotifyResetInstanceTimes, Name: "TeamNotifyResetInstanceTimes", Kind: "protocol"},
 		{ID: TypePlatformRegister, Name: "PlatformRegister", Kind: "protocol"},
 		{ID: TypePlatformRegisterRe, Name: "PlatformRegister_Re", Kind: "protocol"},
 		{ID: TypeGPlatformRegisterJudge, Name: "GPlatformRegisterJudge", Kind: "protocol"},
@@ -5544,5 +5606,994 @@ func (m *InitCentralCampInfoRe) Decode(r *gnet.Reader) error {
 		}
 	}
 	m.NeedClearDB = r.U8()
+	return r.Err()
+}
+
+// --- Team / Party Protocols (120, 601..630, 659..662) ---
+
+type TeamMember struct {
+	Roleid   int64
+	Name     []byte
+	Gender   uint8
+	Prof     uint8
+	Level    uint8
+	SkinID   uint16
+	Weapon   RoleItem
+	LeagueID int64
+	LineID   int32
+}
+
+func (m *TeamMember) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.Octets(m.Name)
+	w.U8(m.Gender)
+	w.U8(m.Prof)
+	w.U8(m.Level)
+	w.U16(m.SkinID)
+	m.Weapon.Encode(w)
+	w.I64(m.LeagueID)
+	w.I32(m.LineID)
+}
+
+func (m *TeamMember) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Name = r.Octets()
+	m.Gender = r.U8()
+	m.Prof = r.U8()
+	m.Level = r.U8()
+	m.SkinID = r.U16()
+	if err := m.Weapon.Decode(r); err != nil {
+		return err
+	}
+	m.LeagueID = r.I64()
+	m.LineID = r.I32()
+	return r.Err()
+}
+
+type TeamMemberInfo struct {
+	Roleid      int64
+	CombatState uint8
+	WallowLevel uint8
+	PkLevel     uint8
+	HP          int32
+	MP          int32
+	MaxHP       int32
+	MaxMP       int32
+	WorldTid    int32
+	PosX        float32
+	PosY        float32
+	PosZ        float32
+}
+
+func (m *TeamMemberInfo) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U8(m.CombatState)
+	w.U8(m.WallowLevel)
+	w.U8(m.PkLevel)
+	w.I32(m.HP)
+	w.I32(m.MP)
+	w.I32(m.MaxHP)
+	w.I32(m.MaxMP)
+	w.I32(m.WorldTid)
+	w.F32(m.PosX)
+	w.F32(m.PosY)
+	w.F32(m.PosZ)
+}
+
+func (m *TeamMemberInfo) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.CombatState = r.U8()
+	m.WallowLevel = r.U8()
+	m.PkLevel = r.U8()
+	m.HP = r.I32()
+	m.MP = r.I32()
+	m.MaxHP = r.I32()
+	m.MaxMP = r.I32()
+	m.WorldTid = r.I32()
+	m.PosX = r.F32()
+	m.PosY = r.F32()
+	m.PosZ = r.F32()
+	return r.Err()
+}
+
+type TeamApply struct {
+	ApplyerID  int64
+	DestRoleID int64
+}
+
+func (m *TeamApply) Encode(w *gnet.Writer) {
+	w.I64(m.ApplyerID)
+	w.I64(m.DestRoleID)
+}
+
+func (m *TeamApply) Decode(r *gnet.Reader) error {
+	m.ApplyerID = r.I64()
+	m.DestRoleID = r.I64()
+	return r.Err()
+}
+
+type TeamApplyRe struct {
+	Retcode    int32
+	ApplyerID  int64
+	DestRoleID int64
+	UclientSid uint32
+}
+
+func (m *TeamApplyRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.ApplyerID)
+	w.I64(m.DestRoleID)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamApplyRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.ApplyerID = r.I64()
+	m.DestRoleID = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamInvite struct {
+	InviterID int64
+	InviteeID int64
+}
+
+func (m *TeamInvite) Encode(w *gnet.Writer) {
+	w.I64(m.InviterID)
+	w.I64(m.InviteeID)
+}
+
+func (m *TeamInvite) Decode(r *gnet.Reader) error {
+	m.InviterID = r.I64()
+	m.InviteeID = r.I64()
+	return r.Err()
+}
+
+type TeamInviteRe struct {
+	Retcode    int32
+	InviteeID  int64
+	UclientSid uint32
+}
+
+func (m *TeamInviteRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.InviteeID)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamInviteRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.InviteeID = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamApplyRqstReq struct {
+	ApplyerID  int64
+	Name       []byte
+	Prof       uint8
+	Level      uint8
+	LineID     int32
+	UclientSid uint32
+}
+
+func (m *TeamApplyRqstReq) Encode(w *gnet.Writer) {
+	w.I64(m.ApplyerID)
+	w.Octets(m.Name)
+	w.U8(m.Prof)
+	w.U8(m.Level)
+	w.I32(m.LineID)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamApplyRqstReq) Decode(r *gnet.Reader) error {
+	m.ApplyerID = r.I64()
+	m.Name = r.Octets()
+	m.Prof = r.U8()
+	m.Level = r.U8()
+	m.LineID = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamApplyRqstRes struct {
+	Retcode int32
+}
+
+func (m *TeamApplyRqstRes) Encode(w *gnet.Writer) { w.I32(m.Retcode) }
+func (m *TeamApplyRqstRes) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	return r.Err()
+}
+
+type TeamInviteRqstReq struct {
+	InviterID  int64
+	Name       []byte
+	Prof       uint8
+	Level      uint8
+	LineID     int32
+	UclientSid uint32
+}
+
+func (m *TeamInviteRqstReq) Encode(w *gnet.Writer) {
+	w.I64(m.InviterID)
+	w.Octets(m.Name)
+	w.U8(m.Prof)
+	w.U8(m.Level)
+	w.I32(m.LineID)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamInviteRqstReq) Decode(r *gnet.Reader) error {
+	m.InviterID = r.I64()
+	m.Name = r.Octets()
+	m.Prof = r.U8()
+	m.Level = r.U8()
+	m.LineID = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamInviteRqstRes struct {
+	Retcode int32
+}
+
+func (m *TeamInviteRqstRes) Encode(w *gnet.Writer) { w.I32(m.Retcode) }
+func (m *TeamInviteRqstRes) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	return r.Err()
+}
+
+type TeamInviteNotifyReq struct {
+	TeamID      int64
+	InviterID   int64
+	InviteeID   int64
+	InviteeName []byte
+	UclientSid  uint32
+}
+
+func (m *TeamInviteNotifyReq) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I64(m.InviterID)
+	w.I64(m.InviteeID)
+	w.Octets(m.InviteeName)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamInviteNotifyReq) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.InviterID = r.I64()
+	m.InviteeID = r.I64()
+	m.InviteeName = r.Octets()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamInviteNotifyRes struct {
+	Retcode int32
+}
+
+func (m *TeamInviteNotifyRes) Encode(w *gnet.Writer) { w.I32(m.Retcode) }
+func (m *TeamInviteNotifyRes) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	return r.Err()
+}
+
+type TeamLineNotify struct {
+	TeamID     int64
+	Roleid     int64
+	LineID     int32
+	UclientSid uint32
+}
+
+func (m *TeamLineNotify) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I64(m.Roleid)
+	w.I32(m.LineID)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamLineNotify) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.Roleid = r.I64()
+	m.LineID = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamListNotify struct {
+	TeamID     int64
+	LeaderID   int64
+	TeamType   uint8
+	Members    []TeamMember
+	UclientSid uint32
+}
+
+func (m *TeamListNotify) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I64(m.LeaderID)
+	w.U8(m.TeamType)
+	w.CompactUint(uint32(len(m.Members)))
+	for i := range m.Members {
+		m.Members[i].Encode(w)
+	}
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamListNotify) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.LeaderID = r.I64()
+	m.TeamType = r.U8()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.Members = make([]TeamMember, n)
+	for i := range m.Members {
+		if err := m.Members[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamJoinMember struct {
+	TeamID     int64
+	Member     TeamMember
+	UclientSid uint32
+}
+
+func (m *TeamJoinMember) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	m.Member.Encode(w)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamJoinMember) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	if err := m.Member.Decode(r); err != nil {
+		return err
+	}
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamLeave struct {
+	Roleid     int64
+	DestRoleID int64
+	Reason     int32
+	TeamID     int64
+	UclientSid uint32
+}
+
+func (m *TeamLeave) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I64(m.DestRoleID)
+	w.I32(m.Reason)
+	w.I64(m.TeamID)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamLeave) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.DestRoleID = r.I64()
+	m.Reason = r.I32()
+	m.TeamID = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamLeaveRe struct {
+	Retcode     int32
+	TeamID      int64
+	LeaverID    int64
+	NewLeaderID int64
+	Reason      int32
+	UclientSid  uint32
+}
+
+func (m *TeamLeaveRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.TeamID)
+	w.I64(m.LeaverID)
+	w.I64(m.NewLeaderID)
+	w.I32(m.Reason)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamLeaveRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.TeamID = r.I64()
+	m.LeaverID = r.I64()
+	m.NewLeaderID = r.I64()
+	m.Reason = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamInstanceReset struct {
+	Roleid int64
+}
+
+func (m *TeamInstanceReset) Encode(w *gnet.Writer) { w.I64(m.Roleid) }
+func (m *TeamInstanceReset) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	return r.Err()
+}
+
+type TeamInstanceResetRe struct {
+	Retcode    int32
+	Roleid     int64
+	UclientSid uint32
+}
+
+func (m *TeamInstanceResetRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamInstanceResetRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamStatus struct {
+	TeamID     int64
+	LeaderID   int64
+	Roleid     int64
+	TeamType   uint8
+	Status     uint8
+	MemberSize uint8
+	Extra      int32
+}
+
+func (m *TeamStatus) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I64(m.LeaderID)
+	w.I64(m.Roleid)
+	w.U8(m.TeamType)
+	w.U8(m.Status)
+	w.U8(m.MemberSize)
+	w.I32(m.Extra)
+}
+
+func (m *TeamStatus) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.LeaderID = r.I64()
+	m.Roleid = r.I64()
+	m.TeamType = r.U8()
+	m.Status = r.U8()
+	m.MemberSize = r.U8()
+	m.Extra = r.I32()
+	return r.Err()
+}
+
+type TeamInstanceInfo struct {
+	TeamID     int64
+	LineID     int32
+	InstanceID uint32
+	Oper       uint8
+}
+
+func (m *TeamInstanceInfo) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I32(m.LineID)
+	w.U32(m.InstanceID)
+	w.U8(m.Oper)
+}
+
+func (m *TeamInstanceInfo) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.LineID = r.I32()
+	m.InstanceID = r.U32()
+	m.Oper = r.U8()
+	return r.Err()
+}
+
+type GTeamInstanceReset struct {
+	TeamID     int64
+	Roleid     int64
+	LineID     int32
+	InstanceID uint32
+}
+
+func (m *GTeamInstanceReset) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I64(m.Roleid)
+	w.I32(m.LineID)
+	w.U32(m.InstanceID)
+}
+
+func (m *GTeamInstanceReset) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.Roleid = r.I64()
+	m.LineID = r.I32()
+	m.InstanceID = r.U32()
+	return r.Err()
+}
+
+type GTeamInstanceResetRe struct {
+	Retcode    int32
+	Roleid     int64
+	TeamID     int64
+	LineID     int32
+	InstanceID uint32
+}
+
+func (m *GTeamInstanceResetRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.I64(m.TeamID)
+	w.I32(m.LineID)
+	w.U32(m.InstanceID)
+}
+
+func (m *GTeamInstanceResetRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.TeamID = r.I64()
+	m.LineID = r.I32()
+	m.InstanceID = r.U32()
+	return r.Err()
+}
+
+type TeamAbdicate struct {
+	Roleid      int64
+	CandidateID int64
+	TeamID      int64
+	UclientSid  uint32
+}
+
+func (m *TeamAbdicate) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I64(m.CandidateID)
+	w.I64(m.TeamID)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamAbdicate) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.CandidateID = r.I64()
+	m.TeamID = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamAbdicateRe struct {
+	Retcode     int32
+	TeamID      int64
+	OldLeaderID int64
+	NewLeaderID int64
+	UclientSid  uint32
+}
+
+func (m *TeamAbdicateRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.TeamID)
+	w.I64(m.OldLeaderID)
+	w.I64(m.NewLeaderID)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamAbdicateRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.TeamID = r.I64()
+	m.OldLeaderID = r.I64()
+	m.NewLeaderID = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GTeamMemberInfo struct {
+	TeamID int64
+	Roleid int64
+	Info   TeamMemberInfo
+}
+
+func (m *GTeamMemberInfo) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I64(m.Roleid)
+	m.Info.Encode(w)
+}
+
+func (m *GTeamMemberInfo) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.Roleid = r.I64()
+	return m.Info.Decode(r)
+}
+
+type TeamMemberInfoNotify struct {
+	TeamID     int64
+	Infos      []TeamMemberInfo
+	UclientSid uint32
+}
+
+func (m *TeamMemberInfoNotify) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.CompactUint(uint32(len(m.Infos)))
+	for i := range m.Infos {
+		m.Infos[i].Encode(w)
+	}
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamMemberInfoNotify) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.Infos = make([]TeamMemberInfo, n)
+	for i := range m.Infos {
+		if err := m.Infos[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamMemberNotify struct {
+	Roleid     int64
+	Prof       uint8
+	Level      uint8
+	LeagueID   int64
+	UclientSid uint32
+}
+
+func (m *TeamMemberNotify) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U8(m.Prof)
+	w.U8(m.Level)
+	w.I64(m.LeagueID)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamMemberNotify) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Prof = r.U8()
+	m.Level = r.U8()
+	m.LeagueID = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamPickup struct {
+	TeamID     int64
+	Roleid     int64
+	ItemTID    int32
+	Count      uint32
+	UclientSid uint32
+}
+
+func (m *TeamPickup) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I64(m.Roleid)
+	w.I32(m.ItemTID)
+	w.U32(m.Count)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamPickup) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.Roleid = r.I64()
+	m.ItemTID = r.I32()
+	m.Count = r.U32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GTeamPickup struct {
+	TeamID      int64
+	Roleid      int64
+	ItemTID     int32
+	Count       uint32
+	NotifyRoles []int64
+}
+
+func (m *GTeamPickup) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I64(m.Roleid)
+	w.I32(m.ItemTID)
+	w.U32(m.Count)
+	w.CompactUint(uint32(len(m.NotifyRoles)))
+	for _, id := range m.NotifyRoles {
+		w.I64(id)
+	}
+}
+
+func (m *GTeamPickup) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.Roleid = r.I64()
+	m.ItemTID = r.I32()
+	m.Count = r.U32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.NotifyRoles = make([]int64, n)
+	for i := range m.NotifyRoles {
+		m.NotifyRoles[i] = r.I64()
+	}
+	return r.Err()
+}
+
+type TeamMessageNotify struct {
+	Channel     uint8
+	MessageType uint8
+	Data        []byte
+	UclientSid  uint32
+}
+
+func (m *TeamMessageNotify) Encode(w *gnet.Writer) {
+	w.U8(m.Channel)
+	w.U8(m.MessageType)
+	w.Octets(m.Data)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamMessageNotify) Decode(r *gnet.Reader) error {
+	m.Channel = r.U8()
+	m.MessageType = r.U8()
+	m.Data = r.Octets()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GTeamNotifyAddVital struct {
+	Roleid int64
+	Flag   uint8
+	Vital  int32
+	Cost   int32
+}
+
+func (m *GTeamNotifyAddVital) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+	w.I32(m.Vital)
+	w.I32(m.Cost)
+}
+
+func (m *GTeamNotifyAddVital) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	m.Vital = r.I32()
+	m.Cost = r.I32()
+	return r.Err()
+}
+
+type GTeamNotifyResetInstanceTimes struct {
+	Roleid int64
+	TIDs   []int32
+	Cost   int32
+}
+
+func (m *GTeamNotifyResetInstanceTimes) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.CompactUint(uint32(len(m.TIDs)))
+	for _, tid := range m.TIDs {
+		w.I32(tid)
+	}
+	w.I32(m.Cost)
+}
+
+func (m *GTeamNotifyResetInstanceTimes) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.TIDs = make([]int32, n)
+	for i := range m.TIDs {
+		m.TIDs[i] = r.I32()
+	}
+	m.Cost = r.I32()
+	return r.Err()
+}
+
+type TeamNotifyAddVital struct {
+	TeamID     int64
+	Roleid     int64
+	Flag       uint8
+	Vital      int32
+	Cost       int32
+	UclientSid uint32
+}
+
+func (m *TeamNotifyAddVital) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+	w.I32(m.Vital)
+	w.I32(m.Cost)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamNotifyAddVital) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	m.Vital = r.I32()
+	m.Cost = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamNotifyResetInstanceTimes struct {
+	TeamID     int64
+	Roleid     int64
+	TIDs       []int32
+	Cost       int32
+	UclientSid uint32
+}
+
+func (m *TeamNotifyResetInstanceTimes) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I64(m.Roleid)
+	w.CompactUint(uint32(len(m.TIDs)))
+	for _, tid := range m.TIDs {
+		w.I32(tid)
+	}
+	w.I32(m.Cost)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamNotifyResetInstanceTimes) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.Roleid = r.I64()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.TIDs = make([]int32, n)
+	for i := range m.TIDs {
+		m.TIDs[i] = r.I32()
+	}
+	m.Cost = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GInstanceTeamInfo struct {
+	TeamID     int64
+	InstanceID uint32
+	Oper       uint8
+	TemplID    int32
+}
+
+func (m *GInstanceTeamInfo) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.U32(m.InstanceID)
+	w.U8(m.Oper)
+	w.I32(m.TemplID)
+}
+
+func (m *GInstanceTeamInfo) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.InstanceID = r.U32()
+	m.Oper = r.U8()
+	m.TemplID = r.I32()
+	return r.Err()
+}
+
+type TeamInstanceNotify struct {
+	TeamID     int64
+	LineID     int32
+	InstanceID uint32
+	TemplID    int32
+	TaskID     uint32
+	UclientSid uint32
+}
+
+func (m *TeamInstanceNotify) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I32(m.LineID)
+	w.U32(m.InstanceID)
+	w.I32(m.TemplID)
+	w.U32(m.TaskID)
+	w.U32(m.UclientSid)
+}
+
+func (m *TeamInstanceNotify) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.LineID = r.I32()
+	m.InstanceID = r.U32()
+	m.TemplID = r.I32()
+	m.TaskID = r.U32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type TeamInstanceEnter struct {
+	Roleid     int64
+	TeamID     int64
+	InstanceID uint32
+}
+
+func (m *TeamInstanceEnter) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I64(m.TeamID)
+	w.U32(m.InstanceID)
+}
+
+func (m *TeamInstanceEnter) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.TeamID = r.I64()
+	m.InstanceID = r.U32()
+	return r.Err()
+}
+
+type TeamInstanceLeave struct {
+	Roleid     int64
+	TeamID     int64
+	InstanceID uint32
+}
+
+func (m *TeamInstanceLeave) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I64(m.TeamID)
+	w.U32(m.InstanceID)
+}
+
+func (m *TeamInstanceLeave) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.TeamID = r.I64()
+	m.InstanceID = r.U32()
+	return r.Err()
+}
+
+type TeamChat struct {
+	Channel   uint8
+	Emotion   uint8
+	SrcVip    uint8
+	SrcRoleid int64
+	TeamID    int64
+	Msg       []byte
+	Data      []byte
+}
+
+func (m *TeamChat) Encode(w *gnet.Writer) {
+	w.U8(m.Channel)
+	w.U8(m.Emotion)
+	w.U8(m.SrcVip)
+	w.I64(m.SrcRoleid)
+	w.I64(m.TeamID)
+	w.Octets(m.Msg)
+	w.Octets(m.Data)
+}
+
+func (m *TeamChat) Decode(r *gnet.Reader) error {
+	m.Channel = r.U8()
+	m.Emotion = r.U8()
+	m.SrcVip = r.U8()
+	m.SrcRoleid = r.I64()
+	m.TeamID = r.I64()
+	m.Msg = r.Octets()
+	m.Data = r.Octets()
 	return r.Err()
 }
