@@ -274,13 +274,20 @@ func (h *Handler) onDBAuctionBid(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 			return nil
 		}
 
-		price := int32(detail.Info.Price)
-		if price < 0 {
-			price = 0
+		count := detail.Item.TotalCount
+		if count <= 0 {
+			count = int32(detail.Info.Count)
+		}
+		if count <= 0 {
+			count = 1
+		}
+		totalPrice := int32(detail.Info.Price) * count
+		if totalPrice < 0 {
+			totalPrice = 0
 		}
 		if len(req.Vdata.Accountid) > 0 {
 			avail := req.Vdata.CashTotal - req.Vdata.CashUsed
-			if avail < price {
+			if avail < totalPrice {
 				res.Retcode = uint32(uproto.ErrAuctionBidNoEnoughMoney)
 				return nil
 			}
@@ -289,11 +296,11 @@ func (h *Handler) onDBAuctionBid(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 				var acc uproto.Account
 				if decodeMsg(aRaw, &acc) == nil {
 					total := acc.CashAdd + acc.CashBuy + acc.CashSell + acc.CashMisc
-					if total-acc.CashUsed < price {
+					if total-acc.CashUsed < totalPrice {
 						res.Retcode = uint32(uproto.ErrAuctionBidNoEnoughMoney)
 						return nil
 					}
-					acc.CashUsed += price
+					acc.CashUsed += totalPrice
 					acc.CashSerial++
 					if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
 						res.Retcode = uint32(uproto.ErrDBUnknown)
@@ -309,37 +316,37 @@ func (h *Handler) onDBAuctionBid(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 			}
 		}
 
-		tax := int32(float32(price) * detail.Info.AuctionTax)
+		tax := int32(float32(totalPrice) * detail.Info.AuctionTax)
 		if tax < 0 {
 			tax = 0
 		}
-		sellerCash := price - tax
-		if sellerCash < 0 {
-			sellerCash = 0
+		sellerBindCash := totalPrice - tax
+		if sellerBindCash < 0 {
+			sellerBindCash = 0
 		}
 
 		title := marshalAuctionMailTitle(
 			detail.Info.AuctionId,
 			detail.Info.ItemId,
-			detail.Info.Count,
+			uint32(count),
 			int64(now),
 			detail.Info.Price,
 			nil,
 		)
 
-		deliverTo := func(rid, senderID int64, items []uproto.RoleItem, cash int64) uproto.MailHeader {
+		deliverTo := func(rid, senderID int64, items []uproto.RoleItem, bindCash int64) uproto.MailHeader {
 			k := uproto.KeyI64(rid)
 			var mb uproto.MailBox
 			if mRaw, ok, _ := tx.Get("mailbox", k); ok {
 				_ = decodeMsg(mRaw, &mb)
 			}
 			mid := nextFreeSysMailID(&mb)
-			attr := uint8(0x01)
+			attr := mailAttrUnread
 			if len(items) > 0 {
-				attr |= 0x08
+				attr |= mailAttrAttachObj
 			}
-			if cash > 0 {
-				attr |= 0x10
+			if bindCash > 0 {
+				attr |= mailAttrAttachBindCash
 			}
 			m := uproto.Mail{
 				Header: uproto.MailHeader{
@@ -351,8 +358,8 @@ func (h *Handler) onDBAuctionBid(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 					SendTime:   now,
 					Attribute:  attr,
 				},
-				AttachObjs: items,
-				AttachCash: cash,
+				AttachObjs:     items,
+				AttachBindCash: bindCash,
 			}
 			mb.SysMails = append(mb.SysMails, m)
 			mb.Timestamp = int64(now)
@@ -365,14 +372,14 @@ func (h *Handler) onDBAuctionBid(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 			items = []uproto.RoleItem{detail.Item}
 		}
 		res.BuyerMailHeader = deliverTo(req.Roleid, mailSenderAuctionBuyer, items, 0)
-		res.SellerMailHeader = deliverTo(sellerID, mailSenderAuctionSeller, nil, int64(sellerCash))
+		res.SellerMailHeader = deliverTo(sellerID, mailSenderAuctionSeller, nil, int64(sellerBindCash))
 		_ = tx.Delete("auction", aKey)
 
 		res.Retcode = uint32(uproto.ErrSuccess)
 		res.SellerId = sellerID
-		res.TotalCash = price
+		res.TotalCash = sellerBindCash
 		res.Tax = tax
-		res.SellItemCount = int16(detail.Info.Count)
+		res.SellItemCount = int16(count)
 		return nil
 	})
 	return encodeMsg(&res), nil
@@ -415,7 +422,7 @@ func (h *Handler) closeOrTimeoutAuction(tx *store.Tx, reqRoleID int64, auctionID
 				Receiver:   int64(now),
 				Title:      title,
 				SendTime:   now,
-				Attribute:  0x01 | 0x08,
+				Attribute:  mailAttrUnread | mailAttrAttachObj,
 			},
 			AttachObjs: []uproto.RoleItem{detail.Item},
 		}
@@ -652,6 +659,7 @@ func (h *Handler) onDBGetAuctionMailAttach(_ gnetsrv.Session, _ uint32, body []b
 		req.Vdata.Bag.BindCash = addBindCashClamped(req.Vdata.Bag.BindCash, m.AttachBindCash)
 		res.Vdata.Bag.Money = req.Vdata.Bag.Money
 		res.Vdata.Bag.BindCash = req.Vdata.Bag.BindCash
+		res.Vdata.Bag.DbSaveCounter = req.Vdata.Bag.DbSaveCounter
 		if m.AttachCash > 0 || m.AttachBindCash > 0 {
 			res.HaveCash = 1
 		}

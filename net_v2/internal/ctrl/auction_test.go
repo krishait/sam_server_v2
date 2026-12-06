@@ -491,7 +491,7 @@ func TestAuctionHouseE2E(t *testing.T) {
 	}
 	auc3 := reopenRe.AuctionDetail.Info.AuctionId
 
-	// 6. GAuctionBid by Buyer on auc3 -> Buyer CashUsed=600, normal mail (Sender=5405), Seller gets AuctionNotify & cash mail.
+	// 6. GAuctionBid by Buyer on auc3 (count=2 * unitPrice=600 = 1200, tax 5% = 60, seller AttachBindCash=1140).
 	_ = env.line.pc.SendProto(uproto.TypeGAuctionBid, &uproto.GAuctionBid{
 		Roleid:     buyerID,
 		UclientSid: uint32(buyerID),
@@ -505,8 +505,8 @@ func TestAuctionHouseE2E(t *testing.T) {
 	vsyncBid := env.waitLine(t, uproto.TypeVDataEndSync)
 	var vdBid uproto.VDataEndSync
 	_ = decodeProto(vsyncBid.payload, &vdBid)
-	if vdBid.Retcode != 0 || vdBid.Vdata.CashUsed != 600 {
-		t.Fatalf("Bid VDataEndSync=%+v, want CashUsed=600", vdBid)
+	if vdBid.Retcode != 0 || vdBid.Vdata.CashUsed != 1200 {
+		t.Fatalf("Bid VDataEndSync=%+v, want CashUsed=1200", vdBid)
 	}
 	bidReFr := env.waitGate(t, uproto.TypeAuctionBidRe)
 	var bidRe uproto.AuctionBidRe
@@ -523,11 +523,11 @@ func TestAuctionHouseE2E(t *testing.T) {
 	buyerMailListFr := env.waitGate(t, uproto.TypeGetMailListRe)
 	var buyerMailList uproto.GetMailListRe
 	_ = decodeProto(buyerMailListFr.payload, &buyerMailList)
-	if len(buyerMailList.MailList) != 1 || buyerMailList.MailList[0].Sender != 5405 {
-		t.Fatalf("buyer GetMailList=%+v, want 1 purchase mail from 5405", buyerMailList.MailList)
+	if len(buyerMailList.MailList) != 1 || buyerMailList.MailList[0].Sender != 5405 || buyerMailList.MailList[0].Attribute != 0x03 {
+		t.Fatalf("buyer GetMailList=%+v, want 1 purchase mail from 5405 with attr 0x03", buyerMailList.MailList)
 	}
 
-	// Seller collects cash mail from AuctionOpenSelfShop via GGetAuctionMailAttach.
+	// Seller collects blue diamonds (AttachBindCash=1140) from AuctionOpenSelfShop via GGetAuctionMailAttach.
 	_ = env.gate.pc.SendProto(uproto.TypeAuctionOpenSelfShop, &uproto.AuctionOpenSelfShop{
 		Roleid:     sellerID,
 		UclientSid: uint32(sellerID),
@@ -535,8 +535,8 @@ func TestAuctionHouseE2E(t *testing.T) {
 	shopSoldFr := env.waitGate(t, uproto.TypeAuctionOpenSelfShopRe)
 	var shopSold uproto.AuctionOpenSelfShopRe
 	_ = decodeProto(shopSoldFr.payload, &shopSold)
-	if len(shopSold.AuctionMails) != 1 || shopSold.AuctionMails[0].AttachCash != 570 {
-		t.Fatalf("seller sold mail=%+v, want 1 mail with AttachCash=570", shopSold.AuctionMails)
+	if len(shopSold.AuctionMails) != 1 || shopSold.AuctionMails[0].AttachBindCash != 1140 || shopSold.AuctionMails[0].AttachCash != 0 || shopSold.AuctionMails[0].Header.Attribute != 0x09 {
+		t.Fatalf("seller sold mail=%+v, want AttachBindCash=1140 AttachCash=0 Attr=0x09", shopSold.AuctionMails)
 	}
 	soldMailID := shopSold.AuctionMails[0].Header.Id
 
@@ -553,8 +553,8 @@ func TestAuctionHouseE2E(t *testing.T) {
 	vsyncAttach := env.waitLine(t, uproto.TypeVDataEndSync)
 	var vdAttach uproto.VDataEndSync
 	_ = decodeProto(vsyncAttach.payload, &vdAttach)
-	if vdAttach.Retcode != 0 || vdAttach.Vdata.CashTotal != 5570 {
-		t.Fatalf("GetAuctionMailAttach VDataEndSync=%+v, want CashTotal=5570", vdAttach)
+	if vdAttach.Retcode != 0 || vdAttach.Vdata.Bag.BindCash != 1140 || vdAttach.Vdata.CashTotal != 5000 {
+		t.Fatalf("GetAuctionMailAttach VDataEndSync=%+v, want BindCash=1140 CashTotal=5000", vdAttach)
 	}
 	attachReFr := env.waitGate(t, uproto.TypeGetAuctionMailAttachRe)
 	var attachRe uproto.GetAuctionMailAttachRe
@@ -575,8 +575,8 @@ func TestAuctionHouseE2E(t *testing.T) {
 	vsyncUnlock := env.waitLine(t, uproto.TypeVDataEndSync)
 	var vdUnlock uproto.VDataEndSync
 	_ = decodeProto(vsyncUnlock.payload, &vdUnlock)
-	if vdUnlock.Retcode != 0 || vdUnlock.Vdata.CashUsed != 770 {
-		t.Fatalf("Unlock VDataEndSync=%+v, want CashUsed=770", vdUnlock)
+	if vdUnlock.Retcode != 0 || vdUnlock.Vdata.CashUsed != 1370 {
+		t.Fatalf("Unlock VDataEndSync=%+v, want CashUsed=1370", vdUnlock)
 	}
 	unlockReFr := env.waitGate(t, uproto.TypeUnlockAuctionBarRe)
 	var unlockRe uproto.UnlockAuctionBarRe
