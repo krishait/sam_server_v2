@@ -197,6 +197,15 @@ func main() {
 				log.Printf("samnet[query] loaded %d item names from %s", len(names), cfg.QueryNameFile)
 			}
 		}
+		if cfg.QueryDataFile != "" { // item use level / quality / class for auction filters
+			meta, merr := query.LoadItemMeta(cfg.QueryDataFile)
+			if merr != nil {
+				log.Printf("WARNING load query data_file %q: %v", cfg.QueryDataFile, merr)
+			} else {
+				qEng.SetItemMeta(meta)
+				log.Printf("samnet[query] loaded %d item meta from %s", len(meta), cfg.QueryDataFile)
+			}
+		}
 		qHandler := query.NewHandler(qEng)
 		qSrv = &gnetsrv.Server{
 			Disp:     qHandler,

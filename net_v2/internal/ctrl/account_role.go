@@ -922,7 +922,8 @@ func (s *Server) handleRoleList(p *PeerConn, body []byte) {
 		if decodeProto(resBytes, &infoRes) != nil || infoRes.Retcode != uproto.ErrSuccess {
 			continue
 		}
-		if uint8(infoRes.Value.Status) == uproto.BaseStatusDeleted {
+		if uint8(infoRes.Value.Status)&uproto.BaseStatusDeleted != 0 {
+			go s.deleteRoleFinal(rid) // background_ext.go (GetRoleInfo::HandleRoleList -> DBDeleteRole)
 			continue
 		}
 		s.roles.SetCached(rid, infoRes.Value, infoRes.Friends, infoRes.MessageBoard, req.Accountid)
@@ -1573,6 +1574,7 @@ func (s *Server) handleSyncRoleData(body []byte) {
 		}
 		s.teams.OnRoleSyncData(msg.Roleid, msg.Prof, msg.Level, lid)
 	}
+	s.onExtRoleDataSync(&msg, gender) // managers_ext.go
 }
 
 func (s *Server) handlePlayerLogoutFromLine(p *PeerConn, body []byte) {
@@ -1984,6 +1986,7 @@ func (s *Server) handleRenameRole(p *PeerConn, body []byte) {
 		if s.couples != nil {
 			go s.couples.OnRenameRole(msg.Roleid, msg.NewName)
 		}
+		s.onExtRenameRole(msg.Roleid, msg.NewName) // managers_ext.go
 		_ = p.SendProto(uproto.TypeSyncRenameRoleInfo, &uproto.SyncRenameRoleInfo{
 			Roleid:     msg.Roleid,
 			OldName:    oldName,

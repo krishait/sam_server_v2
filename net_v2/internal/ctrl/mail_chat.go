@@ -345,6 +345,17 @@ func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, fromLine bool, body []by
 		senderName = c.Info.Name
 	}
 
+	if msg.AttachObjNum != 0 && po.srv.playerMailTradeForbidden(msg.Roleid) { // forbid_manager.go
+		re := &uproto.PlayerSendMailRe{Retcode: retcodeForbidTrade, Roleid: msg.Roleid, UclientSid: msg.UclientSid,
+			Receiver: msg.Receiver, AttachObjNum: msg.AttachObjNum, AttachObjPos: msg.AttachObjPos}
+		if fromLine {
+			po.sendVDataEndSync(p, msg.Roleid, retcodeForbidTrade, uproto.VitalRoleData{})
+			po.sendGateOnly(msg.Roleid, uproto.TypePlayerSendMailRe, re)
+		} else {
+			po.replyGate(p, msg.Roleid, uproto.TypePlayerSendMailRe, re)
+		}
+		return
+	}
 	const errMailSendSelf int32 = 0x12f // 303: cannot send mail to self
 	if (msg.Receiver > 0 && msg.Receiver == msg.Roleid) ||
 		(len(senderName) > 0 && len(msg.ReceiverName) > 0 && bytes.Equal(senderName, msg.ReceiverName)) {
@@ -459,6 +470,9 @@ func (s *Server) handlePublicChat(p *PeerConn, body []byte) {
 	}
 	if msg.Channel == 2 && s.teams != nil {
 		s.teams.HandlePublicTeamChat(&msg)
+		return
+	}
+	if s.handlePublicLeagueChat(&msg) { // channel 4: guild members only (social_ext.go)
 		return
 	}
 	var name []byte

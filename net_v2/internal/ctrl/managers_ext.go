@@ -1,0 +1,135 @@
+package ctrl
+
+import (
+	"time"
+
+	"samnet/internal/uproto"
+)
+
+// managers_ext.go groups the game managers added on 2026-12-06 (net_v2
+// section 1: tower, sacrifice help, spread, house, blood) so that server.go
+// only needs one field, one constructor call and a few delegations.
+
+type extManagers struct {
+	tower     *TowerManager
+	sacrifice *SacrificeHelpManager
+	spread    *SpreadManager
+	house     *HouseManager
+	blood     *BloodManager
+
+	// net_v2 section 2 (forbid_manager.go, wholeserver_mail.go, background_ext.go)
+	forbid *forbidState
+	wsMail *wholeServerMail
+	bg     *bgState
+}
+
+func newExtManagers(s *Server) *extManagers {
+	return &extManagers{
+		tower:     newTowerManager(s),
+		sacrifice: newSacrificeHelpManager(),
+		spread:    newSpreadManager(s),
+		house:     newHouseManager(s),
+		blood:     newBloodManager(s),
+		forbid:    newForbidState(),
+		wsMail:    &wholeServerMail{},
+		bg:        newBgState(),
+	}
+}
+
+// handleExtGateFrame handles client protocols of the extra managers that the
+// main onGateFrame switch does not know. Returns false for unknown types.
+func (s *Server) handleExtGateFrame(p *PeerConn, typeID uint32, payload []byte) bool {
+	switch typeID {
+	case uproto.TypeHelpSacrifice:
+		go s.handleHelpSacrifice(p, payload)
+	default:
+		return false
+	}
+	return true
+}
+
+// handleExtLineFrame handles GS protocols of the extra managers.
+func (s *Server) handleExtLineFrame(p *PeerConn, typeID uint32, payload []byte) bool {
+	switch typeID {
+	case uproto.TypeSendFlowers:
+		s.handleSendFlowers(p, payload)
+	case uproto.TypeGHelpSacrificeRe:
+		go s.handleGHelpSacrificeRe(payload)
+	case uproto.TypeBindSpreadCode:
+		s.ext.spread.HandleBindSpreadCode(p, payload)
+	case uproto.TypeAcceptChargeAward:
+		go s.handleAcceptChargeAward(p, payload)
+	case uproto.TypeGHouseInfoGet:
+		s.ext.house.EnsureSynced()
+		s.ext.house.HandleGHouseInfoGet(p, payload)
+	default:
+		return false
+	}
+	return true
+}
+
+// handleExtCommonCommand handles CommonCommand (GS -> ctrl) ids owned by the
+// extra managers. Returns true when the command was consumed.
+func (s *Server) handleExtCommonCommand(msg *uproto.CommonCommand) bool {
+	switch msg.Cmd {
+	case commonCmdReqTower, commonCmdUpdTower:
+		return s.ext.tower.HandleCommonCommand(msg)
+	case commonCmdHelpSacrificeRe:
+		s.handleHelpSacrificeReCommand(msg)
+		return true
+	}
+	return false
+}
+
+// onExtDBConnect loads the extra managers' data when the DB link comes up.
+func (s *Server) onExtDBConnect() {
+	go s.ext.tower.LoadFromDB()
+	go s.ext.house.LoadFromDB()
+	go s.ext.blood.LoadFromDB()
+	s.onBgDBConnect() // bans, deleted/renamed roles (background_ext.go)
+}
+
+// onExtRenameRole updates names kept by the extra managers (tower records).
+func (s *Server) onExtRenameRole(roleID int64, newName []byte) {
+	go s.ext.tower.OnRoleChanged(roleID, newName, -1)
+}
+
+// onExtRoleDataSync reacts to SyncRoleData from GS (profession change in tower
+// records; original TowerManager::OnRoleSwitchProf).
+func (s *Server) onExtRoleDataSync(msg *uproto.SyncRoleData, gender uint8) {
+	go s.ext.tower.OnRoleChanged(msg.Roleid, nil, int(msg.Prof))
+	s.ext.spread.OnRoleDataSync(msg.Roleid, msg.Level, msg.Prof, gender)
+}
+
+// handleExtDBFrame handles DB -> ctrl protocols of the extra managers.
+func (s *Server) handleExtDBFrame(typeID uint32, payload []byte) bool {
+	switch typeID {
+	case uproto.TypeBindSpreadCodeRe:
+		s.ext.spread.HandleBindSpreadCodeRe(payload)
+	case uproto.TypeDBSpreadTimeoutRe:
+		s.ext.spread.HandleSpreadTimeoutRe(payload)
+	case uproto.TypeDBSpreadVipNotify:
+		s.ext.spread.HandleVipNotify(payload)
+	case uproto.TypeDBNotifySpreadAward:
+		s.ext.spread.HandleNotifyAward(payload)
+	case uproto.TypeGMSendMailWholeServerRe:
+		s.handleGMSendMailWholeServerRe(payload)
+	default:
+		return false
+	}
+	return true
+}
+
+// onExtRoleOnline / onExtRoleOffline follow the role entering / leaving the game.
+func (s *Server) onExtRoleOnline(roleID int64) {
+	s.ext.spread.OnLogin(roleID)
+	s.ext.house.EnsureSynced()
+}
+func (s *Server) onExtRoleOffline(roleID int64) { s.ext.spread.OnLogout(roleID) }
+
+// onExtTick runs every 30 s from the team cleanup loop.
+func (s *Server) onExtTick(now time.Time) {
+	s.ext.spread.Tick(now)
+	s.ext.house.EnsureSynced()
+	s.onBgTick(now)
+}

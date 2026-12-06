@@ -398,6 +398,10 @@ func (m *AuctionManager) HandleGAuctionOpen(p *PeerConn, payload []byte) {
 		fail(uproto.ErrInvalidRole)
 		return
 	}
+	if m.srv.accountTradeForbidden(online.AccountID) { // forbid_manager.go: account trade ban
+		fail(retcodeForbidTrade)
+		return
+	}
 	if msg.Info.Price == 0 || msg.Info.Price > maxAuctionPrice {
 		fail(uproto.ErrAuctionBidPriceInvalid)
 		return
@@ -472,6 +476,10 @@ func (m *AuctionManager) HandleGAuctionBid(p *PeerConn, payload []byte) {
 		fail(uproto.ErrInvalidRole, uproto.AuctionInfo{})
 		return
 	}
+	if m.srv.accountTradeForbidden(online.AccountID) { // forbid_manager.go: account trade ban
+		fail(retcodeForbidTrade, uproto.AuctionInfo{})
+		return
+	}
 	detail, found := m.getLocal(msg.AuctionId)
 	if !found {
 		fail(uproto.ErrAuctionNotFound, uproto.AuctionInfo{})
@@ -536,8 +544,11 @@ func (m *AuctionManager) HandleGAuctionReOpen(p *PeerConn, payload []byte) {
 		})
 	}
 
-	if _, ok := m.srv.roles.GetOnline(msg.Roleid); !ok {
+	if o, ok := m.srv.roles.GetOnline(msg.Roleid); !ok {
 		fail(uproto.ErrInvalidRole)
+		return
+	} else if m.srv.accountTradeForbidden(o.AccountID) { // forbid_manager.go: account trade ban
+		fail(retcodeForbidTrade)
 		return
 	}
 	if msg.Price == 0 || msg.Price > maxAuctionPrice {

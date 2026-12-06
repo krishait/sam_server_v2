@@ -1,0 +1,473 @@
+// Package gogs is a skeleton of a gs line written in Go (net_v2 section 4).
+//
+// It speaks the original gs protocols, so it runs beside the original C++ gs
+// lines behind the Go ctrl, gate and db: LineRegister to ctrl LineHub and to
+// every gate LineServer, PlayerLogin -> GetRole -> PlayerLoginRe, client gs
+// commands through C2SLineData / S2CLineData, a grid AOI with player moves,
+// and PlayerOffline -> PutRole -> PlayerOfflineRe.
+//
+// It is a test line, not a game server: no NPCs, items, skills or tasks.
+// By default it does not save roles (SaveRoles) and does not announce worlds
+// to ctrl (RegisterWorlds), so ctrl never sends world changes of players on
+// real lines here. A player who picks this line in the line list gets an
+// empty world.
+package gogs
+
+import (
+	"encoding/binary"
+	"fmt"
+	"log"
+	"sort"
+	"sync"
+	"time"
+
+	"samnet/internal/gnet"
+	"samnet/internal/gsproto"
+	"samnet/internal/uproto"
+)
+
+// GateAddr is one gate LineServer.
+type GateAddr struct {
+	ID   int32  `yaml:"id"`
+	Addr string `yaml:"addr"`
+}
+
+// Config of the line.
+type Config struct {
+	LineID      int32      `yaml:"line_id"`
+	LineName    string     `yaml:"line_name"`
+	PlayerLimit uint32     `yaml:"player_limit"`
+	Attr        uint32     `yaml:"attr"` // 1 = hidden (gate refuses to select hidden lines)
+	CtrlAddr    string     `yaml:"ctrl_addr"`
+	DBAddr      string     `yaml:"db_addr"`
+	Gates       []GateAddr `yaml:"gates"`
+
+	DataDataVersion   int32 `yaml:"data_data_version"`
+	DataStructVersion int32 `yaml:"data_struct_version"`
+	TaskDataVersion   int32 `yaml:"task_data_version"`
+	TaskStructVersion int32 `yaml:"task_struct_version"`
+
+	RegisterWorlds bool    `yaml:"register_worlds"` // send WorldRegister for Worlds
+	Worlds         []int32 `yaml:"worlds"`
+	DefaultWorld   int32   `yaml:"default_world"` // used when the role has no position
+	DefaultX       float32 `yaml:"default_x"`
+	DefaultY       float32 `yaml:"default_y"`
+	DefaultZ       float32 `yaml:"default_z"`
+	ViewRadius     float32 `yaml:"view_radius"`
+	SaveRoles      bool    `yaml:"save_roles"` // PutRole at logout (position only changes)
+	RPCTimeout     time.Duration
+}
+
+// DefaultConfig is line 6 with the server 2 versions left to the config file.
+func DefaultConfig() Config {
+	return Config{LineID: 6, LineName: "Go6", PlayerLimit: 50, DefaultWorld: 1, ViewRadius: 60, RPCTimeout: 10 * time.Second}
+}
+
+// Server is one Go gs line.
+type Server struct {
+	cfg   Config
+	spec  *gsproto.Spec
+	world *World
+
+	ctrl  *link
+	db    *link
+	gates []*link
+
+	gmu     sync.Mutex
+	gateIDs map[*link]int32 // gate id from the LineRegister echo
+
+	smu   sync.Mutex
+	stats map[string]int
+}
+
+// New makes a line; Start connects it.
+func New(cfg Config) *Server {
+	if cfg.RPCTimeout <= 0 {
+		cfg.RPCTimeout = 10 * time.Second
+	}
+	if cfg.PlayerLimit == 0 {
+		cfg.PlayerLimit = 50
+	}
+	s := &Server{cfg: cfg, spec: gsproto.Default(), world: newWorld(cfg.ViewRadius),
+		gateIDs: map[*link]int32{}, stats: map[string]int{}}
+	s.ctrl = newLink("ctrl", cfg.CtrlAddr, s.onCtrlConnect, s.onCtrlFrame)
+	if cfg.DBAddr != "" {
+		s.db = newLink("db", cfg.DBAddr, nil, nil)
+	}
+	for _, g := range cfg.Gates {
+		gl := newLink(fmt.Sprintf("gate%d", g.ID), g.Addr, s.onGateConnect, s.onGateFrame)
+		s.gates = append(s.gates, gl)
+		s.gateIDs[gl] = g.ID
+	}
+	return s
+}
+
+// Start dials ctrl, db and the gates (and keeps redialing).
+func (s *Server) Start() {
+	if s.db != nil {
+		s.db.start()
+	}
+	s.ctrl.start()
+	for _, g := range s.gates {
+		g.start()
+	}
+}
+
+// Close drops all links.
+func (s *Server) Close() {
+	for _, g := range s.gates {
+		g.close()
+	}
+	s.ctrl.close()
+	if s.db != nil {
+		s.db.close()
+	}
+}
+
+// World is the line's player set.
+func (s *Server) World() *World { return s.world }
+
+// Ready reports whether ctrl, db and every gate are connected.
+func (s *Server) Ready() bool {
+	if !s.ctrl.connected() || (s.db != nil && !s.db.connected()) {
+		return false
+	}
+	for _, g := range s.gates {
+		if !g.connected() {
+			return false
+		}
+	}
+	return true
+}
+
+// Stats counts protocols and gs commands seen, by name.
+func (s *Server) Stats() map[string]int {
+	s.smu.Lock()
+	defer s.smu.Unlock()
+	out := make(map[string]int, len(s.stats))
+	for k, v := range s.stats {
+		out[k] = v
+	}
+	return out
+}
+
+func (s *Server) count(name string) {
+	s.smu.Lock()
+	s.stats[name]++
+	s.smu.Unlock()
+}
+
+func (s *Server) lineRegister() *uproto.LineRegister {
+	return &uproto.LineRegister{
+		ID:                s.cfg.LineID,
+		Attr:              s.cfg.Attr,
+		PlayerLimit:       s.cfg.PlayerLimit,
+		LineInfo:          uproto.LineInfo{ID: s.cfg.LineID, Name: []byte(s.cfg.LineName)},
+		DataDataVersion:   s.cfg.DataDataVersion,
+		DataStructVersion: s.cfg.DataStructVersion,
+		TaskDataVersion:   s.cfg.TaskDataVersion,
+		TaskStructVersion: s.cfg.TaskStructVersion,
+	}
+}
+
+// ---- ctrl ----
+
+func (s *Server) onCtrlConnect(l *link) {
+	_ = l.send(uproto.TypeLineRegister, s.lineRegister())
+}
+
+func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
+	switch typeID {
+	case uproto.TypeLineRegister:
+		log.Printf("gogs: line %d registered in ctrl", s.cfg.LineID)
+		s.count("ctrl.LineRegister")
+		if s.cfg.RegisterWorlds {
+			for _, w := range s.cfg.Worlds {
+				_ = l.send(uproto.TypeWorldRegister, &uproto.WorldRegister{
+					LineID: s.cfg.LineID, WorldTid: w, WorldID: w,
+					MaxPlayerCount: int32(s.cfg.PlayerLimit), LineMaxPlayerCount: int32(s.cfg.PlayerLimit),
+				})
+			}
+		}
+	case uproto.TypePlayerLogin:
+		var m uproto.PlayerLogin
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.count("ctrl.PlayerLogin")
+			go s.handleLogin(&m)
+		}
+	case uproto.TypePlayerOffline:
+		var m uproto.PlayerOffline
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.count("ctrl.PlayerOffline")
+			go func() {
+				s.leave(m.Roleid)
+				_ = s.ctrl.send(uproto.TypePlayerOfflineRe, &uproto.PlayerOfflineRe{Roleid: m.Roleid, Reason: m.Reason})
+			}()
+		}
+	case uproto.TypePlayerLogout:
+		var m uproto.PlayerLogout
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.count("ctrl.PlayerLogout")
+			go s.leave(m.Roleid)
+		}
+	case uproto.TypeKeepAlive:
+	default:
+		s.count(fmt.Sprintf("ctrl.%d", typeID))
+	}
+}
+
+func (s *Server) handleLogin(m *uproto.PlayerLogin) {
+	re := &uproto.PlayerLoginRe{Roleid: m.Roleid, SrcLineID: s.cfg.LineID, UclientSid: m.UclientSid, GateID: m.GateID, Flag: m.Flag}
+	info, err := s.getRole(m.Roleid)
+	if err != nil {
+		log.Printf("gogs: login role=%d: %v", m.Roleid, err)
+		re.Result = 1
+		_ = s.ctrl.send(uproto.TypePlayerLoginRe, re)
+		return
+	}
+	if s.world.Count() >= int(s.cfg.PlayerLimit) && s.world.Get(m.Roleid) == nil {
+		re.Result = 2
+		_ = s.ctrl.send(uproto.TypePlayerLoginRe, re)
+		return
+	}
+	if s.world.Get(m.Roleid) != nil {
+		s.leave(m.Roleid) // relogin: drop the old copy first
+	}
+	d := &info.Detail
+	p := &Player{RoleID: m.Roleid, GateID: m.GateID, UclientSid: m.UclientSid, Name: info.Rolename,
+		Gender: info.Gender, Prof: d.Prof, Level: d.Level, Exp: d.Exp, info: info,
+		WorldTid: d.WorldTid, X: d.Posx, Y: d.Posy, Z: d.Posz, Dir: d.Dir}
+	if m.WorldTid != 0 { // line switch / world change: ctrl gives the place
+		p.WorldTid, p.X, p.Y, p.Z = m.WorldTid, m.X, m.Y, m.Z
+	}
+	if p.WorldTid == 0 {
+		p.WorldTid, p.X, p.Y, p.Z = s.cfg.DefaultWorld, s.cfg.DefaultX, s.cfg.DefaultY, s.cfg.DefaultZ
+	}
+	if p.Level == 0 {
+		p.Level = 1
+	}
+	s.world.add(p)
+	re.Gender, re.Prof, re.Branch, re.Level = p.Gender, p.Prof, d.Branch, p.Level
+	re.LeagueID, re.LeagueJoinTime = info.LeagueId, info.LeagueJoinTime
+	re.WorldTid, re.X, re.Y, re.Z = p.WorldTid, p.X, p.Y, p.Z
+	log.Printf("gogs: role %d logged in at world %d (%.1f %.1f %.1f)", p.RoleID, p.WorldTid, p.X, p.Y, p.Z)
+	_ = s.ctrl.send(uproto.TypePlayerLoginRe, re)
+}
+
+// leave removes a player, tells the players around and saves the role.
+func (s *Server) leave(roleID int64) {
+	p, watchers := s.world.remove(roleID)
+	if p == nil {
+		return
+	}
+	for _, o := range watchers {
+		s.sendCmd(o, "object_leave_slice", map[string]any{"id": roleID})
+	}
+	if s.cfg.SaveRoles {
+		if err := s.putRole(p); err != nil {
+			log.Printf("gogs: save role=%d: %v", roleID, err)
+		}
+	}
+	log.Printf("gogs: role %d left", roleID)
+}
+
+// ---- db ----
+
+type roleData = uproto.GameRoleInfo
+
+func (s *Server) getRole(roleID int64) (*roleData, error) {
+	if s.db == nil {
+		return nil, fmt.Errorf("no db configured")
+	}
+	res, err := s.db.call(uproto.TypeGetRole, &uproto.GetRoleReq{Key: uproto.RoleId{Id: roleID}, DataMask: 0x08, LineId: s.cfg.LineID}, s.cfg.RPCTimeout)
+	if err != nil {
+		return nil, err
+	}
+	var r uproto.GetRoleRes
+	if err := r.Decode(gnet.NewReader(res)); err != nil {
+		return nil, err
+	}
+	if r.Retcode != 0 {
+		return nil, fmt.Errorf("GetRole retcode %d", r.Retcode)
+	}
+	return &r.Value, nil
+}
+
+// putRole saves the role as GetRole returned it with the new position. Bag
+// and task are not sent (DataMask 0), so only base/detail are written.
+func (s *Server) putRole(p *Player) error {
+	if s.db == nil || p.info == nil {
+		return nil
+	}
+	v := *p.info
+	v.DataMask = 0
+	v.Detail.WorldTid, v.Detail.Posx, v.Detail.Posy, v.Detail.Posz, v.Detail.Dir = p.WorldTid, p.X, p.Y, p.Z, p.Dir
+	res, err := s.db.call(uproto.TypePutRole, &uproto.PutRoleReq{Key: uproto.RoleId{Id: p.RoleID}, LineId: s.cfg.LineID, Value: v}, s.cfg.RPCTimeout)
+	if err != nil {
+		return err
+	}
+	var r uproto.RpcRetcode
+	if err := r.Decode(gnet.NewReader(res)); err != nil {
+		return err
+	}
+	if r.Retcode != 0 {
+		return fmt.Errorf("PutRole retcode %d", r.Retcode)
+	}
+	return nil
+}
+
+// ---- gate ----
+
+func (s *Server) onGateConnect(l *link) {
+	_ = l.send(uproto.TypeLineRegister, s.lineRegister())
+}
+
+func (s *Server) onGateFrame(l *link, typeID uint32, payload []byte) {
+	switch typeID {
+	case uproto.TypeLineRegister:
+		var m uproto.LineRegister
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.gmu.Lock()
+			s.gateIDs[l] = m.ID
+			s.gmu.Unlock()
+			log.Printf("gogs: line %d registered in gate %d", s.cfg.LineID, m.ID)
+			s.count("gate.LineRegister")
+		}
+	case uproto.TypeC2SLineData:
+		var m uproto.C2SLineData
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.handleC2S(&m)
+		}
+	case uproto.TypeKeepAlive:
+	default:
+		s.count(fmt.Sprintf("gate.%d", typeID))
+	}
+}
+
+func (s *Server) gateFor(gateID int32) *link {
+	s.gmu.Lock()
+	defer s.gmu.Unlock()
+	for l, id := range s.gateIDs {
+		if id == gateID {
+			return l
+		}
+	}
+	if len(s.gates) == 1 {
+		return s.gates[0]
+	}
+	return nil
+}
+
+// sendCmd sends one gs command to a player's client.
+func (s *Server) sendCmd(p *Player, name string, vals map[string]any) {
+	data, err := s.spec.Encode(gsproto.S2C, name, vals)
+	if err != nil {
+		log.Printf("gogs: encode %s: %v", name, err)
+		return
+	}
+	g := s.gateFor(p.GateID)
+	if g == nil {
+		return
+	}
+	_ = g.send(uproto.TypeS2CLineData, &uproto.C2SLineData{Roleid: p.RoleID, UclientSid: p.UclientSid, Data: data})
+	s.count("s2c." + name)
+}
+
+func (s *Server) playerInfo(pp *Player) map[string]any {
+	p := s.world.snap(pp)
+	return map[string]any{"cid": p.RoleID, "x": p.X, "y": p.Y, "z": p.Z, "dir": p.Dir, "profession": p.Prof, "level": p.Level}
+}
+
+func (s *Server) sendSelf(pp *Player) {
+	p := s.world.snap(pp)
+	s.sendCmd(pp, "self_info", map[string]any{"exp": p.Exp, "cid": p.RoleID, "x": p.X, "y": p.Y, "z": p.Z,
+		"dir": p.Dir, "prof": p.Prof, "level": p.Level})
+	s.sendCmd(pp, "self_info_00", map[string]any{"level": p.Level, "hp": 100, "maxHp": 100, "mp": 100, "maxMp": 100})
+}
+
+func (s *Server) applyDiff(p *Player, d aoiDiff, move map[string]any) {
+	for _, o := range d.entered {
+		s.sendCmd(p, "player_enter_slice", map[string]any{"info": s.playerInfo(o)})
+		s.sendCmd(o, "player_enter_slice", map[string]any{"info": s.playerInfo(p)})
+	}
+	for _, o := range d.left {
+		s.sendCmd(p, "object_leave_slice", map[string]any{"id": o.RoleID})
+		s.sendCmd(o, "object_leave_slice", map[string]any{"id": p.RoleID})
+	}
+	if move != nil {
+		for _, o := range d.stay {
+			s.sendCmd(o, "object_move", move)
+		}
+	}
+}
+
+func (s *Server) handleC2S(m *uproto.C2SLineData) {
+	p := s.world.Get(m.Roleid)
+	if p == nil || len(m.Data) < 2 {
+		return
+	}
+	if p.UclientSid != m.UclientSid && m.UclientSid != 0 {
+		return
+	}
+	// The gate forwards our S2C only once the client entered the world,
+	// which is when its first gs command arrives.
+	if d, first := s.world.markReady(p); first {
+		s.sendSelf(p)
+		s.applyDiff(p, d, nil)
+	}
+	id := binary.LittleEndian.Uint16(m.Data)
+	msg := s.spec.Decode(gsproto.C2S, m.Data)
+	name := msg.Name
+	if name == "" {
+		name = fmt.Sprintf("%d", id)
+	}
+	s.count("c2s." + name)
+	switch name {
+	case "player_move":
+		info, _ := msg.Fields.Get("info")
+		f, _ := info.(gsproto.Obj)
+		x, y, z := fval(f, "pos_x"), fval(f, "pos_y"), fval(f, "pos_z")
+		world, _ := f.Int("world_tid")
+		flags, _ := f.Int("flags")
+		useTime, _ := f.Int("use_time")
+		speed, _ := f.Int("speed")
+		dir, _ := f.Int("face_dir")
+		d := s.world.move(p, int32(world), x, y, z, uint8(dir))
+		s.applyDiff(p, d, map[string]any{"id": p.RoleID, "x": x, "y": y, "z": z,
+			"flags": flags, "use_time": useTime, "speed": speed, "face_dir": dir})
+	case "get_all_data":
+		s.sendSelf(p)
+	}
+}
+
+func fval(o gsproto.Obj, name string) float32 {
+	v, ok := o.Get(name)
+	if !ok {
+		return 0
+	}
+	switch t := v.(type) {
+	case float32:
+		return t
+	case float64:
+		return float32(t)
+	}
+	if i, ok := o.Int(name); ok {
+		return float32(i)
+	}
+	return 0
+}
+
+// StatusLines is a short text status for logs.
+func (s *Server) StatusLines() []string {
+	st := s.Stats()
+	keys := make([]string, 0, len(st))
+	for k := range st {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := []string{fmt.Sprintf("line %d: ctrl=%v db=%v players=%d", s.cfg.LineID, s.ctrl.connected(), s.db != nil && s.db.connected(), s.world.Count())}
+	for _, k := range keys {
+		out = append(out, fmt.Sprintf("  %s: %d", k, st[k]))
+	}
+	return out
+}

@@ -83,6 +83,7 @@ func main() {
 			log.Printf("gate frame %d %s (%d bytes)", typeID, uproto.NameByID(typeID), len(payload))
 		}
 	}
+	bot.Track() // world model for the "state" script command
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
@@ -188,6 +189,41 @@ func doScript(ctx context.Context, bot *gsbot.Bot, path string, pos *[3]float64)
 			*pos = [3]float64{x, y, z}
 		case "logout":
 			err = bot.Send("logout", nil)
+		case "chat": // chat <channel> <text>
+			chS, text, _ := strings.Cut(rest, " ")
+			ch, cerr := strconv.Atoi(chS)
+			if cerr != nil {
+				return fmt.Errorf("line %d: %v", n, cerr)
+			}
+			err = bot.Chat(uint8(ch), text)
+		case "select", "hello": // select <id> / hello <npc id>
+			id, perr := strconv.ParseInt(rest, 10, 64)
+			if perr != nil {
+				return fmt.Errorf("line %d: %v", n, perr)
+			}
+			if cmd == "select" {
+				err = bot.SelectTarget(id)
+			} else {
+				err = bot.Hello(id)
+			}
+		case "skill": // skill <skill id> <target id>
+			var sk uint16
+			var target int64
+			if _, serr := fmt.Sscan(rest, &sk, &target); serr != nil {
+				return fmt.Errorf("line %d: %v", n, serr)
+			}
+			err = bot.CastSkill(sk, target, float32(pos[0]), float32(pos[1]), float32(pos[2]))
+		case "inventory": // inventory <location>
+			loc, perr := strconv.Atoi(rest)
+			if perr != nil {
+				return fmt.Errorf("line %d: %v", n, perr)
+			}
+			err = bot.GetInventory(uint8(loc))
+		case "property":
+			err = bot.SelfProperty()
+		case "state": // print what the bot knows about the world
+			js, _ := json.Marshal(bot.State().Snapshot())
+			fmt.Println(string(js))
 		default:
 			return fmt.Errorf("line %d: unknown command %q", n, cmd)
 		}

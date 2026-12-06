@@ -510,4 +510,5 @@ func (m *RedPacketManager) CleanupExpired(now time.Time) {
 			_ = m.srv.db.SendProto(uproto.TypeDBRedPacketExpire, &uproto.DBRedPacketExpire{Id: id})
 		}
 	}
+	m.srv.queueRedPacketDelete(expired) // background_ext.go: DBDeleteRedPacket a minute later
 }

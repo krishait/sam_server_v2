@@ -57,6 +57,8 @@ type Bot struct {
 	OnS2C func(m *gsproto.Msg)
 	// OnFrame is called for every other gate frame received in Run.
 	OnFrame func(typeID uint32, payload []byte)
+
+	state *State // game.go Track
 }
 
 // Frame is one gate protocol frame.

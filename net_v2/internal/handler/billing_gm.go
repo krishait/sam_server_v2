@@ -237,6 +237,42 @@ func (h *Handler) onHestiaVerifyRole(_ gnetsrv.Session, payload []byte) error {
 	return decodeMsg(payload, &p)
 }
 
+// forbidIndexValue picks the ban kept in the one-entry "accountforbid" index:
+// the login ban when there is one (as admin/iweb.go), else the first.
+func forbidIndexValue(list []uproto.RoleForbid) (uproto.RoleForbid, bool) {
+	if len(list) == 0 {
+		return uproto.RoleForbid{}, false
+	}
+	for _, f := range list {
+		if f.Type == 100 {
+			return f, true
+		}
+	}
+	return list[0], true
+}
+
+// putAccountForbids stores an account's full ban list (ctrl sends the merged
+// list, ForbidManager / DBIWEBRequest::PutRoleForbidMerge) in Account.Forbid
+// and keeps the accountforbid index in step; an empty list lifts all bans.
+func putAccountForbids(tx *store.Tx, accID []byte, list []uproto.RoleForbid) error {
+	accKey := uproto.KeyOctets(accID)
+	if f, ok := forbidIndexValue(list); ok {
+		if err := tx.Put("accountforbid", accKey, encodeMsg(&f)); err != nil {
+			return err
+		}
+	} else {
+		_ = tx.Delete("accountforbid", accKey)
+	}
+	if aRaw, ok, _ := tx.Get("account", accKey); ok {
+		var a uproto.Account
+		if decodeMsg(aRaw, &a) == nil {
+			a.Forbid = append([]uproto.RoleForbid(nil), list...)
+			return tx.Put("account", accKey, encodeMsg(&a))
+		}
+	}
+	return nil
+}
+
 func (h *Handler) onDBAddForbidAccount(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
 	var req uproto.DBAddForbidAccountReq
 	if err := decodeMsg(body, &req); err != nil {
@@ -245,18 +281,8 @@ func (h *Handler) onDBAddForbidAccount(_ gnetsrv.Session, _ uint32, body []byte)
 	res := uproto.DBAddForbidAccountRes{Retcode: uproto.ErrSuccess}
 	if err := h.Store.WriteTx(func(tx *store.Tx) error {
 		for _, acc := range req.Accounts {
-			accKey := uproto.KeyOctets(acc.Id)
-			if len(req.Value) > 0 {
-				if err := tx.Put("accountforbid", accKey, encodeMsg(&req.Value[0])); err != nil {
-					return err
-				}
-			}
-			if aRaw, ok, _ := tx.Get("account", accKey); ok {
-				var a uproto.Account
-				if decodeMsg(aRaw, &a) == nil {
-					a.Forbid = append([]uproto.RoleForbid(nil), req.Value...)
-					_ = tx.Put("account", accKey, encodeMsg(&a))
-				}
+			if err := putAccountForbids(tx, acc.Id, req.Value); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -274,9 +300,8 @@ func (h *Handler) onDBAddForbidAccountTrade(_ gnetsrv.Session, _ uint32, body []
 	res := uproto.DBAddForbidAccountTradeRes{Retcode: uproto.ErrSuccess}
 	if err := h.Store.WriteTx(func(tx *store.Tx) error {
 		for _, acc := range req.Accounts {
-			accKey := uproto.KeyOctets(acc.Id)
-			if len(req.Value) > 0 {
-				_ = tx.Put("accountforbid", accKey, encodeMsg(&req.Value[0]))
+			if err := putAccountForbids(tx, acc.Id, req.Value); err != nil {
+				return err
 			}
 			res.Accounts = append(res.Accounts, acc)
 		}

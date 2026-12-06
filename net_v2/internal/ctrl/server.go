@@ -51,6 +51,7 @@ type Server struct {
 	auctions   *AuctionManager
 	redPackets *RedPacketManager
 	couples    *CoupleManager
+	ext        *extManagers // tower, sacrifice help, spread, house, blood (managers_ext.go)
 
 	accForbid     *accountForbids // IWEB account bans, see iweb_support.go
 	accForbidOnce sync.Once
@@ -106,6 +107,7 @@ func NewServer(cfg Config, auth *AuthChecker) *Server {
 	s.auctions = newAuctionManager(s)
 	s.redPackets = newRedPacketManager(s)
 	s.couples = newCoupleManager(s)
+	s.ext = newExtManagers(s)
 	s.gates = newGateHub(cfg.CtrlListen, cfg.TCPNoDelay, s)
 	s.lines = newLineHub(cfg.LineListen, cfg.TCPNoDelay, s)
 	s.db = newReconnectClient("db", cfg.DBAddr, cfg.TCPNoDelay, s.onDBConnect, s.onDBFrame, s.onDBRPC)
@@ -179,6 +181,7 @@ func (s *Server) startTeamCleanupLoop() {
 				if s.redPackets != nil {
 					go s.redPackets.CleanupExpired(now)
 				}
+				s.onExtTick(now) // managers_ext.go
 			}
 		}
 	}()
@@ -531,7 +534,9 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 	case uproto.TypeGetCampRoleRank:
 		s.camp.HandleGetCampRoleRank(p, payload)
 	default:
-		s.recordUnknown("gate", typeID, len(payload))
+		if !s.handleExtGateFrame(p, typeID, payload) { // managers_ext.go
+			s.recordUnknown("gate", typeID, len(payload))
+		}
 	}
 }
 
@@ -802,7 +807,9 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 		uproto.TypeSyncLeagueName:
 		s.gates.BroadcastFrame(typeID, payload)
 	default:
-		s.recordUnknown("line", typeID, len(payload))
+		if !s.handleExtLineFrame(p, typeID, payload) { // managers_ext.go
+			s.recordUnknown("line", typeID, len(payload))
+		}
 	}
 }
 
@@ -829,6 +836,7 @@ func (s *Server) onDBConnect(p *PeerConn) {
 	if s.camp != nil {
 		go s.camp.LoadFromDB()
 	}
+	s.onExtDBConnect() // managers_ext.go
 }
 
 func (s *Server) onDBFrame(_ *PeerConn, typeID uint32, payload []byte) {
@@ -853,7 +861,9 @@ func (s *Server) onDBFrame(_ *PeerConn, typeID uint32, payload []byte) {
 			}
 		}
 	default:
-		s.recordUnknown("db", typeID, len(payload))
+		if !s.handleExtDBFrame(typeID, payload) { // managers_ext.go
+			s.recordUnknown("db", typeID, len(payload))
+		}
 	}
 }
 
@@ -1127,6 +1137,9 @@ func (s *Server) handleCentralCommonFrame(src string, p *PeerConn, typeID uint32
 func (s *Server) handleCommonCommand(body []byte) {
 	var msg uproto.CommonCommand
 	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	if s.handleExtCommonCommand(&msg) { // tower 21/22, help sacrifice 23 (managers_ext.go)
 		return
 	}
 	switch msg.Cmd {

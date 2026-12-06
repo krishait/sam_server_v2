@@ -71,6 +71,10 @@ func (h *Handler) onGMShutDownServer(s gnetsrv.Session, payload []byte) error {
 	return nil
 }
 
+// onDBRoleDelInfoLoad pages the deleted-role records: first the "roledel"
+// table (merge tool, Timestamp as stored), then the "waitdel" table of roles
+// marked for deletion (Timestamp = the time the wait ends), so ctrl can finish
+// deletions (net_v2 DB has no wait-delete timer). Handle = table tag + key.
 func (h *Handler) onDBRoleDelInfoLoad(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
 	var req uproto.DBRoleDelInfoLoadReq
 	if err := decodeMsg(body, &req); err != nil {
@@ -78,22 +82,61 @@ func (h *Handler) onDBRoleDelInfoLoad(_ gnetsrv.Session, _ uint32, body []byte) 
 	}
 	res := uproto.DBRoleDelInfoLoadRes{Retcode: uproto.ErrSuccess}
 	const pageLimit = 100
+	tag, from := byte('r'), []byte(nil)
+	if len(req.Handle) > 0 {
+		switch req.Handle[0] {
+		case 'r', 'w':
+			tag, from = req.Handle[0], req.Handle[1:]
+		default: // old-style handle: a roledel key
+			from = req.Handle
+		}
+	}
 	err := h.Store.ReadTx(func(tx *store.Tx) error {
-		return tx.Walk("roledel", func(k, v []byte) error {
-			if len(req.Handle) > 0 && bytes.Compare(k, req.Handle) < 0 {
+		if tag == 'r' {
+			if err := tx.Walk("roledel", func(k, v []byte) error {
+				if len(from) > 0 && bytes.Compare(k, from) < 0 {
+					return nil
+				}
+				if len(res.Roles) >= pageLimit {
+					if len(res.Handle) == 0 {
+						res.Handle = append([]byte{'r'}, k...)
+					}
+					return nil
+				}
+				var item uproto.RoleDelInfo
+				if derr := decodeMsg(v, &item); derr != nil {
+					return derr
+				}
+				res.Roles = append(res.Roles, item)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if len(res.Handle) > 0 {
+				return nil
+			}
+			from = nil
+		}
+		return tx.Walk("waitdel", func(k, v []byte) error {
+			if len(k) != 9 || k[8] != 0 { // role entries only (type 0)
+				return nil
+			}
+			if len(from) > 0 && bytes.Compare(k, from) < 0 {
 				return nil
 			}
 			if len(res.Roles) >= pageLimit {
 				if len(res.Handle) == 0 {
-					res.Handle = append([]byte(nil), k...)
+					res.Handle = append([]byte{'w'}, k...)
 				}
 				return nil
 			}
-			var item uproto.RoleDelInfo
-			if derr := decodeMsg(v, &item); derr != nil {
-				return derr
+			if len(v) < 4 {
+				return nil
 			}
-			res.Roles = append(res.Roles, item)
+			res.Roles = append(res.Roles, uproto.RoleDelInfo{
+				Roleid:    int64(binary.BigEndian.Uint64(k[:8])),
+				Timestamp: int32(binary.BigEndian.Uint32(v[:4])),
+			})
 			return nil
 		})
 	})
@@ -447,6 +490,14 @@ func (h *Handler) onDBQueryForbidRoles(_ gnetsrv.Session, _ uint32, body []byte)
 				if rid < req.Roleid {
 					return nil
 				}
+				// Full list from RoleBase.Forbid; the index holds only one ban.
+				if bRaw, ok, _ := tx.Get("base", k); ok {
+					var rb uproto.RoleBase
+					if decodeMsg(bRaw, &rb) == nil && len(rb.Forbid) > 0 {
+						res.ForbidRoles = append(res.ForbidRoles, uproto.RoleForbidInfo{Roleid: rid, Value: rb.Forbid})
+						return nil
+					}
+				}
 				var rf uproto.RoleForbid
 				if decodeMsg(v, &rf) == nil {
 					res.ForbidRoles = append(res.ForbidRoles, uproto.RoleForbidInfo{Roleid: rid, Value: []uproto.RoleForbid{rf}})
@@ -474,6 +525,15 @@ func (h *Handler) onDBQueryForbidAccounts(_ gnetsrv.Session, _ uint32, body []by
 			count++
 			if len(req.AccountId) > 0 && bytes.Compare(k, req.AccountId) < 0 {
 				return nil
+			}
+			// Full list from Account.Forbid; the index holds only one ban.
+			if aRaw, ok, _ := tx.Get("account", k); ok {
+				var acc uproto.Account
+				if decodeMsg(aRaw, &acc) == nil && len(acc.Forbid) > 0 {
+					r := gnet.NewReader(k)
+					res.ForbidAccounts = append(res.ForbidAccounts, uproto.AccountForbidInfo{AccountId: r.Octets(), Value: acc.Forbid})
+					return nil
+				}
 			}
 			var rf uproto.RoleForbid
 			if decodeMsg(v, &rf) == nil {

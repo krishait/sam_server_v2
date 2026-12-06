@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAM net_v2 — Світ</title>
+<style>
+  :root { --bg:#0f131a; --panel:#171d27; --panel2:#1d2532; --border:#2a3446; --text:#e6edf7; --muted:#8ea0b8; --accent:#3b82f6; --danger:#ef4444; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:14px; line-height:1.45; }
+  header { background:var(--panel); border-bottom:1px solid var(--border); padding:12px 20px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header b { font-size:16px; }
+  nav button { background:transparent; color:var(--muted); border:1px solid var(--border); border-radius:6px; padding:6px 12px; cursor:pointer; }
+  nav button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  main { padding:16px 20px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:12px 14px; margin-bottom:14px; }
+  .card h3 { margin:0 0 8px; font-size:14px; }
+  .kv { display:flex; gap:18px; flex-wrap:wrap; color:var(--muted); }
+  .kv span b { color:var(--text); }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:600; position:sticky; top:0; background:var(--panel); }
+  .scroll { max-height:60vh; overflow:auto; }
+  .muted { color:var(--muted); }
+  .err { color:var(--danger); }
+  input { background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:5px 8px; }
+  a { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <b>Світ (лише перегляд)</b>
+  <nav id="tabs">
+    <button data-v="arena" class="active">Арена</button>
+    <button data-v="chaosmaze">Лабіринт хаосу</button>
+    <button data-v="camp">Табори</button>
+    <button data-v="tower">Вежа</button>
+    <button data-v="ext">Інше</button>
+  </nav>
+  <button id="refresh">Оновити</button>
+  <a href="/">← до адмінки</a>
+</header>
+<main id="out"><p class="muted">Завантаження…</p></main>
+<script>
+
+let view = 'arena';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ts = t => t ? new Date(t * 1000).toLocaleString('uk-UA') : '—';
+const prof = p => p; // profession id as stored
+
+function table(cols, rows) {
+  if (!rows || !rows.length) return '<p class="muted">Немає даних.</p>';
+  let h = '<div class="scroll"><table><thead><tr>' + cols.map(c => `<th>${esc(c[0])}</th>`).join('') + '</tr></thead><tbody>';
+  for (const r of rows) h += '<tr>' + cols.map(c => `<td>${c[1](r)}</td>`).join('') + '</tr>';
+  return h + '</tbody></table></div>';
+}
+function kv(pairs) {
+  return '<div class="kv">' + pairs.map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join('') + '</div>';
+}
+const topCols = [['#', r => r.rank], ['ID', r => r.role_id], ['Ім’я', r => esc(r.name)], ['Клас', r => prof(r.prof)],
+                 ['Значення', r => r.value], ['Значення 2', r => r.value2], ['Було', r => r.old_rank]];
+
+const render = {
+  arena: d => `<div class="card"><h3>Арена</h3>${kv([['завантажено', d.loaded ? 'так' : 'ні'], ['гравців зі статистикою', d.roles], ['оновлено', ts(d.top_time)], ['очищення', ts(d.clear_time)]])}</div>
+    <div class="card"><h3>Поточний рейтинг (до 100)</h3>${table(topCols, d.top)}</div>
+    <div class="card"><h3>Знімок рейтингу</h3>${table(topCols, d.snapshot)}</div>`,
+  chaosmaze: d => `<div class="card"><h3>Лабіринт хаосу</h3>${kv([['статус', d.status], ['світ входу', d.gate_world_tid], ['лінія входу', d.gate_line_id], ['гравців', d.players]])}</div>
+    <div class="card"><h3>Поверхи</h3>${table([['Світ', r => r.world_tid], ['Лінія', r => r.line_id], ['Гравців', r => r.players]], d.layers)}</div>`,
+  camp: d => {
+    const cols = [['Табір', r => r.camp_id], ['Очки', r => r.score], ['Дерево', r => r.wood], ['Руда', r => r.mine], ['Фрукти', r => r.fruit],
+                  ['Розквіт', r => r.boom], ['Гільдій', r => r.leagues], ['Гравців', r => r.roles], ['Оновлено', r => ts(r.update_time)]];
+    return `<div class="card"><h3>Табори</h3>${kv([['завантажено', d.loaded ? 'так' : 'ні'], ['гільдій у таборах', d.league_members], ['гравців у таборах', d.role_members], ['боїв', d.battles]])}</div>
+      <div class="card"><h3>Цей сервер</h3>${table(cols, d.local)}</div>
+      <div class="card"><h3>Центральні (крос)</h3>${table(cols, d.central)}</div>`;
+  },
+  tower: d => {
+    const q = (document.getElementById('tq')?.value || '').toLowerCase();
+    const rows = (d.records || []).filter(r => !q || String(r.roleid).includes(q) || (r.name || '').toLowerCase().includes(q));
+    return `<div class="card"><h3>Рекорди вежі</h3>${kv([['записів', (d.records || []).length]])}
+      <p><input id="tq" placeholder="пошук: ім’я або ID" value="${esc(q)}"></p>
+      ${table([['Складність', r => r.diff], ['Поверх', r => r.layer], ['ID', r => r.roleid], ['Ім’я', r => esc(r.name)],
+               ['Клас', r => prof(r.prof)], ['Час, с', r => r.pass_time]], rows)}</div>`;
+  },
+  ext: d => `<div class="card"><h3>Інші менеджери ctrl</h3>${kv([['кеш «запрошень» (spread)', d.spread_cached], ['відкритих прохань про жертвоприношення', d.sacrifice_requests],
+      ['будинків', d.houses], ['захисників «крові»', d.blood_defenders]])}</div>
+    <div class="card"><h3>Будинки</h3>${table([['Світ', r => r.world], ['№', r => r.id], ['Статус', r => r.status], ['Власник', r => r.owner_id ? `${esc(r.owner_name)} (${r.owner_id})` : '—'],
+      ['Ціна', r => r.price], ['Тип', r => r.home_type]], d.house_list)}</div>`,
+};
+
+let last = null;
+async function load() {
+  const out = document.getElementById('out');
+  try {
+    const r = await fetch('/api/world/' + view);
+    const d = await r.json();
+    if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+    if (d.enabled === false) { out.innerHTML = '<p class="muted">Менеджер вимкнений у цьому процесі.</p>'; return; }
+    last = d;
+    out.innerHTML = render[view](d);
+    const tq = document.getElementById('tq');
+    if (tq) tq.oninput = () => { const pos = tq.selectionStart; out.innerHTML = render.tower(last); const n = document.getElementById('tq'); n.focus(); n.setSelectionRange(pos, pos); n.oninput = tq.oninput; };
+  } catch (e) {
+    out.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+  }
+}
+document.getElementById('tabs').addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  view = e.target.dataset.v;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b === e.target));
+  load();
+});
+document.getElementById('refresh').onclick = load;
+load();
+</script>
+</body>
+</html>

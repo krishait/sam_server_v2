@@ -633,6 +633,7 @@ func (s *Server) resolveRoleLeague(roleID int64) (uproto.LeagueInfo, int, bool) 
 }
 
 func (s *Server) onRoleLeagueOnline(roleID int64) {
+	s.onExtRoleOnline(roleID) // managers_ext.go (spread)
 	li, idx, ok := s.resolveRoleLeague(roleID)
 	if !ok {
 		return
@@ -653,6 +654,7 @@ func (s *Server) onRoleLeagueOnline(roleID int64) {
 }
 
 func (s *Server) onRoleLeagueOffline(roleID int64) {
+	s.onExtRoleOffline(roleID) // managers_ext.go (spread)
 	lid := s.leagues.LeagueIDForRole(roleID)
 	if lid <= 0 {
 		return
@@ -1846,26 +1848,12 @@ func (s *Server) handleLeagueChat(body []byte) {
 	if !ok {
 		return
 	}
-	byGate := make(map[uint32][]uproto.Player)
-	for i := range li.Members {
-		if o, okO := s.roles.GetOnline(li.Members[i].Roleid); okO && o.GateSID != 0 {
-			byGate[o.GateSID] = append(byGate[o.GateSID], uproto.Player{
-				Roleid:     o.RoleID,
-				UclientSid: o.UclientSid,
-			})
-		}
+	// Caste emotion + sacrifice-help system messages (social_ext.go).
+	emotion, text := msg.Emotion, msg.Msg
+	if !s.leagueChatRewrite(&li, msg.Roleid, &emotion, &text) {
+		return
 	}
-	for gateSID, players := range byGate {
-		_ = s.gates.SendProtoToGate(gateSID, uproto.TypeChatMultiCast, &uproto.ChatMultiCast{
-			Playerlist: players,
-			Channel:    msg.Channel,
-			Emotion:    msg.Emotion,
-			SrcVip:     msg.SrcVip,
-			SrcRoleid:  msg.Roleid,
-			Msg:        msg.Msg,
-			Data:       msg.Data,
-		})
-	}
+	s.multicastLeagueChat(&li, msg.Channel, emotion, msg.SrcVip, msg.Roleid, text, msg.Data)
 }
 
 func (s *Server) handleLeagueImpeachApply(p *PeerConn, body []byte) {
@@ -1892,16 +1880,5 @@ func (s *Server) handleLeagueImpeachApply(p *PeerConn, body []byte) {
 }
 
 func (s *Server) handleGetSpreadInfo(p *PeerConn, body []byte) {
-	var msg uproto.GetSpreadInfo
-	if err := decodeProto(body, &msg); err != nil {
-		return
-	}
-	online, ok := s.roles.GetOnline(msg.Roleid)
-	if !ok {
-		return
-	}
-	_ = p.SendProto(uproto.TypeGetSpreadInfoRe, &uproto.GetSpreadInfoRe{
-		Retcode:    0,
-		UclientSid: online.UclientSid,
-	})
+	s.ext.spread.HandleGetSpreadInfo(p, body) // spread_manager.go
 }

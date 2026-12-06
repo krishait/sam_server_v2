@@ -1,0 +1,205 @@
+package gogs
+
+import (
+	"context"
+	"net"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"samnet/internal/config"
+	"samnet/internal/ctrl"
+	"samnet/internal/gate"
+	"samnet/internal/gnet"
+	"samnet/internal/gnetsrv"
+	"samnet/internal/gsbot"
+	"samnet/internal/handler"
+	"samnet/internal/store"
+	"samnet/internal/uproto"
+)
+
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := ln.Addr().String()
+	_ = ln.Close()
+	return a
+}
+
+func enc(m interface{ Encode(*gnet.Writer) }) []byte {
+	w := gnet.NewWriter(64)
+	m.Encode(w)
+	return w.Bytes()
+}
+
+func seedRole(t *testing.T, st *store.Store, aid string, roleID int64, name string, world int32, x, z float32) {
+	t.Helper()
+	if err := st.WriteTx(func(tx *store.Tx) error {
+		acc := &uproto.Account{Accountname: []byte("acc_" + aid), Rolelist: []int64{roleID}, Status: 1}
+		rb := &uproto.RoleBase{Const0: 1, Id: roleID, Name: uproto.EncodeUTF16LE(name), Accountid: []byte(aid),
+			Gender: 1, Status: uproto.BaseStatusDefault, SrcClusterId: 2}
+		rd := &uproto.RoleDetail{Const0: 1, Id: roleID, Prof: 2, Level: 30, WorldTid: world, Posx: x, Posy: 10, Posz: z}
+		k := uproto.KeyI64(roleID)
+		for _, kv := range []struct {
+			tbl string
+			key []byte
+			val []byte
+		}{
+			{"account", uproto.KeyOctets([]byte(aid)), enc(acc)},
+			{"base", k, enc(rb)},
+			{"rolename", uproto.KeyOctets(rb.Name), k},
+			{"detail", k, enc(rd)},
+			{"bag", k, enc(&uproto.RoleBag{})},
+			{"task", k, enc(&uproto.RoleTask{})},
+			{"friends", k, enc(&uproto.FriendList{})},
+		} {
+			if err := tx.Put(kv.tbl, kv.key, kv.val); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatalf("timeout waiting for %s", what)
+}
+
+// TestGoLineEndToEnd runs db + ctrl + gate (all Go) with the Go gs as line 6
+// and two gsbot clients: login, enter world, see each other, move, leave.
+func TestGoLineEndToEnd(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	seedRole(t, st, "bot1", 65537, "Alpha", 1, 100, 100)
+	seedRole(t, st, "bot2", 65538, "Beta", 1, 120, 100)
+
+	dbAddr := freeAddr(t)
+	dbCfg := config.Default()
+	dbCfg.Listen = dbAddr
+	dbCfg.ClusterID = 2
+	dbSrv := &gnetsrv.Server{Disp: handler.New(dbCfg, st), MaxFrame: dbCfg.MaxFrameBytes}
+	if err := dbSrv.Listen(dbAddr); err != nil {
+		t.Fatal(err)
+	}
+	defer dbSrv.Close()
+
+	ctrlGate, ctrlLine := freeAddr(t), freeAddr(t)
+	cc := ctrl.DefaultConfig()
+	cc.ClusterID = 2
+	cc.CtrlListen, cc.LineListen, cc.DBAddr = ctrlGate, ctrlLine, dbAddr
+	cc.QueryAddr, cc.BillingAddr, cc.HestiaAddr, cc.CentralCtrlAddr, cc.CentralCtrlListen = "", "", "", "", ""
+	cc.GateVersion = 17859
+	cc.DataDataVersion, cc.DataStructVersion, cc.TaskDataVersion, cc.TaskStructVersion = 229089, 1, 231332, 101
+	cs := ctrl.NewServer(cc, ctrl.NewPermissiveAuthChecker())
+	if err := cs.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+
+	gs := gate.NewGateServer(gate.InstanceConfig{ID: 1, GateListen: "127.0.0.1:0", LineListen: "127.0.0.1:0",
+		CtrlAddr: ctrlGate, MaxAccounts: 100, HalfLoginAccounts: 100, ClientVersion: 210})
+	if err := gs.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer gs.Close()
+
+	cfg := DefaultConfig()
+	cfg.CtrlAddr, cfg.DBAddr = ctrlLine, dbAddr
+	cfg.Gates = []GateAddr{{ID: 1, Addr: gs.LineAddr().String()}}
+	cfg.DataDataVersion, cfg.DataStructVersion, cfg.TaskDataVersion, cfg.TaskStructVersion = 229089, 1, 231332, 101
+	cfg.SaveRoles = true
+	line := New(cfg)
+	line.Start()
+	defer line.Close()
+	waitFor(t, "line registered", func() bool {
+		s := line.Stats()
+		return line.Ready() && s["ctrl.LineRegister"] > 0 && s["gate.LineRegister"] > 0
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	enter := func(uid string, roleID int64) (*gsbot.Bot, *gsbot.State) {
+		var b *gsbot.Bot
+		var err error
+		for i := 0; i < 50; i++ { // gate needs a moment to learn line limits
+			if b, err = gsbot.Dial(gsbot.Config{Addr: gs.ClientAddr().String(), UID: uid, Token: "t", Timeout: 5 * time.Second, Logf: t.Logf}); err != nil {
+				t.Fatal(err)
+			}
+			if err = b.Login(); err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, l := range b.Lines {
+				found = found || l.ID == 6
+			}
+			if found {
+				break
+			}
+			b.Close()
+			time.Sleep(100 * time.Millisecond)
+		}
+		if err := b.EnterWorld(roleID, 6); err != nil {
+			t.Fatalf("%s enter world: %v", uid, err)
+		}
+		stt := b.Track()
+		go func() { _ = b.Run(ctx) }()
+		_ = b.Send("get_all_data", nil)
+		return b, stt
+	}
+
+	b1, s1 := enter("bot1", 65537)
+	defer b1.Close()
+	waitFor(t, "bot1 self_info", func() bool { return s1.Snapshot().Self.Known })
+	if sn := s1.Snapshot(); sn.Self.ID != 65537 || sn.Self.X != 100 || sn.Self.Level != 30 {
+		t.Fatalf("bot1 self: %+v", sn.Self)
+	}
+
+	b2, s2 := enter("bot2", 65538)
+	defer b2.Close()
+	waitFor(t, "bots see each other", func() bool {
+		return len(s1.Snapshot().Objects) == 1 && len(s2.Snapshot().Objects) == 1
+	})
+
+	if err := b2.Move(125, 10, 105, 1, 500, 600, 3); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "bot1 sees bot2 move", func() bool {
+		o := s1.Snapshot().Objects
+		return len(o) == 1 && o[0].X == 125 && o[0].Z == 105
+	})
+
+	if err := b2.Move(400, 10, 400, 1, 500, 600, 3); err != nil { // out of view
+		t.Fatal(err)
+	}
+	waitFor(t, "bot2 out of view", func() bool {
+		return len(s1.Snapshot().Objects) == 0 && len(s2.Snapshot().Objects) == 0
+	})
+
+	b2.Close() // gate -> ctrl logout -> PlayerOffline -> PutRole
+	waitFor(t, "bot2 left line", func() bool { return line.World().Get(65538) == nil })
+	waitFor(t, "position saved", func() bool {
+		var rd uproto.RoleDetail
+		_ = st.ReadTx(func(tx *store.Tx) error {
+			if raw, ok, _ := tx.Get("detail", uproto.KeyI64(65538)); ok {
+				_ = rd.Decode(gnet.NewReader(raw))
+			}
+			return nil
+		})
+		return rd.Posx == 400 && rd.Posz == 400 && rd.Level == 30
+	})
+	t.Logf("stats: %v", line.Stats())
+}

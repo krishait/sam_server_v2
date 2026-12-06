@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAM net_v2 — Операції</title>
+<style>
+  :root { --bg:#0f131a; --panel:#171d27; --panel2:#1d2532; --border:#2a3446; --text:#e6edf7; --muted:#8ea0b8; --accent:#3b82f6; --danger:#ef4444; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:14px; line-height:1.45; }
+  header { background:var(--panel); border-bottom:1px solid var(--border); padding:12px 20px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header b { font-size:16px; }
+  nav button { background:transparent; color:var(--muted); border:1px solid var(--border); border-radius:6px; padding:6px 12px; cursor:pointer; }
+  nav button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  main { padding:16px 20px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:12px 14px; margin-bottom:14px; }
+  .card h3 { margin:0 0 8px; font-size:14px; }
+  .kv { display:flex; gap:18px; flex-wrap:wrap; color:var(--muted); }
+  .kv span b { color:var(--text); }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:600; position:sticky; top:0; background:var(--panel); }
+  .scroll { max-height:60vh; overflow:auto; }
+  .muted { color:var(--muted); }
+  .err { color:var(--danger); }
+  input { background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:5px 8px; }
+  a { color:var(--muted); }
+  button.act { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:6px 12px; cursor:pointer; }
+  button.danger { background:var(--danger); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  textarea { background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:5px 8px; width:100%; min-height:70px; }
+  select { background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:5px 8px; }
+  .ok { color:#22c55e; }
+</style>
+</head>
+<body>
+<header>
+  <b>Операції</b>
+  <button id="refresh">Оновити</button>
+  <a href="/">← до адмінки</a>
+  <span id="msg"></span>
+</header>
+<main>
+  <div class="card">
+    <h3>Бани акаунтів (через DB)</h3>
+    <div class="row">
+      <input id="fAcc" placeholder="акаунт" size="22">
+      <select id="fType"><option value="100">вхід</option><option value="101">чат</option><option value="102">торгівля</option><option value="103">продаж</option></select>
+      <input id="fHours" type="number" min="0" placeholder="годин (порожньо = назавжди)" size="22">
+      <input id="fReason" placeholder="причина" size="24">
+      <button class="act" id="fAdd">Забанити</button>
+      <button class="act danger" id="fDel">Зняти цей тип</button>
+      <button id="fReload">Перечитати з DB</button>
+    </div>
+    <div id="fState" class="muted"></div>
+    <div id="fList"></div>
+    <div class="row" style="margin-top:10px">
+      <span class="muted">Заборона продажу за кеш (DBSetForbidInfo):</span>
+      <input id="cashSell" type="number" min="0" size="8">
+      <button class="act" id="cashSave">Зберегти</button>
+      <span class="muted" id="cashCur"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Пошта всьому серверу</h3>
+    <div class="row"><input id="mTitle" placeholder="заголовок" size="40"><input id="mSender" placeholder="відправник (типово 奖品)" size="22"></div>
+    <textarea id="mText" placeholder="текст листа"></textarea>
+    <div class="row">
+      <input id="mItem" type="number" min="0" placeholder="ID предмета" size="10">
+      <input id="mCount" type="number" min="0" placeholder="к-сть" size="6">
+      <input id="mMoney" type="number" min="0" placeholder="золото" size="10">
+      <input id="mBind" type="number" min="0" placeholder="прив. кеш" size="10">
+      <input id="mCash" type="number" min="0" placeholder="кеш" size="8">
+      <input id="mExp" type="number" min="0" placeholder="досвід" size="10">
+      <input id="mLmin" type="number" min="0" max="255" placeholder="рівень від" size="8">
+      <input id="mLmax" type="number" min="0" max="255" placeholder="рівень до" size="8">
+    </div>
+    <div class="row">
+      <button class="act" id="mSend">Надіслати всім</button>
+      <button class="act danger" id="mStop">Зупинити</button>
+    </div>
+    <div id="mState"></div>
+  </div>
+
+  <div class="card">
+    <h3>DBDebugCommand</h3>
+    <div class="row">
+      <input id="dRole" type="number" placeholder="role id" size="12">
+      <input id="dCmd" type="number" placeholder="cmd" size="8">
+      <input id="dCtx" placeholder="context (текст)" size="40">
+      <button class="act" id="dSend">Надіслати</button>
+    </div>
+    <div class="muted">Оригінальна gamedb виконує лише cmd 1001 (тестове нарахування кешу); net_v2 DB записує команду в лог і повертає context.</div>
+    <div id="dOut"></div>
+  </div>
+
+  <div class="card">
+    <h3>Фонові задачі ctrl</h3>
+    <div id="bState"></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const types = {100:'вхід',101:'чат',102:'торгівля',103:'продаж'};
+const left = s => s > 20*365*86400 - 86400*30 ? 'назавжди' : (s > 86400 ? (s/86400).toFixed(1)+' д' : (s/3600).toFixed(1)+' год');
+function msg(t, err) { $('msg').innerHTML = `<span class="${err?'err':'ok'}">${esc(t)}</span>`; }
+async function post(url, body) {
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{})});
+  const j = await r.json().catch(() => ({error: r.statusText}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || r.statusText);
+  return j;
+}
+function kv(pairs) { return '<div class="kv">' + pairs.map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join('') + '</div>'; }
+async function load() {
+  let j;
+  try { const r = await fetch('/api/ops/state'); j = await r.json(); if (!r.ok) throw new Error(j.error); }
+  catch (e) { msg(e.message, true); return; }
+  const f = j.forbid;
+  $('fState').innerHTML = kv([['DB', f.db_connected ? 'підключена' : 'немає'], ['завантажено з DB', f.loaded_at || '—'], ['акаунтів', f.loaded_acc], ['ролей', f.loaded_roles]]) + (f.load_error ? `<div class="err">${esc(f.load_error)}</div>` : '');
+  const rows = f.accounts || [];
+  $('fList').innerHTML = rows.length ? '<div class="scroll"><table><thead><tr><th>Акаунт</th><th>Тип</th><th>Залишилось</th><th>Причина</th></tr></thead><tbody>' +
+    rows.map(r => `<tr><td>${esc(r.account)}</td><td>${esc(types[r.type]||r.type)}</td><td>${left(r.left)}</td><td>${esc(r.reason)}</td></tr>`).join('') + '</tbody></table></div>' : '<p class="muted">Активних банів акаунтів немає.</p>';
+  $('cashCur').textContent = f.cash_sell >= 0 ? 'зараз: ' + f.cash_sell : '(не змінювали з панелі)';
+  const m = j.wsmail;
+  $('mState').innerHTML = m.started ? kv([['стан', m.running ? (m.stopping ? 'зупиняється' : 'йде') : (m.stopped ? 'зупинено' : 'завершено')], ['лист', m.title], ['почато', m.started], ['завершено', m.finished || '—'], ['доставлено', m.sent], ['сповіщено онлайн', m.notified], ['сторінок', m.pages]]) + (m.error ? `<div class="err">${esc(m.error)}</div>` : '') : '<p class="muted">Розсилок ще не було.</p>';
+  const b = j.background;
+  $('bState').innerHTML = kv([['видалення ролей: останній прохід', b.role_delete_last_run || '—'], ['до видалення', b.role_delete_due], ['видалено', b.roles_deleted], ['записів видалених', b.deleted_role_records], ['записів перейменувань', b.renamed_role_records], ['червоні конверти в черзі', b.redpacket_queue], ['видалено з DB', b.redpackets_deleted]]) + (b.role_delete_error ? `<div class="err">${esc(b.role_delete_error)}</div>` : '');
+}
+function forbid(remove) {
+  const h = $('fHours').value.trim();
+  const seconds = remove ? 0 : (h === '' ? 20*365*86400 : Math.round(parseFloat(h) * 3600));
+  if (!remove && !(seconds > 0)) { msg('Вкажіть години', true); return; }
+  post('/api/ops/forbid', {account: $('fAcc').value.trim(), type: +$('fType').value, seconds, reason: $('fReason').value})
+    .then(() => { msg(remove ? 'Бан знято' : 'Бан додано'); load(); }).catch(e => msg(e.message, true));
+}
+$('fAdd').onclick = () => forbid(false);
+$('fDel').onclick = () => forbid(true);
+$('fReload').onclick = () => post('/api/ops/forbid/reload').then(() => { msg('Перечитано'); load(); }).catch(e => msg(e.message, true));
+$('cashSave').onclick = () => post('/api/ops/forbidinfo', {cash_sell: +$('cashSell').value || 0}).then(() => { msg('Збережено'); load(); }).catch(e => msg(e.message, true));
+const num = id => +$(id).value || 0;
+$('mSend').onclick = () => {
+  if (!confirm('Надіслати лист УСІМ ролям сервера?')) return;
+  post('/api/ops/wsmail', {title: $('mTitle').value, text: $('mText').value, sender: $('mSender').value, item_id: num('mItem'), item_count: num('mCount'),
+    money: num('mMoney'), bindcash: num('mBind'), cash: num('mCash'), exp: num('mExp'), level_min: num('mLmin'), level_max: num('mLmax')})
+    .then(() => { msg('Розсилку почато'); load(); }).catch(e => msg(e.message, true));
+};
+$('mStop').onclick = () => post('/api/ops/wsmail/stop').then(j => { msg(j.stopping ? 'Зупиняється' : 'Розсилка не йде'); load(); }).catch(e => msg(e.message, true));
+$('dSend').onclick = () => post('/api/ops/debug', {role_id: num('dRole'), cmd: num('dCmd'), context: $('dCtx').value})
+  .then(j => { $('dOut').innerHTML = kv([['retcode', j.retcode], ['context', j.context]]); }).catch(e => msg(e.message, true));
+$('refresh').onclick = load;
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

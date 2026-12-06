@@ -233,6 +233,7 @@ func (s *Server) AdminApplyForbid(roleID int64, list []uproto.RoleForbid) {
 		c.Info.Forbid = append([]uproto.RoleForbid(nil), list...)
 	}
 	s.roles.mu.Unlock()
+	s.setLoadedRoleForbids(roleID, list) // forbid_manager.go
 
 	o, ok := s.roles.GetOnline(roleID)
 	if !ok {
@@ -268,5 +269,5 @@ func (s *Server) roleForbidList(roleID int64) []uproto.RoleForbid {
 	if c := s.roles.cached[roleID]; c != nil {
 		return append([]uproto.RoleForbid(nil), c.Info.Forbid...)
 	}
-	return nil
+	return s.loadedRoleForbids(roleID) // forbid_manager.go
 }

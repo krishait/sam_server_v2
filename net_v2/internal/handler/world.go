@@ -25,9 +25,9 @@ func (h *Handler) registerWorld() {
 	h.rpcHandlers[uproto.TypeDBReceiveRedPacket] = h.onDBReceiveRedPacket
 	h.rpcHandlers[uproto.TypeDBDeleteRedPacket] = h.onDBDeleteRedPacket
 	h.protoHandlers[uproto.TypeDBRedPacketExpire] = h.onDBRedPacketExpire
-	h.protoHandlers[uproto.TypeBindSpreadCode] = h.onBindSpreadCode
-	h.protoHandlers[uproto.TypeDBSpreadChg] = h.onDBSpreadChg
-	h.protoHandlers[uproto.TypeDBSpreadTimeout] = h.onDBSpreadTimeout
+	h.protoHandlers[uproto.TypeBindSpreadCode] = h.onBindSpreadCodeExt   // spread_ext.go (original layout + BindSpreadCode_Re)
+	h.protoHandlers[uproto.TypeDBSpreadChg] = h.onDBSpreadChgExt         // spread_ext.go
+	h.protoHandlers[uproto.TypeDBSpreadTimeout] = h.onDBSpreadTimeoutExt // spread_ext.go
 	h.protoHandlers[uproto.TypeRefreshReturnTime] = h.onRefreshReturnTime
 	h.protoHandlers[uproto.TypePlayerBindAwardNotify] = h.onPlayerBindAwardNotify
 	h.protoHandlers[uproto.TypePlayerBindClear] = h.onPlayerBindClear
@@ -190,7 +190,8 @@ func (h *Handler) onDBPutTowerData(_ gnetsrv.Session, _ uint32, body []byte) ([]
 	}
 	res := uproto.DBPutTowerDataRes{Retcode: uproto.ErrSuccess}
 	if err := h.Store.WriteTx(func(tx *store.Tx) error {
-		return tx.Put("tower", uproto.KeyI32(req.Data.Layer), encodeMsg(&req.Data))
+		// Original gamedb key: difficulty<<16 + layer (one record per difficulty and layer).
+		return tx.Put("tower", uproto.KeyI32(int32(req.Data.Diffcult)<<16+req.Data.Layer), encodeMsg(&req.Data))
 	}); err != nil {
 		res.Retcode = uproto.ErrDBUnknown
 	}
