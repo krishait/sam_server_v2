@@ -1,0 +1,12 @@
+[Unit]
+Description=SAM hestia stand-in (accepts ctrl HestiaClient, ignores messages)
+After=network.target
+
+[Service]
+WorkingDirectory=/data/SDK/hestia_v2
+ExecStart=/data/SDK/hestia_v2/hestia -listen 127.0.0.1:34567 -log /data/SDK/hestia_v2/hestia.log
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

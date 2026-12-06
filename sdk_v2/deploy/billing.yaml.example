@@ -1,0 +1,54 @@
+# SAM billing v2. Copy to billing.yaml next to the binary and fill the passwords.
+# Relative paths are relative to this file.
+
+gnet:
+  # ctrl connects here ([BillingClient] in net/ctrl/gamesys.conf). Only ctrl on this machine needs it.
+  listen: 127.0.0.1:10001
+  max_frame_size: 1048576
+
+notify:
+  # The site posts paid orders here (daemon_bill_sender.php, admin Resend). Same fields and answers as the old billing.
+  listen: 0.0.0.0:10002
+  paths: [/longtu/chargenotify]
+  # Only these addresses may create orders. Put the site's address here (CIDR allowed).
+  allow_ips:
+    - 127.0.0.1
+    - 38.242.228.183
+  # Optional extra protection: when set, the site must send sign = hex(HMAC-SHA256(secret, "k=v&k=v" sorted, without sign)).
+  # Leave empty until the site sends it.
+  hmac_secret: ""
+
+admin:
+  # Billing's own management page. Keep it on 127.0.0.1 and open it through an SSH tunnel:
+  #   ssh -L 10003:127.0.0.1:10003 root@server   then  http://127.0.0.1:10003/
+  listen: 127.0.0.1:10003
+  user: admin
+  password: change-me
+
+db: ./data/billing.db
+charge_xml: ./Charge.xml
+funcswitch_xml: ./funcswitch.xml
+send_funcswitch: false   # the old billing never sent it in practice
+
+# Game clusters (serverid in orders = cluster id announced by ctrl).
+clusters:
+  1: Lumina
+  2: Test
+# Orders for a merged server can be delivered to another cluster, e.g. "3: 1".
+cluster_alias: {}
+# true = accept orders for clusters not listed above (old behaviour); false = answer code 7 CLUSTERID ERROR.
+accept_unknown_clusters: true
+
+delivery:
+  retry_seconds: 30   # resend an unanswered AddCash after this (same sn, the game never applies it twice)
+  max_attempts: 20    # game errors before the order stops and waits for an admin
+
+log:
+  file: ./logs/billing.log
+  max_mb: 20
+  keep: 10
+  debug: false
+
+giftcards:
+  # Gift codes work through the site for now. When true, codes from the admin page are answered to the game.
+  enabled: false

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAM Logs</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1b1f24;--mut:#667085;--line:#e3e6ea;--acc:#2f6fed;--ok:#1a7f4b;--bad:#c8312b;--chip:#eef1f5;--hl:#fff3b0}
+@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1c2026;--fg:#e6e8eb;--mut:#98a2b3;--line:#2c323a;--acc:#6b9bff;--ok:#4cc38a;--bad:#ff6b63;--chip:#262b33;--hl:#5a4a00}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;gap:16px;align-items:center;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0}nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:0;color:var(--mut);padding:6px 10px;border-radius:6px;cursor:pointer;font:inherit}nav button.on{background:var(--chip);color:var(--fg);font-weight:600}
+main{padding:16px;max-width:1400px;margin:0 auto}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.stat b{display:block;font-size:20px}.stat span{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-weight:500;font-size:12px}
+.scroll{overflow-x:auto}.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}.mut{color:var(--mut)}.bad{color:var(--bad)}.ok{color:var(--ok)}
+input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+button.b{font:inherit;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:6px;padding:6px 12px;cursor:pointer}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+pre{margin:0;white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Consolas,monospace}mark{background:var(--hl);color:inherit}
+label.c{display:inline-flex;gap:4px;align-items:center;margin-right:10px}
+</style>
+</head>
+<body>
+<header><h1>SAM Logs</h1><nav id="nav"></nav><span class="mut" id="ver"></span></header>
+<main id="main"></main>
+<script>
+const tabs=[['ov','Огляд'],['search','Пошук'],['spam','Що засмічує логи']];let tab=location.hash.slice(1)||'ov';
+const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dt=t=>t?new Date(t*1000).toLocaleString('uk-UA'):'—';const mb=b=>(b/1048576).toFixed(1)+' MB';
+async function api(p){const r=await fetch(p);const j=await r.json().catch(()=>({error:r.statusText}));if(!r.ok)throw new Error(j.error||r.statusText);return j}
+function nav(){$('#nav').innerHTML=tabs.map(([k,n])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${n}</button>`).join('')}
+function go(k){tab=k;location.hash=k;nav();render()}
+async function render(){try{await V[tab]($('#main'))}catch(e){$('#main').innerHTML=`<div class="card bad">${esc(e.message)}</div>`}}
+let S=null,sq={day:'',files:'',q:''};
+const V={
+async ov(m){S=await api('/api/status');$('#ver').textContent='v'+S.version;
+ m.innerHTML=`${S.low_disk?`<div class="card bad">Мало місця на диску (${S.free_mb} MB): зараз пишуться лише err, chat і formatlog.</div>`:''}
+ <div class="grid"><div class="card stat"><span>Вільно на диску</span><b>${(S.free_mb/1024).toFixed(1)} GB</b></div><div class="card stat"><span>Записів прийнято</span><b>${S.received}</b></div>
+ <div class="card stat"><span>Записано</span><b>${S.written}</b><span>${mb(S.bytes)}</span></div><div class="card stat"><span>Відкинуто</span><b>${S.dropped}</b><span>поріг, ліміти, диск</span></div></div>
+ <div class="card"><h3 style="margin-top:0">Хто надсилає логи (${S.clients.length})</h3><div class="scroll"><table><tr><th>Сервіс</th><th>Хост</th><th>Адреса</th><th>З</th><th>Записів</th><th>Останній</th></tr>
+ ${S.clients.map(c=>`<tr><td>${esc(c.service||'—')}</td><td>${esc(c.host)}</td><td class="mono">${esc(c.peer)}</td><td>${dt(c.since)}</td><td>${c.records}</td><td>${dt(c.last_seen)}</td></tr>`).join('')}</table></div></div>
+ <div class="card"><h3 style="margin-top:0">Дні</h3><p class="mut mono">${esc(S.log_path)} · зберігати ${S.retention.keep_days} дн. · стискати через ${S.retention.compress_after_days} дн. · максимум ${S.retention.max_total_mb} MB</p><div class="scroll"><table><tr><th>День</th><th>Розмір</th><th>Файли</th></tr>
+ ${S.days.map(d=>`<tr><td><a href="#" onclick="sq.day='${d.day}';go('search');return false">${d.day}</a></td><td>${mb(d.bytes)}</td><td class="mono">${d.files.map(f=>esc(f.name)+' '+mb(f.bytes)).join(' · ')}</td></tr>`).join('')}</table></div></div>`},
+async search(m){if(!S)S=await api('/api/status');if(!sq.day&&S.days.length)sq.day=S.days[0].day;const day=S.days.find(d=>d.day==sq.day);const files=day?day.files.map(f=>f.name):[];const sel=sq.files?sq.files.split(','):[];
+ m.innerHTML=`<div class="card"><div class="row"><select id="d">${S.days.map(d=>`<option ${d.day==sq.day?'selected':''}>${d.day}</option>`).join('')}</select>
+ <input id="q" placeholder="слова через пробіл: id ролі, акаунт, предмет, текст" value="${esc(sq.q)}" style="flex:1;min-width:240px"><button class="b" onclick="doSearch()">Шукати</button></div>
+ <div>${files.map(f=>`<label class="c"><input type="checkbox" class="f" value="${esc(f)}" ${sel.includes(f)?'checked':''}>${esc(f)}</label>`).join('')}<span class="mut">(нічого не позначено = усі файли)</span></div></div><div id="r"></div>`;
+ $('#d').onchange=()=>{sq.day=$('#d').value;sq.files='';render()};$('#q').onkeydown=e=>{if(e.key=='Enter')doSearch()}},
+async spam(m){const j=await api('/api/spam');m.innerHTML=`<div class="card"><p class="mut">Найчастіші повідомлення за поточну і попередню годину (цифри замінено на #). Якщо щось одне дає мільйони рядків, це кандидат на виправлення в gs.</p><div class="scroll"><table><tr><th>Кількість</th><th>Сервіс</th><th>Файл</th><th>Шаблон</th><th>Приклад</th></tr>
+ ${j.top.map(e=>`<tr><td>${e.count}</td><td>${esc(e.service)}</td><td>${esc(e.category)}</td><td class="mono">${esc(e.pattern)}</td><td class="mono mut">${esc(e.example)}</td></tr>`).join('')}</table></div></div>`}
+};
+async function doSearch(){sq.day=$('#d').value;sq.q=$('#q').value;sq.files=[...document.querySelectorAll('.f:checked')].map(x=>x.value).join(',');
+ $('#r').innerHTML='<div class="card mut">Шукаю…</div>';try{const j=await api(`/api/search?day=${encodeURIComponent(sq.day)}&q=${encodeURIComponent(sq.q)}&files=${encodeURIComponent(sq.files)}&limit=1000`);
+ const words=sq.q.toLowerCase().split(/\s+/).filter(Boolean);const hl=s=>{let h=esc(s);for(const w of words){const re=new RegExp(esc(w).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi');h=h.replace(re,x=>`<mark>${x}</mark>`)}return h};
+ $('#r').innerHTML=`<div class="card"><p class="mut">Знайдено ${j.hits.length}${j.truncated?' (показано останні 1000)':''}, переглянуто ${mb(j.scanned_bytes)}${j.error?' · '+esc(j.error):''}</p><pre>${j.hits.map(h=>`<span class="mut">${esc(h.file)}</span> ${hl(h.line)}`).join('\n')}</pre></div>`}catch(e){$('#r').innerHTML=`<div class="card bad">${esc(e.message)}</div>`}}
+nav();render();
+</script>
+</body>
+</html>

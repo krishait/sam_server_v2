@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAM Billing</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1b1f24;--mut:#667085;--line:#e3e6ea;--acc:#2f6fed;--ok:#1a7f4b;--warn:#b25e00;--bad:#c8312b;--chip:#eef1f5}
+@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1c2026;--fg:#e6e8eb;--mut:#98a2b3;--line:#2c323a;--acc:#6b9bff;--ok:#4cc38a;--warn:#f0a44b;--bad:#ff6b63;--chip:#262b33}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;gap:16px;align-items:center;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0}nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:0;color:var(--mut);padding:6px 10px;border-radius:6px;cursor:pointer;font:inherit}
+nav button.on{background:var(--chip);color:var(--fg);font-weight:600}
+main{padding:16px;max-width:1300px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.stat b{display:block;font-size:22px}.stat span{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:500;font-size:12px}tr.click{cursor:pointer}tr.click:hover{background:var(--chip)}
+.scroll{overflow-x:auto}.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip)}
+.s-delivered{color:var(--ok)}.s-attention{color:var(--bad);font-weight:600}.s-pending,.s-sent{color:var(--warn)}.s-cancelled{color:var(--mut)}
+input,select,textarea{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+button.b{font:inherit;border:1px solid var(--line);background:var(--chip);color:var(--fg);border-radius:6px;padding:6px 12px;cursor:pointer}
+button.p{background:var(--acc);border-color:var(--acc);color:#fff}button.d{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut)}
+.mut{color:var(--mut)}.err{color:var(--bad)}#toast{position:fixed;right:16px;bottom:16px;max-width:420px;padding:10px 14px;border-radius:8px;background:var(--fg);color:var(--bg);display:none}
+dl{display:grid;grid-template-columns:160px 1fr;gap:4px 12px;margin:0}dt{color:var(--mut)}dd{margin:0;word-break:break-all}
+@media (max-width:600px){dl{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>SAM Billing</h1><nav id="nav"></nav><span class="mut" id="ver"></span></header>
+<main id="main"></main>
+<div id="toast"></div>
+<script>
+const T={pending:'очікує',sent:'відправлено',delivered:'доставлено',attention:'потребує уваги',cancelled:'скасовано'};
+const tabs=[['ov','Огляд'],['orders','Замовлення'],['grant','Видати пак'],['goods','Товари'],['acc','Акаунти'],['gift','Подарункові коди'],['audit','Журнал']];
+let tab=location.hash.slice(1)||'ov';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dt=t=>t?new Date(t*1000).toLocaleString('uk-UA'):'—';
+const money=c=>(c/100).toFixed(2);
+function toast(m,bad){const e=$('#toast');e.textContent=m;e.style.background=bad?'var(--bad)':'';e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',5000)}
+async function api(path,body){const o={headers:{'X-Requested-With':'ui'}};if(body!==undefined){o.method='POST';o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}
+ const r=await fetch(path,o);const j=await r.json().catch(()=>({error:r.statusText}));if(!r.ok)throw new Error(j.error||r.statusText);return j}
+function nav(){$('#nav').innerHTML=tabs.map(([k,n])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${n}</button>`).join('')}
+function go(k){tab=k;location.hash=k;nav();render()}
+const st=s=>`<span class="pill s-${s}">${T[s]||s}</span>`;
+async function render(){const m=$('#main');try{await views[tab](m)}catch(e){m.innerHTML=`<div class="card err">${esc(e.message)}</div>`}}
+const views={
+async ov(m){const s=await api('/api/status');$('#ver').textContent='v'+s.version;const c=s.counts.by_status;
+ m.innerHTML=`<div class="grid">${['pending','sent','attention','delivered','cancelled'].map(k=>`<div class="card stat"><span>${T[k]}</span><b class="s-${k}">${c[k]||0}</b></div>`).join('')}
+ <div class="card stat"><span>Сьогодні</span><b>${s.counts.today}</b><span>${money(s.counts.today_cents)}</span></div></div>
+ ${c.attention?`<div class="card err">Є замовлення, які потребують рішення: <a href="#" onclick="ordersFilter='attention';go('orders');return false">показати</a></div>`:''}
+ ${s.counts.oldest_pending?`<div class="card">Найстаріше недоставлене замовлення: ${dt(s.counts.oldest_pending)}</div>`:''}
+ <div class="card"><h3 style="margin-top:0">Сервери (ctrl)</h3><div class="scroll"><table><tr><th>Кластер</th><th>Назва</th><th>Стан</th><th>Адреса</th><th>З</th></tr>
+ ${s.clusters.map(x=>`<tr><td>${x.id}</td><td>${esc(x.name)}</td><td>${x.connected?'<span class="s-delivered">підключено</span>':'<span class="s-attention">немає з’єднання</span>'}</td><td class="mono">${esc(x.peer||'')}</td><td>${dt(x.since)}</td></tr>`).join('')}</table></div></div>
+ <div class="card"><dl><dt>Запущено</dt><dd>${dt(s.started)}</dd><dt>Порти</dt><dd class="mono">GNET ${esc(s.listen.gnet)} · HTTP ${esc(s.listen.notify)} · адмінка ${esc(s.listen.admin)}</dd>
+ <dt>Дозволені IP сайту</dt><dd class="mono">${esc((s.notify_allow_ips||[]).join(', ')||'усі (небезпечно)')}</dd><dt>Підпис запитів</dt><dd>${s.notify_signed?'так':'ні'}</dd>
+ <dt>Товарів у Charge.xml</dt><dd>${s.goods}</dd><dt>Подарункові коди</dt><dd>${s.giftcards_enabled?'увімкнено':'вимкнено (коди працюють через сайт)'}</dd></dl>
+ <div class="row" style="margin-top:12px"><button class="b" onclick="backup()">Зробити копію бази</button></div></div>`},
+async orders(m){m.innerHTML=`<div class="card"><div class="row"><input id="q" placeholder="billno, акаунт, роль, товар" value="${esc(ordersQ)}" style="flex:1;min-width:200px">
+ <select id="fs"><option value="">усі стани</option>${Object.keys(T).map(k=>`<option value="${k}" ${k==ordersFilter?'selected':''}>${T[k]}</option>`).join('')}</select>
+ <button class="b p" onclick="ordersQ=$('#q').value;ordersFilter=$('#fs').value;ordersOff=0;render()">Знайти</button></div><div id="ol" class="scroll mut">Завантаження…</div></div><div id="od"></div>`;
+ $('#q').onkeydown=e=>{if(e.key=='Enter'){ordersQ=$('#q').value;ordersFilter=$('#fs').value;ordersOff=0;render()}};
+ const j=await api(`/api/orders?status=${encodeURIComponent(ordersFilter)}&q=${encodeURIComponent(ordersQ)}&limit=100&offset=${ordersOff}`);
+ $('#ol').innerHTML=`<table><tr><th>#</th><th>Час</th><th>billno</th><th>Акаунт</th><th>Роль</th><th>Кл.</th><th>Товар</th><th>Сума</th><th>Стан</th><th>Спроб</th><th>Повідомлення</th></tr>
+ ${j.orders.map(o=>`<tr class="click" onclick="showOrder(${o.id})"><td>${o.id}</td><td>${dt(o.created_at)}</td><td class="mono">${esc(o.order_id)}</td><td>${esc(o.account)}</td><td>${o.role_id}</td><td>${o.target_cluster}</td><td>${esc(o.goods_id)}</td><td>${money(o.cents)}</td><td>${st(o.status)}</td><td>${o.attempts}</td><td class="mut">${esc(o.last_error)}</td></tr>`).join('')}</table>
+ <div class="row" style="margin-top:8px"><span>Усього: ${j.total}</span>${ordersOff>0?`<button class="b" onclick="ordersOff-=100;render()">← Назад</button>`:''}${ordersOff+100<j.total?`<button class="b" onclick="ordersOff+=100;render()">Далі →</button>`:''}</div>`;
+ $('#ol').classList.remove('mut')},
+async grant(m){const g=await api('/api/goods');m.innerHTML=`<div class="card"><h3 style="margin-top:0">Видати пак вручну</h3>
+ <p class="mut">Створює замовлення так само, як оплата з сайту: гра отримає AddCash, а в журналі буде записано, хто і чому видав.</p>
+ <div class="grid"><label class="f">Акаунт (uid)<input id="ga"></label><label class="f">ID ролі<input id="gr" type="number"></label><label class="f">Кластер (serverid)<input id="gc" type="number"></label>
+ <label class="f">Товар<select id="gg">${g.goods.map(x=>`<option value="${esc(x.id)}">${esc(x.id)} · ${esc(x.name)} · ${x.cash} · ${x.price}</option>`).join('')}</select></label></div>
+ <label class="f" style="margin-top:10px">Причина (обов’язково)<input id="gn"></label><div class="row" style="margin-top:10px"><button class="b p" onclick="doGrant()">Видати</button></div></div>`},
+async goods(m){const g=await api('/api/goods');m.innerHTML=`<div class="card"><div class="row"><span class="mut mono">${esc(g.file)}</span><button class="b" onclick="reloadGoods()">Перечитати Charge.xml</button></div>
+ <div class="scroll"><table><tr><th>itemID</th><th>Назва</th><th>Ціна</th><th>Топази</th><th>Тип</th><th>subType</th><th>leafType</th><th>activityID</th></tr>
+ ${g.goods.map(x=>`<tr><td class="mono">${esc(x.id)}</td><td>${esc(x.name)}</td><td>${x.price} ${esc(x.currency)}</td><td>${x.cash}</td><td>${x.type==0?'пак активності':'валюта'}</td><td>${x.sub_type}</td><td>${x.leaf_type}</td><td>${x.activity_id}</td></tr>`).join('')}</table></div>
+ <p class="mut">Якщо файл з помилкою, він не завантажиться, і залишиться попередній список (старий billing у такому разі падав).</p></div>`},
+async acc(m){m.innerHTML=`<div class="card"><p class="mut">Номер останньої доставки (sn) для кожного акаунта. Billing дізнається його від гри сам; «Синхронізувати» змушує спитати гру ще раз (наприклад, після відкату бази гри).</p>
+ <div class="row"><input id="aq" placeholder="акаунт" value="${esc(accQ)}"><button class="b p" onclick="accQ=$('#aq').value;render()">Знайти</button></div><div id="al" class="scroll"></div></div>`;
+ const j=await api('/api/accounts?q='+encodeURIComponent(accQ));
+ $('#al').innerHTML=`<table><tr><th>Акаунт</th><th>Кластер</th><th>Останній sn</th><th>Синхронізовано</th><th>Оновлено</th><th></th></tr>${j.accounts.map(a=>`<tr><td>${esc(a.account)}</td><td>${a.cluster}</td><td>${a.last_sn}</td><td>${a.synced?'так':'ні'}</td><td>${dt(a.updated_at)}</td><td><button class="b" onclick='resyncAcc(${JSON.stringify(a.account)},${a.cluster})'>Синхронізувати</button></td></tr>`).join('')}</table>`},
+async gift(m){const j=await api('/api/giftcards');m.innerHTML=`<div class="card">${j.enabled?'':'<p class="err">Подарункові коди в billing вимкнено (giftcards.enabled: false). Зараз коди працюють через сайт; ці коди гра не прийме, доки їх не ввімкнути.</p>'}
+ <div class="grid"><label class="f">Код<input id="cc"></label><label class="f">card_type<input id="ct" type="number" value="0"></label><label class="f">card_ptype<input id="cp" type="number" value="0"></label><label class="f">attribute<input id="cat" type="number" value="0"></label>
+ <label class="f">Використань<input id="cu" type="number" value="1"></label><label class="f">Кластер (0 = усі)<input id="ccl" type="number" value="0"></label><label class="f">Діє до<input id="cto" type="date"></label><label class="f">Примітка<input id="cn"></label></div>
+ <div class="row" style="margin-top:10px"><button class="b p" onclick="addGift()">Додати код</button></div>
+ <div class="scroll"><table><tr><th>Код</th><th>Тип</th><th>Використано</th><th>Кластер</th><th>Діє до</th><th>Примітка</th><th></th></tr>${j.giftcards.map(g=>`<tr><td class="mono">${esc(g.card)}</td><td>${g.card_type}/${g.card_ptype}/${g.attribute}</td><td>${g.used}/${g.max_uses}</td><td>${g.cluster||'усі'}</td><td>${dt(g.valid_to)}</td><td>${esc(g.note)}</td><td><button class="b d" onclick='delGift(${JSON.stringify(g.card)})'>Видалити</button></td></tr>`).join('')}</table></div></div>`},
+async audit(m){const j=await api('/api/audit');m.innerHTML=`<div class="card scroll"><table><tr><th>Час</th><th>Хто</th><th>Дія</th><th>Деталі</th></tr>${j.audit.map(a=>`<tr><td>${dt(a.at)}</td><td>${esc(a.actor)}</td><td>${esc(a.action)}</td><td>${esc(a.details)}</td></tr>`).join('')}</table></div>`}
+};
+let ordersFilter='',ordersQ='',ordersOff=0,accQ='';
+async function showOrder(id){const j=await api('/api/orders/'+id);const o=j.order,a=j.account;const open=!['delivered','cancelled'].includes(o.status);
+ $('#od').innerHTML=`<div class="card"><h3 style="margin-top:0">Замовлення #${o.id} ${st(o.status)}</h3><dl>
+ <dt>billno</dt><dd class="mono">${esc(o.order_id)}</dd><dt>Акаунт / роль</dt><dd>${esc(o.account)} / ${o.role_id}</dd><dt>Кластер</dt><dd>${o.cluster}${o.cluster!=o.target_cluster?' → '+o.target_cluster:''}</dd>
+ <dt>Товар</dt><dd>${esc(o.goods_id)} (тип ${o.goods_type}, tid ${o.activity_tid}, idx ${o.activity_idx}, топази ${o.cash})</dd><dt>Сума</dt><dd>${money(o.cents)}</dd>
+ <dt>Джерело</dt><dd>${esc(o.source)} ${esc(o.peer_ip)}</dd><dt>sn / спроб</dt><dd>${o.sn} / ${o.attempts}</dd><dt>Код гри</dt><dd>${o.retcode}</dd><dt>Повідомлення</dt><dd>${esc(o.last_error)||'—'}</dd><dt>Примітка</dt><dd>${esc(o.note)||'—'}</dd>
+ <dt>Створено / відправлено / завершено</dt><dd>${dt(o.created_at)} / ${dt(o.sent_at)} / ${dt(o.done_at)}</dd><dt>Акаунт у грі</dt><dd>останній sn ${a.last_sn}, ${a.synced?'синхронізовано':'не синхронізовано'}</dd></dl>
+ ${open?`<div class="row" style="margin-top:12px"><button class="b p" onclick="act(${o.id},'retry')">Повторити зараз</button><button class="b" onclick="act(${o.id},'resync')">Синхронізувати sn і доставити</button>
+ <button class="b" onclick="act(${o.id},'mark-delivered',true)">Позначити доставленим</button><button class="b d" onclick="act(${o.id},'cancel',true)">Скасувати</button></div>`:''}</div>`;
+ $('#od').scrollIntoView({behavior:'smooth'})}
+async function act(id,a,needReason){let reason='';if(needReason){reason=prompt('Причина:');if(!reason)return}
+ try{await api(`/api/orders/${id}/${a}`,{reason});toast('Готово');await render();showOrder(id)}catch(e){toast(e.message,1)}}
+async function doGrant(){try{const j=await api('/api/grant',{account:$('#ga').value,role_id:+$('#gr').value,cluster:+$('#gc').value,goods_id:$('#gg').value,note:$('#gn').value});
+ toast('Створено замовлення '+j.order.order_id);ordersQ=j.order.order_id;go('orders')}catch(e){toast(e.message,1)}}
+async function reloadGoods(){try{const j=await api('/api/reload',{});toast('Завантажено товарів: '+j.goods+(j.warnings&&j.warnings.length?'. Попередження: '+j.warnings.join('; '):''));render()}catch(e){toast(e.message,1)}}
+async function resyncAcc(acc,cl){try{await api('/api/accounts/resync',{account:acc,cluster:cl});toast('Наступна доставка спершу спитає гру про sn');render()}catch(e){toast(e.message,1)}}
+async function addGift(){const to=$('#cto').value?Math.floor(new Date($('#cto').value+'T23:59:59').getTime()/1000):0;
+ try{await api('/api/giftcards',{card:$('#cc').value,card_type:+$('#ct').value,card_ptype:+$('#cp').value,attribute:+$('#cat').value,max_uses:+$('#cu').value,cluster:+$('#ccl').value,valid_to:to,note:$('#cn').value});toast('Додано');render()}catch(e){toast(e.message,1)}}
+async function delGift(c){if(!confirm('Видалити код '+c+'?'))return;try{await api('/api/giftcards/delete',{card:c});render()}catch(e){toast(e.message,1)}}
+async function backup(){try{const j=await api('/api/backup',{});toast('Копія: '+j.file)}catch(e){toast(e.message,1)}}
+nav();render();setInterval(()=>{if(tab=='ov')render()},15000);
+</script>
+</body>
+</html>

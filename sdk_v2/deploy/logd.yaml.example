@@ -1,0 +1,37 @@
+# SAM logd v2. Copy to logd.yaml next to the binary. Relative paths are relative to this file.
+
+# gs, ctrl, gate and db connect here ([LogClient] in their configs, 127.0.0.1:11000).
+listen: 127.0.0.1:11000
+max_frame_size: 2097152
+
+# Same place as the old logd: <log_path>/<YYYY-MM-DD>/{err,info,formatlog,trace,stat,chat}.log
+log_path: /export/logs
+# Lowest level written for ordinary records: err, warning, notice, info, debug (debug = also trace.log).
+# chat, stat and formatlog (item/currency flow) are always written.
+threshold: info
+
+files:            # category -> file name without .log (defaults shown)
+  err: err
+  info: info
+  format: formatlog
+  debug: trace
+  stat: stat
+  chat: chat
+
+retention:
+  keep_days: 30            # day folders older than this are deleted
+  compress_after_days: 1   # finished days are gzipped (search still works on .gz)
+  max_total_mb: 20480      # if all logs together are bigger, the oldest days go first (today is never deleted)
+  max_file_mb_per_day: 2048  # one file stops growing for the rest of the day (protects the disk from spam)
+  min_free_mb: 2048        # below this free space only err, chat and formatlog are written
+
+web:
+  # Search page. Keep on 127.0.0.1, open through an SSH tunnel: ssh -L 11003:127.0.0.1:11003 root@server
+  listen: 127.0.0.1:11003
+  user: admin
+  password: change-me
+
+log:                       # logd's own messages
+  file: ./logd.log
+  max_mb: 10
+  keep: 5

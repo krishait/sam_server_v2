@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAM Hestia</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1b1f24;--mut:#667085;--line:#e3e6ea;--acc:#2f6fed;--ok:#1a7f4b;--bad:#c8312b;--chip:#eef1f5}
+@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1c2026;--fg:#e6e8eb;--mut:#98a2b3;--line:#2c323a;--acc:#6b9bff;--ok:#4cc38a;--bad:#ff6b63;--chip:#262b33}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;gap:16px;align-items:center;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0}main{padding:16px;max-width:1400px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}h3{margin:0 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-weight:500;font-size:12px}
+.scroll{overflow-x:auto}.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}.mut{color:var(--mut)}.bad{color:var(--bad)}.ok{color:var(--ok)}
+input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}
+button{font:inherit;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:6px;padding:7px 14px;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut)}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip)}
+</style>
+</head>
+<body>
+<header><h1>SAM Hestia</h1><span class="mut" id="ver"></span><span class="mut" id="upd"></span></header>
+<main>
+<div class="card"><h3>Підключені сервери</h3><div id="conns" class="scroll"></div><p id="push" class="mut" style="margin:10px 0 0"></p></div>
+<div class="card"><h3>Тестовий лист гравцю</h3>
+ <p class="mut" id="awardNote"></p>
+ <div class="grid">
+  <label>Кластер<select id="a_cluster"></select></label>
+  <label>ID ролі<input id="a_roleid" type="number"></label>
+  <label>Шаблон листа (mail_tid)<input id="a_mail" type="number" value="7998"></label>
+  <label>Предмет (id)<input id="a_item" type="number" value="0"></label>
+  <label>Кількість<input id="a_num" type="number" value="0"></label>
+  <label>Золото<input id="a_money" type="number" value="0"></label>
+  <label>Прив'язані топази<input id="a_bind" type="number" value="0"></label>
+  <label>Досвід<input id="a_exp" type="number" value="0"></label>
+  <label>Топази<input id="a_cash" type="number" value="0"></label>
+ </div>
+ <div class="row" style="margin-top:10px"><button id="send" onclick="sendAward()">Надіслати</button><span id="res"></span></div>
+ <p class="mut">ctrl сам використовує шаблони 7998, 8023, 10449. Якщо шаблону немає в data_base, ctrl лист не надішле (без помилки). Підказка: клікни на подію нижче, щоб підставити роль і кластер.</p>
+</div>
+<div class="card"><h3>Повідомлення за весь час роботи</h3><div id="sum" class="scroll"></div></div>
+<div class="card"><h3>Останні події</h3>
+ <div class="row"><input id="f" placeholder="фільтр: акаунт, id ролі, ім'я, тип" style="max-width:360px"><label style="flex-direction:row;align-items:center"><input type="checkbox" id="noinv" checked style="width:auto"> сховати запити інвайтів</label></div>
+ <div id="ev" class="scroll"></div></div>
+</main>
+<script>
+const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const N={AnnounceHestiaClusterid:'Підключення сервера',SyncAccountInfo:'Персонаж',SyncAddCashInfo:'Поповнення (всього)',GetAccountInviteInfo:'Запит інвайтів',SyncRoleData:'Дані ролі'};
+const nm=v=>v&&typeof v=='object'?(v.utf16??v.hex):v;
+function desc(e){const f=e.fields||{};
+ if(e.name=='SyncAccountInfo'){const r=f.roleinfo||{};return `${f.option==2?'вхід':f.option==0?'новий рівень':'option '+f.option} · ${esc(nm(r.name))} (роль ${r.roleid}) · рівень ${r.level} · клас ${r.prof} · акаунт ${esc(nm(f.accountid))}`}
+ if(e.name=='SyncAddCashInfo')return `акаунт ${esc(nm(f.accountid))} · всього ${f.add_cash} топазів · VIP ${f.vip_level}`;
+ if(e.name=='GetAccountInviteInfo')return `роль ${f.roleid} · акаунт ${esc(nm(f.accountid))}`;
+ if(e.name=='AnnounceHestiaClusterid')return `кластер ${f.cluster_id}`;
+ return `<span class="mono">${esc(JSON.stringify(f))}</span>`}
+function roleOf(e){const f=e.fields||{};return f.roleid||(f.roleinfo&&f.roleinfo.roleid)||''}
+let last=[],awardOn=false;
+async function load(){try{
+ const [st,rc]=await Promise.all([fetch('/',{headers:{Accept:'application/json'}}).then(r=>r.json()),fetch('/api/recent').then(r=>r.json())]);
+ $('#ver').textContent='v'+st.version;$('#upd').textContent='оновлено '+new Date().toLocaleTimeString('uk-UA');
+ const cs=st.connections||[];$('#conns').innerHTML=cs.length?`<table><tr><th>Кластер</th><th>Адреса</th><th>З</th></tr>${cs.map(c=>`<tr><td>${c.cluster}</td><td class="mono">${esc(c.peer)}</td><td>${esc(c.since)}</td></tr>`).join('')}</table>`:'<span class="bad">Жоден ctrl не підключений</span>';
+ const ps=st.push;$('#push').innerHTML=!ps?'Пересилання на сайт вимкнене (-push-url не задано).':`Пересилання на сайт: надіслано ${ps.sent}, у черзі ${ps.queued}${ps.dropped?', втрачено '+ps.dropped:''} · востаннє успішно: ${esc(ps.last_ok||'ще ні')}${ps.last_error?' · <span class="bad">помилка: '+esc(ps.last_error)+'</span>':''}`;
+ const sel=$('#a_cluster'),cur=sel.value;sel.innerHTML=cs.filter(c=>c.cluster>=0).map(c=>`<option ${String(c.cluster)==cur?'selected':''}>${c.cluster}</option>`).join('');
+ $('#sum').innerHTML=`<table><tr><th>Тип</th><th>Кількість</th><th>Остання</th></tr>${(st.messages||[]).map(m=>`<tr><td>${esc(N[m.name]||m.name)} <span class="mut mono">${esc(m.name)}</span></td><td>${m.count}</td><td>${esc(m.last.time)}</td></tr>`).join('')}</table>`;
+ awardOn=rc.award_enabled;$('#send').disabled=!awardOn;$('#awardNote').innerHTML=awardOn?'<span class="ok">Надсилання увімкнено (-allow-award).</span>':'<span class="bad">Надсилання вимкнено. Запусти hestia з -allow-award, щоб тестувати.</span>';
+ last=rc.events||[];draw()}catch(e){$('#upd').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}
+function draw(){const q=$('#f').value.toLowerCase(),noinv=$('#noinv').checked;
+ const rows=last.filter(e=>!(noinv&&e.name=='GetAccountInviteInfo')).filter(e=>!q||JSON.stringify(e).toLowerCase().includes(q)).slice(0,200);
+ $('#ev').innerHTML=`<table><tr><th>Час</th><th>Кл.</th><th>Подія</th><th>Деталі</th></tr>${rows.map((e,i)=>`<tr style="cursor:pointer" onclick="pick(${last.indexOf(e)})"><td>${esc(e.time)}</td><td>${e.cluster}</td><td><span class="pill">${esc(N[e.name]||e.name)}</span></td><td>${desc(e)}</td></tr>`).join('')}</table>`}
+function pick(i){const e=last[i];const r=roleOf(e);if(r)$('#a_roleid').value=r;if(e.cluster>=0)$('#a_cluster').value=e.cluster;window.scrollTo({top:0,behavior:'smooth'})}
+async function sendAward(){const v=id=>+$(id).value||0;const body={cluster:v('#a_cluster'),roleid:v('#a_roleid'),mail_tid:v('#a_mail'),item_tid:v('#a_item'),item_num:v('#a_num'),money:v('#a_money'),bind_cash:v('#a_bind'),exp:v('#a_exp'),cash:v('#a_cash')};
+ if(!body.roleid){$('#res').innerHTML='<span class="bad">Вкажи ID ролі</span>';return}
+ if(!confirm(`Надіслати лист ролі ${body.roleid} на кластері ${body.cluster}?`))return;
+ const r=await fetch('/award',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'page'},body:JSON.stringify(body)});const t=await r.text();
+ $('#res').innerHTML=r.ok?'<span class="ok">Відправлено в ctrl. Перевір пошту в грі.</span>':'<span class="bad">'+esc(t)+'</span>'}
+$('#f').oninput=draw;$('#noinv').onchange=draw;load();setInterval(load,5000);
+</script>
+</body>
+</html>
