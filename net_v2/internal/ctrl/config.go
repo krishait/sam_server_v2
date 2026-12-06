@@ -27,17 +27,20 @@ type Config struct {
 	LineListen        string
 	DBAddr            string
 	QueryAddr         string
-	BillingAddr       string
-	HestiaAddr        string
-	CentralCtrlAddr   string
-	IWEBListen        string
-	CentralCS         bool
-	ReturnCS          bool
-	TCPNoDelay        bool
-	DataDataVersion   int32
-	DataStructVersion int32
-	TaskDataVersion   int32
-	TaskStructVersion int32
+	BillingAddr              string
+	HestiaAddr               string
+	CentralCtrlListen        string
+	CentralCtrlAddr          string
+	IWEBListen               string
+	CentralCS                bool
+	ReturnCS                 bool
+	TCPNoDelay               bool
+	GateVersion              int32
+	DataDataVersion          int32
+	DataStructVersion        int32
+	TaskDataVersion          int32
+	TaskStructVersion        int32
+	TeamPlatformNeedCrossSec int
 
 	AllowChannels map[int32]bool
 	DenyChannels  map[int32]bool
@@ -47,22 +50,25 @@ type Config struct {
 // DefaultConfig returns sensible defaults matching server2.
 func DefaultConfig() Config {
 	return Config{
-		ClusterID:     2,
-		GameID:        520038,
-		MaxPlayerNum:  3000,
-		VIPPlayerMax:  600,
-		ReloginMax:    400,
-		MaxNameLen:    48,
-		DebugMode:     true,
-		FuncMask:      0x74cfe,
-		CtrlListen:    "0.0.0.0:31100",
-		LineListen:    "127.0.0.1:31300",
-		DBAddr:        "127.0.0.1:31400",
-		QueryAddr:     "127.0.0.1:31600",
-		BillingAddr:   "127.0.0.1:10001",
-		HestiaAddr:    "127.0.0.1:34567",
-		AllowChannels: make(map[int32]bool),
-		DenyChannels:  make(map[int32]bool),
+		ClusterID:                2,
+		GameID:                   520038,
+		MaxPlayerNum:             3000,
+		VIPPlayerMax:             600,
+		ReloginMax:               400,
+		MaxNameLen:               48,
+		DebugMode:                true,
+		FuncMask:                 0x74cfe,
+		CtrlListen:               "0.0.0.0:31100",
+		LineListen:               "127.0.0.1:31300",
+		DBAddr:                   "127.0.0.1:31400",
+		QueryAddr:                "127.0.0.1:31600",
+		BillingAddr:              "127.0.0.1:10001",
+		HestiaAddr:               "127.0.0.1:34567",
+		CentralCtrlListen:        "0.0.0.0:59900",
+		GateVersion:              17859,
+		TeamPlatformNeedCrossSec: 10,
+		AllowChannels:            make(map[int32]bool),
+		DenyChannels:             make(map[int32]bool),
 	}
 }
 
@@ -142,6 +148,11 @@ func LoadConfig(path string) (Config, error) {
 	}
 	if h, ok := sections["HestiaClient"]; ok {
 		cfg.HestiaAddr = defStr(h["address"], "127.0.0.1") + ":" + defStr(h["port"], "34567")
+	}
+	if ccs, ok := sections["CentralCtrlServer"]; ok {
+		if p := strings.TrimSpace(ccs["port"]); p != "" {
+			cfg.CentralCtrlListen = defStr(ccs["address"], "0.0.0.0") + ":" + p
+		}
 	}
 	if cc, ok := sections["CentralCtrlClient"]; ok {
 		if a := strings.TrimSpace(cc["address"]); a != "" && strings.TrimSpace(cc["port"]) != "" {

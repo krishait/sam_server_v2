@@ -695,6 +695,8 @@ func (g *GateServer) handleKeyReestablish(sess *ClientSession, payload []byte) {
 		Ip:           ip,
 		Flag:         m.Flag,
 		PlatformType: m.PlatformType,
+		SrcClusterId: m.SrcClusterID,
+		Random:       m.Random,
 		UclientSid:   sid,
 	}
 	g.ctrl.CallRPC(uproto.TypePlayerIdentityMatch, req, defaultRPCTimeout, func(resBytes []byte, err error) {
@@ -725,6 +727,7 @@ func (g *GateServer) handleKeyReestablish(sess *ClientSession, payload []byte) {
 		s.icryptMu.Unlock()
 		s.SetOCrypt(oc)
 		s.mu.Lock()
+		s.icryptKey = append([]byte(nil), res.IcryptKey...)
 		s.loginTime = time.Now()
 		s.mu.Unlock()
 		g.RoleLogin(sid, m.Roleid, 0)
@@ -750,6 +753,7 @@ func (g *GateServer) loginSetup(sess *ClientSession, respKey []byte) {
 	sess.icryptMu.Unlock()
 
 	sess.mu.Lock()
+	sess.icryptKey = append([]byte(nil), icryptKey...)
 	sess.loginTime = time.Now()
 	sess.state = StateIsecKeySend
 	sess.stateEnteredAt = sess.loginTime
@@ -767,6 +771,7 @@ func (g *GateServer) handleKeyExchange(sess *ClientSession, payload []byte) {
 
 	sess.mu.Lock()
 	respKey := append([]byte(nil), sess.response...)
+	icKey := append([]byte(nil), sess.icryptKey...)
 	aid := append([]byte(nil), sess.accountID...)
 	accName := append([]byte(nil), sess.accountName...)
 	chID := sess.channelID
@@ -797,13 +802,13 @@ func (g *GateServer) handleKeyExchange(sess *ClientSession, payload []byte) {
 	sess.changeState(StateKeyExchgSucc)
 
 	sid := sess.sid
-	icKeyCopy := HMACMD5(respKey, nil)
-	_ = icKeyCopy // IcryptKey/OcryptKey in AccountLoginReq are informational
 	req := &uproto.AccountLoginReq{
 		Accountid:   aid,
 		UclientSid:  sid,
 		LoginIP:     ip,
 		Accountname: accName,
+		IcryptKey:   icKey,
+		OcryptKey:   ocryptKey,
 		ChannelID:   chID,
 		Device:      dev,
 		OSType:      osInfo,

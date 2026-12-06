@@ -55,52 +55,7 @@ func (h *Handler) onGetRoleInfo(_ gnetsrv.Session, _ uint32, body []byte) ([]byt
 			_ = decodeMsg(bgRaw, &bag)
 		}
 
-		var weapon uproto.RoleItem
-		weapon.Location = -1
-		weapon.Pos = -1
-		for _, eq := range bag.Equipment {
-			if eq.Pos == 0 {
-				weapon = eq
-				break
-			}
-		}
-
-		res.Value = uproto.NetRoleInfo{
-			Id:                      rb.Id,
-			Name:                    rb.Name,
-			CreateTime:              rb.CreateTime,
-			RenameTime:              rb.RenameTime,
-			Gender:                  rb.Gender,
-			Prof:                    rd.Prof,
-			Branch:                  rd.Branch,
-			Level:                   rd.Level,
-			SkinId:                  rd.SkinId,
-			EffectLevel:             rd.EffectLevel,
-			Weapon:                  weapon,
-			Status:                  int8(rb.Status),
-			DeleteTime:              rb.DeleteTime,
-			LastLoginTime:           rb.LastLoginTime,
-			Forbid:                  rb.Forbid,
-			SpouseId:                rb.SpouseId,
-			LeagueId:                rb.LeagueId,
-			LeagueJoinTime:          rb.LeagueJoinTime,
-			LeagueCaste:             uint8(rb.LeagueCaste),
-			LeagueContribution:      rd.LeagueContribution,
-			LeagueContributionTotal: rd.LeagueContributionTotal,
-			GameConfig:              rb.GameConfig,
-			WorldTid:                rd.WorldTid,
-			Posx:                    rd.Posx,
-			Posy:                    rd.Posy,
-			Posz:                    rd.Posz,
-			SrcClusterId:            rb.SrcClusterId,
-			DataTimestamp:           rb.DataTimestamp,
-			SpreadStatus:            int8(rb.SpreadStatus),
-			FightValue:              rd.FightValue,
-			AuctionBarUnlocked:      rb.AuctionBarUnlocked,
-			MarryId:                 rb.MarryId,
-			InstanceLineId:          -1,
-			LastUpdateTime:          rd.UpdateTime,
-		}
+		res.Value = buildNetRoleInfo(&rb, &rd, &bag)
 		if fRaw, ok, _ := tx.Get("friends", key); ok {
 			_ = decodeMsg(fRaw, &res.Friends)
 		}

@@ -259,12 +259,13 @@ type ReconnectClient struct {
 	noDelay   bool
 	connected atomic.Bool
 
-	mu         sync.RWMutex
-	cur        *PeerConn
-	nextSID    atomic.Uint32
-	onConnect  func(*PeerConn)
-	onProtocol func(*PeerConn, uint32, []byte)
-	onRPCReq   func(*PeerConn, uint32, uint32, []byte)
+	mu           sync.RWMutex
+	cur          *PeerConn
+	nextSID      atomic.Uint32
+	onConnect    func(*PeerConn)
+	onDisconnect func()
+	onProtocol   func(*PeerConn, uint32, []byte)
+	onRPCReq     func(*PeerConn, uint32, uint32, []byte)
 
 	stopCh chan struct{}
 	wg     sync.WaitGroup
@@ -306,6 +307,12 @@ func (c *ReconnectClient) Close() {
 }
 
 func (c *ReconnectClient) Connected() bool { return c.connected.Load() }
+
+func (c *ReconnectClient) SetOnDisconnect(fn func()) {
+	c.mu.Lock()
+	c.onDisconnect = fn
+	c.mu.Unlock()
+}
 
 func (c *ReconnectClient) Peer() *PeerConn {
 	c.mu.RLock()
@@ -397,7 +404,11 @@ func (c *ReconnectClient) loop() {
 		if c.cur == p {
 			c.cur = nil
 		}
+		onDisc := c.onDisconnect
 		c.mu.Unlock()
+		if onDisc != nil {
+			onDisc()
+		}
 		c.waitRetry(3 * time.Second)
 	}
 }
@@ -549,6 +560,17 @@ func (h *GateHub) GetByGateID(gateID int32) *PeerConn {
 	p := h.gates[sid]
 	h.mu.RUnlock()
 	return p
+}
+
+func (h *GateHub) GateIDForSID(sid uint32) int32 {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for gid, s := range h.byGateID {
+		if s == sid {
+			return gid
+		}
+	}
+	return int32(sid)
 }
 
 func (h *GateHub) SendFrameToGateID(gateID int32, typeID uint32, payload []byte) bool {

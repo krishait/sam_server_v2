@@ -55,13 +55,51 @@ const (
 	TypeInstanceLeave          uint32 = 657
 	TypeInstanceDestroy        uint32 = 658
 	TypeInstanceStatusSync     uint32 = 663
-	TypePlatformRegister       uint32 = 701
-	TypePlatformRegisterRe     uint32 = 702
-	TypePlatformCancel         uint32 = 705
-	TypePlatformCancelRe       uint32 = 706
-	TypePlatformRegisterInfo   uint32 = 707
-	TypePlatformRegisterInfoRe uint32 = 708
-	TypeLoadExchange           uint32 = 751
+	TypePlatformRegister             uint32 = 701
+	TypePlatformRegisterRe           uint32 = 702
+	TypeGPlatformRegisterJudge       uint32 = 703
+	TypeGPlatformRegisterJudgeRe     uint32 = 704
+	TypePlatformCancel               uint32 = 705
+	TypePlatformCancelRe             uint32 = 706
+	TypePlatformRegisterInfo         uint32 = 707
+	TypePlatformRegisterInfoRe       uint32 = 708
+	TypePlatformTeamInvite           uint32 = 709
+	TypePlatformTeamInviteRe         uint32 = 710
+	TypePlatformTeamInviteStatus     uint32 = 711
+	TypePlatformTeamInviteReject     uint32 = 712
+	TypePlatformCancelByGS           uint32 = 713
+	TypePlatformMoveToCross          uint32 = 714
+	TypePlatformMoveToCrossRe        uint32 = 715
+	TypePlatformDeQueueNotify        uint32 = 716
+	TypePlatformPlayerLogout         uint32 = 717
+	TypePlatformPlayerLeave          uint32 = 718
+	TypePlatformTeamDisband          uint32 = 719
+	TypePlatformTeamChangeLeader     uint32 = 720
+	TypePlatformTeamCancelRe         uint32 = 721
+	TypeGPlatformRandRegisterJudge   uint32 = 722
+	TypeGPlatformRandRegisterJudgeRe uint32 = 723
+	TypeLoadExchange                 uint32 = 751
+	TypePlayerChangeCS               uint32 = 752
+	TypePlayerChangeCSRe             uint32 = 753
+	TypeChangeCS                     uint32 = 754
+	TypeSendDataAndIdentity          uint32 = 762
+	TypeSendDataAndIdentityRe        uint32 = 763
+	TypeRemoteLoginQuery             uint32 = 768
+	TypeRemoteLoginQueryRe           uint32 = 769
+	TypeRemoteLogout                 uint32 = 770
+	TypeKickoutRemoteAccount         uint32 = 771
+	TypeKickoutRemoteAccountRe       uint32 = 772
+	TypeSendDataNoIdentity           uint32 = 773
+	TypeSendDataNoIdentityRe         uint32 = 774
+	TypeUnFreezeRole                 uint32 = 775
+	TypeJoinCampToCentral            uint32 = 1125
+	TypeJoinCampToCentralRe          uint32 = 1126
+	TypeSyncClearDBToSrc             uint32 = 1128
+	TypePlayerEnterCamp              uint32 = 1129
+	TypePlayerEnterCampRe            uint32 = 1130
+	TypeSyncCentralCampInfo          uint32 = 1131
+	TypeInitCentralCampInfo          uint32 = 1132
+	TypeInitCentralCampInfoRe        uint32 = 1133
 	TypeGetBlackList           uint32 = 828
 	TypeGetBlackListRe         uint32 = 829
 	TypeGetEnemyList           uint32 = 830
@@ -219,11 +257,49 @@ func init() {
 		{ID: TypeInstanceStatusSync, Name: "InstanceStatusSync", Kind: "protocol"},
 		{ID: TypePlatformRegister, Name: "PlatformRegister", Kind: "protocol"},
 		{ID: TypePlatformRegisterRe, Name: "PlatformRegister_Re", Kind: "protocol"},
+		{ID: TypeGPlatformRegisterJudge, Name: "GPlatformRegisterJudge", Kind: "protocol"},
+		{ID: TypeGPlatformRegisterJudgeRe, Name: "GPlatformRegisterJudge_Re", Kind: "protocol"},
 		{ID: TypePlatformCancel, Name: "PlatformCancel", Kind: "protocol"},
 		{ID: TypePlatformCancelRe, Name: "PlatformCancel_Re", Kind: "protocol"},
 		{ID: TypePlatformRegisterInfo, Name: "PlatformRegisterInfo", Kind: "protocol"},
 		{ID: TypePlatformRegisterInfoRe, Name: "PlatformRegisterInfo_Re", Kind: "protocol"},
+		{ID: TypePlatformTeamInvite, Name: "PlatformTeamInvite", Kind: "protocol"},
+		{ID: TypePlatformTeamInviteRe, Name: "PlatformTeamInvite_Re", Kind: "protocol"},
+		{ID: TypePlatformTeamInviteStatus, Name: "PlatformTeamInviteStatusNotify", Kind: "protocol"},
+		{ID: TypePlatformTeamInviteReject, Name: "PlatformTeamInviteRejectNotify", Kind: "protocol"},
+		{ID: TypePlatformCancelByGS, Name: "PlatformCancelByGS", Kind: "protocol"},
+		{ID: TypePlatformMoveToCross, Name: "PlatformMoveToCross", Kind: "protocol"},
+		{ID: TypePlatformMoveToCrossRe, Name: "PlatformMoveToCross_Re", Kind: "protocol"},
+		{ID: TypePlatformDeQueueNotify, Name: "PlatformDeQueueNotify", Kind: "protocol"},
+		{ID: TypePlatformPlayerLogout, Name: "PlatformPlayerLogout", Kind: "protocol"},
+		{ID: TypePlatformPlayerLeave, Name: "PlatformPlayerLeave", Kind: "protocol"},
+		{ID: TypePlatformTeamDisband, Name: "PlatformTeamDisband", Kind: "protocol"},
+		{ID: TypePlatformTeamChangeLeader, Name: "PlatformTeamChangeLeader", Kind: "protocol"},
+		{ID: TypePlatformTeamCancelRe, Name: "PlatformTeamCancel_Re", Kind: "protocol"},
+		{ID: TypeGPlatformRandRegisterJudge, Name: "GPlatformRandRegisterJudge", Kind: "protocol"},
+		{ID: TypeGPlatformRandRegisterJudgeRe, Name: "GPlatformRandRegisterJudge_Re", Kind: "protocol"},
 		{ID: TypeLoadExchange, Name: "LoadExchange", Kind: "protocol"},
+		{ID: TypePlayerChangeCS, Name: "PlayerChangeCS", Kind: "protocol"},
+		{ID: TypePlayerChangeCSRe, Name: "PlayerChangeCS_Re", Kind: "protocol"},
+		{ID: TypeChangeCS, Name: "ChangeCS", Kind: "protocol"},
+		{ID: TypeSendDataAndIdentity, Name: "SendDataAndIdentity", Kind: "protocol"},
+		{ID: TypeSendDataAndIdentityRe, Name: "SendDataAndIdentity_Re", Kind: "protocol"},
+		{ID: TypeRemoteLoginQuery, Name: "RemoteLoginQuery", Kind: "protocol"},
+		{ID: TypeRemoteLoginQueryRe, Name: "RemoteLoginQuery_Re", Kind: "protocol"},
+		{ID: TypeRemoteLogout, Name: "RemoteLogout", Kind: "protocol"},
+		{ID: TypeKickoutRemoteAccount, Name: "KickoutRemoteAccount", Kind: "protocol"},
+		{ID: TypeKickoutRemoteAccountRe, Name: "KickoutRemoteAccount_Re", Kind: "protocol"},
+		{ID: TypeSendDataNoIdentity, Name: "SendDataNoIdentity", Kind: "protocol"},
+		{ID: TypeSendDataNoIdentityRe, Name: "SendDataNoIdentity_Re", Kind: "protocol"},
+		{ID: TypeUnFreezeRole, Name: "UnFreezeRole", Kind: "protocol"},
+		{ID: TypeJoinCampToCentral, Name: "JoinCampToCentral", Kind: "protocol"},
+		{ID: TypeJoinCampToCentralRe, Name: "JoinCampToCentral_Re", Kind: "protocol"},
+		{ID: TypeSyncClearDBToSrc, Name: "SyncClearDBToSrc", Kind: "protocol"},
+		{ID: TypePlayerEnterCamp, Name: "PlayerEnterCamp", Kind: "protocol"},
+		{ID: TypePlayerEnterCampRe, Name: "PlayerEnterCamp_Re", Kind: "protocol"},
+		{ID: TypeSyncCentralCampInfo, Name: "SyncCentralCampInfo", Kind: "protocol"},
+		{ID: TypeInitCentralCampInfo, Name: "InitCentralCampInfo", Kind: "protocol"},
+		{ID: TypeInitCentralCampInfoRe, Name: "InitCentralCampInfo_Re", Kind: "protocol"},
 		{ID: TypeGetBlackList, Name: "GetBlackList", Kind: "protocol"},
 		{ID: TypeGetBlackListRe, Name: "GetBlackList_Re", Kind: "protocol"},
 		{ID: TypeGetEnemyList, Name: "GetEnemyList", Kind: "protocol"},
@@ -4318,5 +4394,1155 @@ func (m *TopTableRefreshNotify) Encode(w *gnet.Writer) {
 
 func (m *TopTableRefreshNotify) Decode(r *gnet.Reader) error {
 	m.TopTypeMask = r.I32()
+	return r.Err()
+}
+
+
+// --- Cross-server Platform, Transfer & Camp Protocols (Stage 3) ---
+
+type GPlatformRegisterJudge struct {
+	Roleid         int64
+	RegID          int32
+	PlatformType   int32
+	TID            int32
+	RandomRegister int8
+}
+
+func (m *GPlatformRegisterJudge) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.RegID)
+	w.I32(m.PlatformType)
+	w.I32(m.TID)
+	w.I8(m.RandomRegister)
+}
+
+func (m *GPlatformRegisterJudge) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.RegID = r.I32()
+	m.PlatformType = r.I32()
+	m.TID = r.I32()
+	m.RandomRegister = r.I8()
+	return r.Err()
+}
+
+type GPlatformRegisterJudgeRe struct {
+	Retcode      int32
+	Roleid       int64
+	RegID        int32
+	PlatformType int32
+	TID          int32
+}
+
+func (m *GPlatformRegisterJudgeRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.I32(m.RegID)
+	w.I32(m.PlatformType)
+	w.I32(m.TID)
+}
+
+func (m *GPlatformRegisterJudgeRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.RegID = r.I32()
+	m.PlatformType = r.I32()
+	m.TID = r.I32()
+	return r.Err()
+}
+
+type PlatformTeamInvite struct {
+	Roleid       int64
+	PlatformType int32
+	TID          int32
+	PoolID       int32
+	WaitTeamID   int64
+	Timeout      int32
+	MemberList   []PlatformMemberInfo
+	UclientSid   uint32
+}
+
+func (m *PlatformTeamInvite) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.PlatformType)
+	w.I32(m.TID)
+	w.I32(m.PoolID)
+	w.I64(m.WaitTeamID)
+	w.I32(m.Timeout)
+	encodePlatformMemberList(w, m.MemberList)
+	w.U32(m.UclientSid)
+}
+
+func (m *PlatformTeamInvite) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.PlatformType = r.I32()
+	m.TID = r.I32()
+	m.PoolID = r.I32()
+	m.WaitTeamID = r.I64()
+	m.Timeout = r.I32()
+	var err error
+	m.MemberList, err = decodePlatformMemberList(r)
+	if err != nil {
+		return err
+	}
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type PlatformTeamInviteRe struct {
+	Retcode      int32
+	Roleid       int64
+	PlatformType int32
+	TID          int32
+	PoolID       int32
+	WaitTeamID   int64
+	UclientSid   uint32
+}
+
+func (m *PlatformTeamInviteRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.I32(m.PlatformType)
+	w.I32(m.TID)
+	w.I32(m.PoolID)
+	w.I64(m.WaitTeamID)
+	w.U32(m.UclientSid)
+}
+
+func (m *PlatformTeamInviteRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.PlatformType = r.I32()
+	m.TID = r.I32()
+	m.PoolID = r.I32()
+	m.WaitTeamID = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type PlatformTeamInviteStatusNotify struct {
+	Roleid       int64
+	PlatformType int32
+	TID          int32
+	PoolID       int32
+	WaitTeamID   int64
+	AcceptList   []PlatformMemberInfo
+	WaitList     []PlatformMemberInfo
+	GateSid      uint32
+	UclientSid   uint32
+}
+
+func (m *PlatformTeamInviteStatusNotify) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.PlatformType)
+	w.I32(m.TID)
+	w.I32(m.PoolID)
+	w.I64(m.WaitTeamID)
+	encodePlatformMemberList(w, m.AcceptList)
+	encodePlatformMemberList(w, m.WaitList)
+	w.U32(m.GateSid)
+	w.U32(m.UclientSid)
+}
+
+func (m *PlatformTeamInviteStatusNotify) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.PlatformType = r.I32()
+	m.TID = r.I32()
+	m.PoolID = r.I32()
+	m.WaitTeamID = r.I64()
+	var err error
+	if m.AcceptList, err = decodePlatformMemberList(r); err != nil {
+		return err
+	}
+	if m.WaitList, err = decodePlatformMemberList(r); err != nil {
+		return err
+	}
+	m.GateSid = r.U32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type PlatformTeamInviteRejectNotify struct {
+	Roleid       int64
+	RejectorID   int64
+	PlatformType int32
+	TID          int32
+	PoolID       int32
+	WaitTeamID   int64
+	GateSid      uint32
+	UclientSid   uint32
+}
+
+func (m *PlatformTeamInviteRejectNotify) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I64(m.RejectorID)
+	w.I32(m.PlatformType)
+	w.I32(m.TID)
+	w.I32(m.PoolID)
+	w.I64(m.WaitTeamID)
+	w.U32(m.GateSid)
+	w.U32(m.UclientSid)
+}
+
+func (m *PlatformTeamInviteRejectNotify) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.RejectorID = r.I64()
+	m.PlatformType = r.I32()
+	m.TID = r.I32()
+	m.PoolID = r.I32()
+	m.WaitTeamID = r.I64()
+	m.GateSid = r.U32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type PlatformCancelByGS struct {
+	Roleid int64
+	Reason int32
+	TIDs   []int32
+}
+
+func (m *PlatformCancelByGS) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.Reason)
+	w.CompactUint(uint32(len(m.TIDs)))
+	for _, v := range m.TIDs {
+		w.I32(v)
+	}
+}
+
+func (m *PlatformCancelByGS) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Reason = r.I32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.TIDs = make([]int32, n)
+	for i := range m.TIDs {
+		m.TIDs[i] = r.I32()
+	}
+	return r.Err()
+}
+
+type PlatformMoveToCross struct {
+	ClusterID    int32
+	PlatformType int32
+	TID          int32
+	LeaderID     int64
+	TeamID       int64
+	MemberList   []PlatformMemberInfo
+}
+
+func (m *PlatformMoveToCross) Encode(w *gnet.Writer) {
+	w.I32(m.ClusterID)
+	w.I32(m.PlatformType)
+	w.I32(m.TID)
+	w.I64(m.LeaderID)
+	w.I64(m.TeamID)
+	encodePlatformMemberList(w, m.MemberList)
+}
+
+func (m *PlatformMoveToCross) Decode(r *gnet.Reader) error {
+	m.ClusterID = r.I32()
+	m.PlatformType = r.I32()
+	m.TID = r.I32()
+	m.LeaderID = r.I64()
+	m.TeamID = r.I64()
+	var err error
+	m.MemberList, err = decodePlatformMemberList(r)
+	if err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type PlatformMoveToCrossRe struct {
+	Retcode      int32
+	ClusterID    int32
+	PlatformType int32
+	TID          int32
+	LeaderID     int64
+	TeamID       int64
+	MemberList   []PlatformMemberInfo
+}
+
+func (m *PlatformMoveToCrossRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I32(m.ClusterID)
+	w.I32(m.PlatformType)
+	w.I32(m.TID)
+	w.I64(m.LeaderID)
+	w.I64(m.TeamID)
+	encodePlatformMemberList(w, m.MemberList)
+}
+
+func (m *PlatformMoveToCrossRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.ClusterID = r.I32()
+	m.PlatformType = r.I32()
+	m.TID = r.I32()
+	m.LeaderID = r.I64()
+	m.TeamID = r.I64()
+	var err error
+	m.MemberList, err = decodePlatformMemberList(r)
+	if err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type PlatformDeQueueNotify struct {
+	ClusterID    int32
+	PlatformType int32
+	TID          int32
+	Roleid       int64
+	Flag         uint8
+}
+
+func (m *PlatformDeQueueNotify) Encode(w *gnet.Writer) {
+	w.I32(m.ClusterID)
+	w.I32(m.PlatformType)
+	w.I32(m.TID)
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+}
+
+func (m *PlatformDeQueueNotify) Decode(r *gnet.Reader) error {
+	m.ClusterID = r.I32()
+	m.PlatformType = r.I32()
+	m.TID = r.I32()
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	return r.Err()
+}
+
+type PlatformPlayerLogout struct {
+	ClusterID    int32
+	PlatformType int32
+	Roleid       int64
+	Flag         uint8
+}
+
+func (m *PlatformPlayerLogout) Encode(w *gnet.Writer) {
+	w.I32(m.ClusterID)
+	w.I32(m.PlatformType)
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+}
+
+func (m *PlatformPlayerLogout) Decode(r *gnet.Reader) error {
+	m.ClusterID = r.I32()
+	m.PlatformType = r.I32()
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	return r.Err()
+}
+
+type PlatformPlayerLeave struct {
+	Retcode      int32
+	ClusterID    int32
+	PlatformType int32
+	TID          int32
+	Roleid       int64
+	Flag         uint8
+}
+
+func (m *PlatformPlayerLeave) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I32(m.ClusterID)
+	w.I32(m.PlatformType)
+	w.I32(m.TID)
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+}
+
+func (m *PlatformPlayerLeave) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.ClusterID = r.I32()
+	m.PlatformType = r.I32()
+	m.TID = r.I32()
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	return r.Err()
+}
+
+type PlatformTeamDisband struct {
+	ClusterID    int32
+	PlatformType int32
+	TeamID       int64
+	Flag         uint8
+}
+
+func (m *PlatformTeamDisband) Encode(w *gnet.Writer) {
+	w.I32(m.ClusterID)
+	w.I32(m.PlatformType)
+	w.I64(m.TeamID)
+	w.U8(m.Flag)
+}
+
+func (m *PlatformTeamDisband) Decode(r *gnet.Reader) error {
+	m.ClusterID = r.I32()
+	m.PlatformType = r.I32()
+	m.TeamID = r.I64()
+	m.Flag = r.U8()
+	return r.Err()
+}
+
+type PlatformTeamChangeLeader struct {
+	ClusterID   int32
+	PlatformType int32
+	TeamID      int64
+	OldLeaderID int64
+	NewLeaderID int64
+	Flag        uint8
+}
+
+func (m *PlatformTeamChangeLeader) Encode(w *gnet.Writer) {
+	w.I32(m.ClusterID)
+	w.I32(m.PlatformType)
+	w.I64(m.TeamID)
+	w.I64(m.OldLeaderID)
+	w.I64(m.NewLeaderID)
+	w.U8(m.Flag)
+}
+
+func (m *PlatformTeamChangeLeader) Decode(r *gnet.Reader) error {
+	m.ClusterID = r.I32()
+	m.PlatformType = r.I32()
+	m.TeamID = r.I64()
+	m.OldLeaderID = r.I64()
+	m.NewLeaderID = r.I64()
+	m.Flag = r.U8()
+	return r.Err()
+}
+
+type PlatformTeamCancelRe struct {
+	TeamID       int64
+	PlatformType int32
+	TID          int32
+	PoolID       int32
+}
+
+func (m *PlatformTeamCancelRe) Encode(w *gnet.Writer) {
+	w.I64(m.TeamID)
+	w.I32(m.PlatformType)
+	w.I32(m.TID)
+	w.I32(m.PoolID)
+}
+
+func (m *PlatformTeamCancelRe) Decode(r *gnet.Reader) error {
+	m.TeamID = r.I64()
+	m.PlatformType = r.I32()
+	m.TID = r.I32()
+	m.PoolID = r.I32()
+	return r.Err()
+}
+
+type GPlatformRandRegisterJudge struct {
+	Roleid       int64
+	RegID        int32
+	PlatformType int32
+}
+
+func (m *GPlatformRandRegisterJudge) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.RegID)
+	w.I32(m.PlatformType)
+}
+
+func (m *GPlatformRandRegisterJudge) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.RegID = r.I32()
+	m.PlatformType = r.I32()
+	return r.Err()
+}
+
+type GPlatformRandRegisterJudgeRe struct {
+	Retcode      int32
+	Roleid       int64
+	RegID        int32
+	PlatformType int32
+	TIDs         []int32
+}
+
+func (m *GPlatformRandRegisterJudgeRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.I32(m.RegID)
+	w.I32(m.PlatformType)
+	w.CompactUint(uint32(len(m.TIDs)))
+	for _, v := range m.TIDs {
+		w.I32(v)
+	}
+}
+
+func (m *GPlatformRandRegisterJudgeRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.RegID = r.I32()
+	m.PlatformType = r.I32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.TIDs = make([]int32, n)
+	for i := range m.TIDs {
+		m.TIDs[i] = r.I32()
+	}
+	return r.Err()
+}
+
+func encodePlatformMemberList(w *gnet.Writer, list []PlatformMemberInfo) {
+	w.CompactUint(uint32(len(list)))
+	for i := range list {
+		list[i].Encode(w)
+	}
+}
+
+func decodePlatformMemberList(r *gnet.Reader) ([]PlatformMemberInfo, error) {
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return nil, r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return nil, r.Err()
+	}
+	out := make([]PlatformMemberInfo, n)
+	for i := range out {
+		if err := out[i].Decode(r); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+type PlayerChangeCS struct {
+	Roleid       int64
+	Flag         uint8
+	PlatformType int32
+	UclientSid   uint32
+}
+
+func (m *PlayerChangeCS) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+	w.I32(m.PlatformType)
+	w.U32(m.UclientSid)
+}
+
+func (m *PlayerChangeCS) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	m.PlatformType = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type PlayerChangeCSRe struct {
+	Retcode      int32
+	Roleid       int64
+	Flag         uint8
+	PlatformType int32
+	UclientSid   uint32
+}
+
+func (m *PlayerChangeCSRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+	w.I32(m.PlatformType)
+	w.U32(m.UclientSid)
+}
+
+func (m *PlayerChangeCSRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	m.PlatformType = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type ChangeCS struct {
+	Roleid       int64
+	Flag         uint8
+	PlatformType int32
+	ClusterID    int32
+}
+
+func (m *ChangeCS) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+	w.I32(m.PlatformType)
+	w.I32(m.ClusterID)
+}
+
+func (m *ChangeCS) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	m.PlatformType = r.I32()
+	m.ClusterID = r.I32()
+	return r.Err()
+}
+
+type ChangeCSRe struct {
+	Retcode      int32
+	Accountid    []byte
+	Roleid       int64
+	Flag         uint8
+	PlatformType int32
+	Random       []byte
+	DstClusterID int32
+	UclientSid   uint32
+}
+
+func (m *ChangeCSRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.Octets(m.Accountid)
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+	w.I32(m.PlatformType)
+	w.Octets(m.Random)
+	w.I32(m.DstClusterID)
+	w.U32(m.UclientSid)
+}
+
+func (m *ChangeCSRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Accountid = r.Octets()
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	m.PlatformType = r.I32()
+	m.Random = r.Octets()
+	m.DstClusterID = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type SendDataAndIdentity struct {
+	Accountid     []byte
+	Roleid        int64
+	Flag          uint8
+	PlatformType  int32
+	SrcClusterID  int32
+	IP            int32
+	IcryptKey     []byte
+	OcryptKey     []byte
+	Accountname   []byte
+	Random        []byte
+	Data          AccountPlayerData
+	DataTimestamp int32
+	LoginTime     int32
+	AuIsGM        int8
+	AuFunc        int32
+	AuFuncParm    int32
+	Auth          []uint8
+	TalkForbid    RoleForbid
+	ChannelID     int32
+}
+
+func (m *SendDataAndIdentity) Encode(w *gnet.Writer) {
+	w.Octets(m.Accountid)
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+	w.I32(m.PlatformType)
+	w.I32(m.SrcClusterID)
+	w.I32(m.IP)
+	w.Octets(m.IcryptKey)
+	w.Octets(m.OcryptKey)
+	w.Octets(m.Accountname)
+	w.Octets(m.Random)
+	m.Data.Encode(w)
+	w.I32(m.DataTimestamp)
+	w.I32(m.LoginTime)
+	w.I8(m.AuIsGM)
+	w.I32(m.AuFunc)
+	w.I32(m.AuFuncParm)
+	w.CompactUint(uint32(len(m.Auth)))
+	for _, b := range m.Auth {
+		w.U8(b)
+	}
+	m.TalkForbid.Encode(w)
+	w.I32(m.ChannelID)
+}
+
+func (m *SendDataAndIdentity) Decode(r *gnet.Reader) error {
+	m.Accountid = r.Octets()
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	m.PlatformType = r.I32()
+	m.SrcClusterID = r.I32()
+	m.IP = r.I32()
+	m.IcryptKey = r.Octets()
+	m.OcryptKey = r.Octets()
+	m.Accountname = r.Octets()
+	m.Random = r.Octets()
+	if err := m.Data.Decode(r); err != nil {
+		return err
+	}
+	m.DataTimestamp = r.I32()
+	m.LoginTime = r.I32()
+	m.AuIsGM = r.I8()
+	m.AuFunc = r.I32()
+	m.AuFuncParm = r.I32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.Auth = make([]uint8, n)
+	for i := range m.Auth {
+		m.Auth[i] = r.U8()
+	}
+	if err := m.TalkForbid.Decode(r); err != nil {
+		return err
+	}
+	m.ChannelID = r.I32()
+	return r.Err()
+}
+
+type SendDataAndIdentityRe struct {
+	Retcode      int32
+	Accountid    []byte
+	Roleid       int64
+	Flag         uint8
+	PlatformType int32
+	DstClusterID int32
+}
+
+func (m *SendDataAndIdentityRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.Octets(m.Accountid)
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+	w.I32(m.PlatformType)
+	w.I32(m.DstClusterID)
+}
+
+func (m *SendDataAndIdentityRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Accountid = r.Octets()
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	m.PlatformType = r.I32()
+	m.DstClusterID = r.I32()
+	return r.Err()
+}
+
+type RemoteLoginQuery struct {
+	Retcode   int32
+	Roleid    int64
+	Accountid []byte
+	Flag      uint8
+}
+
+func (m *RemoteLoginQuery) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.Octets(m.Accountid)
+	w.U8(m.Flag)
+}
+
+func (m *RemoteLoginQuery) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.Accountid = r.Octets()
+	m.Flag = r.U8()
+	return r.Err()
+}
+
+type RemoteLoginQueryRe struct {
+	Retcode   int32
+	Roleid    int64
+	Accountid []byte
+	Flag      uint8
+}
+
+func (m *RemoteLoginQueryRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.Octets(m.Accountid)
+	w.U8(m.Flag)
+}
+
+func (m *RemoteLoginQueryRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.Accountid = r.Octets()
+	m.Flag = r.U8()
+	return r.Err()
+}
+
+type RemoteLogout struct {
+	Accountid []byte
+}
+
+func (m *RemoteLogout) Encode(w *gnet.Writer) {
+	w.Octets(m.Accountid)
+}
+
+func (m *RemoteLogout) Decode(r *gnet.Reader) error {
+	m.Accountid = r.Octets()
+	return r.Err()
+}
+
+type KickoutRemoteAccount struct {
+	Accountid []byte
+	ClusterID int32
+}
+
+func (m *KickoutRemoteAccount) Encode(w *gnet.Writer) {
+	w.Octets(m.Accountid)
+	w.I32(m.ClusterID)
+}
+
+func (m *KickoutRemoteAccount) Decode(r *gnet.Reader) error {
+	m.Accountid = r.Octets()
+	m.ClusterID = r.I32()
+	return r.Err()
+}
+
+type KickoutRemoteAccountRe struct {
+	Retcode   int32
+	Accountid []byte
+}
+
+func (m *KickoutRemoteAccountRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.Octets(m.Accountid)
+}
+
+func (m *KickoutRemoteAccountRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Accountid = r.Octets()
+	return r.Err()
+}
+
+type SendDataNoIdentity struct {
+	Accountid     []byte
+	Roleid        int64
+	Flag          uint8
+	PlatformType  int32
+	SrcClusterID  int32
+	Data          AccountPlayerData
+	DataTimestamp int32
+}
+
+func (m *SendDataNoIdentity) Encode(w *gnet.Writer) {
+	w.Octets(m.Accountid)
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+	w.I32(m.PlatformType)
+	w.I32(m.SrcClusterID)
+	m.Data.Encode(w)
+	w.I32(m.DataTimestamp)
+}
+
+func (m *SendDataNoIdentity) Decode(r *gnet.Reader) error {
+	m.Accountid = r.Octets()
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	m.PlatformType = r.I32()
+	m.SrcClusterID = r.I32()
+	if err := m.Data.Decode(r); err != nil {
+		return err
+	}
+	m.DataTimestamp = r.I32()
+	return r.Err()
+}
+
+type SendDataNoIdentityRe struct {
+	Retcode      int32
+	Accountid    []byte
+	Roleid       int64
+	Flag         uint8
+	PlatformType int32
+	DstClusterID int32
+}
+
+func (m *SendDataNoIdentityRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.Octets(m.Accountid)
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+	w.I32(m.PlatformType)
+	w.I32(m.DstClusterID)
+}
+
+func (m *SendDataNoIdentityRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Accountid = r.Octets()
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	m.PlatformType = r.I32()
+	m.DstClusterID = r.I32()
+	return r.Err()
+}
+
+type UnFreezeRole struct {
+	Accountid []byte
+	Roleid    int64
+	Flag      uint8
+}
+
+func (m *UnFreezeRole) Encode(w *gnet.Writer) {
+	w.Octets(m.Accountid)
+	w.I64(m.Roleid)
+	w.U8(m.Flag)
+}
+
+func (m *UnFreezeRole) Decode(r *gnet.Reader) error {
+	m.Accountid = r.Octets()
+	m.Roleid = r.I64()
+	m.Flag = r.U8()
+	return r.Err()
+}
+
+type CampScoreInfo struct {
+	CampID     uint8
+	CampScore  uint32
+	WoodScore  uint32
+	MineScore  uint32
+	FruitScore uint32
+	Boom       uint32
+}
+
+func (m *CampScoreInfo) Encode(w *gnet.Writer) {
+	w.U8(m.CampID)
+	w.U32(m.CampScore)
+	w.U32(m.WoodScore)
+	w.U32(m.MineScore)
+	w.U32(m.FruitScore)
+	w.U32(m.Boom)
+}
+
+func (m *CampScoreInfo) Decode(r *gnet.Reader) error {
+	m.CampID = r.U8()
+	m.CampScore = r.U32()
+	m.WoodScore = r.U32()
+	m.MineScore = r.U32()
+	m.FruitScore = r.U32()
+	m.Boom = r.U32()
+	return r.Err()
+}
+
+type JoinCampToCentral struct {
+	Roleid    int64
+	ClusterID int32
+	CampID    uint8
+	Boom      int32
+	Op        int32
+	LeagueID  int64
+}
+
+func (m *JoinCampToCentral) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.ClusterID)
+	w.U8(m.CampID)
+	w.I32(m.Boom)
+	w.I32(m.Op)
+	w.I64(m.LeagueID)
+}
+
+func (m *JoinCampToCentral) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.ClusterID = r.I32()
+	m.CampID = r.U8()
+	m.Boom = r.I32()
+	m.Op = r.I32()
+	m.LeagueID = r.I64()
+	return r.Err()
+}
+
+type JoinCampToCentralRe struct {
+	Roleid             int64
+	Retcode            int32
+	CampID             uint8
+	LimitJoinCampParam int32
+	ExtraReward        uint32
+	CampScores         []CampScoreInfo
+}
+
+func (m *JoinCampToCentralRe) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.Retcode)
+	w.U8(m.CampID)
+	w.I32(m.LimitJoinCampParam)
+	w.U32(m.ExtraReward)
+	w.CompactUint(uint32(len(m.CampScores)))
+	for i := range m.CampScores {
+		m.CampScores[i].Encode(w)
+	}
+}
+
+func (m *JoinCampToCentralRe) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Retcode = r.I32()
+	m.CampID = r.U8()
+	m.LimitJoinCampParam = r.I32()
+	m.ExtraReward = r.U32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.CampScores = make([]CampScoreInfo, n)
+	for i := range m.CampScores {
+		if err := m.CampScores[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	return r.Err()
+}
+
+type SyncClearDBToSrc struct {
+	Retcode int32
+}
+
+func (m *SyncClearDBToSrc) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+}
+
+func (m *SyncClearDBToSrc) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	return r.Err()
+}
+
+type PlayerEnterCamp struct {
+	Roleid     int64
+	Camp       uint8
+	FightValue uint32
+	ClusterID  int32
+	Accountid  []byte
+	Level      uint8
+}
+
+func (m *PlayerEnterCamp) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U8(m.Camp)
+	w.U32(m.FightValue)
+	w.I32(m.ClusterID)
+	w.Octets(m.Accountid)
+	w.U8(m.Level)
+}
+
+func (m *PlayerEnterCamp) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Camp = r.U8()
+	m.FightValue = r.U32()
+	m.ClusterID = r.I32()
+	m.Accountid = r.Octets()
+	m.Level = r.U8()
+	return r.Err()
+}
+
+type PlayerEnterCampRe struct {
+	Retcode    int32
+	Roleid     int64
+	ClusterID  int32
+	UclientSid uint32
+}
+
+func (m *PlayerEnterCampRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.I32(m.ClusterID)
+	w.U32(m.UclientSid)
+}
+
+func (m *PlayerEnterCampRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.ClusterID = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type SyncCentralCampInfo struct {
+	CampInfos []CentralCampInfo
+}
+
+func (m *SyncCentralCampInfo) Encode(w *gnet.Writer) {
+	w.CompactUint(uint32(len(m.CampInfos)))
+	for i := range m.CampInfos {
+		m.CampInfos[i].Encode(w)
+	}
+}
+
+func (m *SyncCentralCampInfo) Decode(r *gnet.Reader) error {
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.CampInfos = make([]CentralCampInfo, n)
+	for i := range m.CampInfos {
+		if err := m.CampInfos[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	return r.Err()
+}
+
+type InitCentralCampInfo struct {
+	ClusterID int32
+}
+
+func (m *InitCentralCampInfo) Encode(w *gnet.Writer) {
+	w.I32(m.ClusterID)
+}
+
+func (m *InitCentralCampInfo) Decode(r *gnet.Reader) error {
+	m.ClusterID = r.I32()
+	return r.Err()
+}
+
+type InitCentralCampInfoRe struct {
+	CampInfos   []CentralCampInfo
+	NeedClearDB uint8
+}
+
+func (m *InitCentralCampInfoRe) Encode(w *gnet.Writer) {
+	w.CompactUint(uint32(len(m.CampInfos)))
+	for i := range m.CampInfos {
+		m.CampInfos[i].Encode(w)
+	}
+	w.U8(m.NeedClearDB)
+}
+
+func (m *InitCentralCampInfoRe) Decode(r *gnet.Reader) error {
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.CampInfos = make([]CentralCampInfo, n)
+	for i := range m.CampInfos {
+		if err := m.CampInfos[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	m.NeedClearDB = r.U8()
 	return r.Err()
 }

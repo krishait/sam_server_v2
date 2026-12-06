@@ -253,8 +253,8 @@ func main() {
 			}
 			log.Fatalf("start ctrl service: %v", serr)
 		}
-		log.Printf("samnet[ctrl] ready: cluster=%d game_id=%d gates=%s lines=%s db=%s",
-			cCfg.ClusterID, cCfg.GameID, cCfg.CtrlListen, cCfg.LineListen, cCfg.DBAddr)
+		log.Printf("samnet[ctrl] ready: cluster=%d game_id=%d centralcs=%v central_listen=%s central_addr=%s gates=%s lines=%s db=%s",
+			cCfg.ClusterID, cCfg.GameID, cCfg.CentralCS, cCfg.CentralCtrlListen, cCfg.CentralCtrlAddr, cCfg.CtrlListen, cCfg.LineListen, cCfg.DBAddr)
 	}
 
 	var gateMgr *gate.Manager

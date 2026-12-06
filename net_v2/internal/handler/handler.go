@@ -52,6 +52,7 @@ func New(cfg config.Config, st *store.Store) *Handler {
 	h.registerLeague()
 	h.registerWorld()
 	h.registerAuctionCouple()
+	h.registerCross()
 	return h
 }
 

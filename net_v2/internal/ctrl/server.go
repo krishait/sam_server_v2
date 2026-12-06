@@ -22,12 +22,14 @@ type Server struct {
 	cfg  Config
 	auth *AuthChecker
 
-	gates   *GateHub
-	lines   *LineHub
-	db      *ReconnectClient
-	query   *ReconnectClient
-	billing *ReconnectClient
-	hestia  *ReconnectClient
+	gates      *GateHub
+	lines      *LineHub
+	centralHub *CentralHub
+	db         *ReconnectClient
+	query      *ReconnectClient
+	billing    *ReconnectClient
+	hestia     *ReconnectClient
+	central    *ReconnectClient
 
 	commonData *CommonDataMan
 	postOffice *PostOffice
@@ -38,6 +40,20 @@ type Server struct {
 	leagues    *LeagueManager
 	tops       *IntimeTopManager
 	pvpLadder  *PvpLadderManager
+	cross      *CrossManager
+	platform   *PlatformManager
+	camp       *CampManager
+
+	gateVersion      atomic.Int32
+	dataDataVer      atomic.Int32
+	dataStructVer    atomic.Int32
+	taskDataVer      atomic.Int32
+	taskStructVer    atomic.Int32
+	centralClusterID atomic.Int32
+	canCross         atomic.Bool
+
+	centralTickerStop chan struct{}
+	centralTickerWG   sync.WaitGroup
 
 	statsMu     sync.Mutex
 	protoCounts map[uint32]uint64
@@ -64,8 +80,12 @@ func NewServer(cfg Config, auth *AuthChecker) *Server {
 		protoCounts: make(map[uint32]uint64),
 		unknownIDs:  make(map[uint32]uint64),
 	}
+	s.initVersions()
 	s.commonData = newCommonDataMan(s)
 	s.postOffice = newPostOffice(s)
+	s.cross = newCrossManager(s)
+	s.platform = newPlatformManager(s)
+	s.camp = newCampManager(s)
 	s.gates = newGateHub(cfg.CtrlListen, cfg.TCPNoDelay, s)
 	s.lines = newLineHub(cfg.LineListen, cfg.TCPNoDelay, s)
 	s.db = newReconnectClient("db", cfg.DBAddr, cfg.TCPNoDelay, s.onDBConnect, s.onDBFrame, s.onDBRPC)
@@ -76,10 +96,16 @@ func NewServer(cfg Config, auth *AuthChecker) *Server {
 	if cfg.HestiaAddr != "" {
 		s.hestia = newReconnectClient("hestia", cfg.HestiaAddr, cfg.TCPNoDelay, s.onHestiaConnect, s.onHestiaFrame, nil)
 	}
+	if cfg.CentralCS {
+		s.centralHub = newCentralHub(cfg.CentralCtrlListen, cfg.TCPNoDelay, s)
+	} else if cfg.CentralCtrlAddr != "" {
+		s.central = newReconnectClient("central", cfg.CentralCtrlAddr, cfg.TCPNoDelay, s.onCentralConnect, s.onCentralClientFrame, nil)
+		s.central.SetOnDisconnect(s.onCentralDisconnect)
+	}
 	return s
 }
 
-// Start starts outbound links (`DB`, `Query`, optional `Billing`/`Hestia`) and listeners (`GateHub`, `LineHub`).
+// Start starts outbound links (`DB`, `Query`, optional `Billing`/`Hestia`/`Central`) and listeners (`GateHub`, `LineHub`, optional `CentralHub`).
 func (s *Server) Start() error {
 	s.db.Start()
 	s.query.Start()
@@ -88,6 +114,16 @@ func (s *Server) Start() error {
 	}
 	if s.hestia != nil {
 		s.hestia.Start()
+	}
+	if s.central != nil {
+		s.central.Start()
+		s.startCentralLoadLoop()
+	}
+	if s.centralHub != nil {
+		if err := s.centralHub.Start(); err != nil {
+			s.Close()
+			return err
+		}
 	}
 	if err := s.gates.Start(); err != nil {
 		s.Close()
@@ -102,11 +138,25 @@ func (s *Server) Start() error {
 
 // Close shuts down listeners and outbound clients cleanly.
 func (s *Server) Close() {
+	if s.centralTickerStop != nil {
+		select {
+		case <-s.centralTickerStop:
+		default:
+			close(s.centralTickerStop)
+		}
+		s.centralTickerWG.Wait()
+	}
 	if s.tops != nil {
 		s.tops.Stop(s)
 	}
 	if s.pvpLadder != nil {
 		s.pvpLadder.FlushToDB(s)
+	}
+	if s.centralHub != nil {
+		s.centralHub.Close()
+	}
+	if s.central != nil {
+		s.central.Close()
 	}
 	if s.gates != nil {
 		s.gates.Close()
@@ -195,6 +245,8 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 			go s.handleAccountLogin(p, rawXID, body)
 		case uproto.TypeGetLinePlayerLimit:
 			go s.handleGetLinePlayerLimit(p, rawXID, body)
+		case uproto.TypePlayerIdentityMatch:
+			go s.cross.HandlePlayerIdentityMatch(p, rawXID, body)
 		default:
 			s.recordUnknown("gate-rpc", typeID, len(body))
 		}
@@ -202,7 +254,13 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 	}
 
 	switch typeID {
-	case uproto.TypeKeepAlive, uproto.TypeConfigGateRe:
+	case uproto.TypeKeepAlive:
+		return
+	case uproto.TypeConfigGateRe:
+		var msg uproto.ConfigGateRe
+		if decodeProto(payload, &msg) == nil && msg.GateVersion > 0 {
+			s.gateVersion.Store(msg.GateVersion)
+		}
 		return
 	case uproto.TypeRoleList:
 		go s.handleRoleList(p, payload)
@@ -325,11 +383,13 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 	case uproto.TypeGetRandomRoleName:
 		go s.handleGetRandomRoleName(p, payload)
 	case uproto.TypePlatformRegister:
-		s.handlePlatformRegister(p, payload)
+		s.platform.HandleRegister(p, payload)
 	case uproto.TypePlatformCancel:
-		s.handlePlatformCancel(p, payload)
+		s.platform.HandleCancel(p, payload)
 	case uproto.TypePlatformRegisterInfo:
-		s.handlePlatformRegisterInfo(p, payload)
+		s.platform.HandleRegisterInfo(p, payload)
+	case uproto.TypePlatformTeamInviteRe:
+		s.platform.HandleTeamInviteRe(payload)
 	case uproto.TypeTokenRefresh:
 		return
 	case uproto.TypeGetPvpladderRecord:
@@ -404,11 +464,29 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 			p.Close()
 			return
 		}
+		s.updateLineVersions(&req)
 		log.Printf("ctrl[LineHub] registered gs line=%d attr=%d limit=%d dd=%d td=%d",
 			req.ID, req.Attr, req.PlayerLimit, req.DataDataVersion, req.TaskDataVersion)
 		_ = p.SendProto(uproto.TypeLineRegister, &uproto.LineRegister{ID: 0})
 		_ = p.SendProto(uproto.TypeFunctionSwitchNotify, &uproto.FunctionSwitchNotify{FuncMask: s.cfg.FuncMask})
 		_ = p.SendProto(uproto.TypePlayerOnlineNumNotify, &uproto.PlayerOnlineNumNotify{OnlineNumber: s.roles.OnlineCount()})
+		if s.central != nil && s.central.Connected() {
+			_ = s.central.SendProto(uproto.TypeLoadExchange, s.buildLoadExchange())
+		}
+	case uproto.TypeGPlatformRegisterJudgeRe:
+		s.platform.HandleGSJudgeRe(payload)
+	case uproto.TypeGPlatformRandRegisterJudgeRe:
+		s.platform.HandleGSRandJudgeRe(payload)
+	case uproto.TypePlatformCancelByGS:
+		s.platform.HandleCancelByGS(payload)
+	case uproto.TypePlayerChangeCSRe:
+		go s.cross.HandlePlayerChangeCSRe(payload)
+	case uproto.TypeChangeCS:
+		s.cross.HandleChangeCS(p, payload)
+	case uproto.TypeJoinCampToCentral:
+		go s.camp.HandleJoinCampToCentral(p, payload)
+	case uproto.TypePlayerEnterCamp:
+		s.camp.HandlePlayerEnterCamp(p, payload)
 	case uproto.TypeChaosMazeRegister,
 		uproto.TypeSyncArenaData,
 		uproto.TypeGGetCampInfo,
@@ -514,6 +592,9 @@ func (s *Server) onDBConnect(p *PeerConn) {
 	go s.leagues.LoadFromDB(s)
 	go s.tops.LoadFromDB(s)
 	go s.pvpLadder.LoadFromDB(s)
+	if s.cfg.CentralCS && s.camp != nil {
+		go s.camp.LoadFromDB()
+	}
 }
 
 func (s *Server) onDBFrame(_ *PeerConn, typeID uint32, payload []byte) {
@@ -598,52 +679,135 @@ func (s *Server) onHestiaFrame(_ *PeerConn, typeID uint32, payload []byte) {
 	}
 }
 
-func (s *Server) handlePlatformRegister(p *PeerConn, body []byte) {
-	var msg uproto.PlatformRegister
-	if err := decodeProto(body, &msg); err != nil {
+func (s *Server) onCentralClientFrame(p *PeerConn, typeID uint32, payload []byte) {
+	s.recordProto(typeID)
+	if typeID == uproto.TypeLoadExchange {
+		var msg uproto.LoadExchange
+		if err := decodeProto(payload, &msg); err != nil {
+			return
+		}
+		s.centralClusterID.Store(msg.ClusterID)
+		ok := s.versionsCompatible(&msg)
+		if !ok && s.cfg.DebugMode {
+			log.Printf("ctrl[central] version diff tolerated in debugmode: remote(cluster=%d gv=%d dd=%d ds=%d td=%d ts=%d) local(gv=%d dd=%d ds=%d td=%d ts=%d)",
+				msg.ClusterID, msg.GateVersion, msg.DataDataVersion, msg.DataStructVersion, msg.TaskDataVersion, msg.TaskStructVersion,
+				s.gateVersion.Load(), s.dataDataVer.Load(), s.dataStructVer.Load(), s.taskDataVer.Load(), s.taskStructVer.Load())
+			ok = true
+		}
+		wasCross := s.canCross.Swap(ok)
+		if ok && !wasCross {
+			log.Printf("ctrl[central] LoadExchange ready central_cluster=%d dd=%d td=%d",
+				msg.ClusterID, msg.DataDataVersion, msg.TaskDataVersion)
+			_ = p.SendProto(uproto.TypeLoadExchange, s.buildLoadExchange())
+		} else if !ok {
+			log.Printf("ctrl[central] version mismatch cluster=%d gv=%d dd=%d td=%d",
+				msg.ClusterID, msg.GateVersion, msg.DataDataVersion, msg.TaskDataVersion)
+		}
 		return
 	}
-	log.Printf("ctrl[platform] register role=%d type=%d tid=%d team=%d rand=%d",
-		msg.Roleid, msg.PlatformType, msg.TID, msg.TeamID, msg.RandomRegister)
-	_ = p.SendProto(uproto.TypePlatformRegisterRe, &uproto.PlatformRegisterRe{
-		Retcode:        0,
-		Roleid:         msg.Roleid,
-		PlatformType:   msg.PlatformType,
-		TID:            msg.TID,
-		PoolID:         msg.PoolID,
-		TeamID:         msg.TeamID,
-		ClusterID:      msg.ClusterID,
-		RandomRegister: msg.RandomRegister,
-		UclientSid:     msg.UclientSid,
-		MemberList:     msg.MemberList,
-	})
+	s.handleCentralCommonFrame("central-client", p, typeID, payload)
 }
 
-func (s *Server) handlePlatformCancel(p *PeerConn, body []byte) {
-	var msg uproto.PlatformCancel
-	if err := decodeProto(body, &msg); err != nil {
+func (s *Server) onCentralServerFrame(p *PeerConn, typeID uint32, payload []byte) {
+	s.recordProto(typeID)
+	if typeID == uproto.TypeLoadExchange {
+		var msg uproto.LoadExchange
+		if err := decodeProto(payload, &msg); err != nil {
+			return
+		}
+		if !s.versionsCompatible(&msg) && !s.cfg.DebugMode {
+			log.Printf("ctrl[CentralHub] closing cluster=%d on version mismatch (gv=%d dd=%d td=%d)",
+				msg.ClusterID, msg.GateVersion, msg.DataDataVersion, msg.TaskDataVersion)
+			p.Close()
+			return
+		}
+		if s.centralHub != nil {
+			s.centralHub.RegisterCluster(p, &msg)
+		}
 		return
 	}
-	_ = p.SendProto(uproto.TypePlatformCancelRe, &uproto.PlatformCancelRe{
-		Retcode:      0,
-		Roleid:       msg.Roleid,
-		PlatformType: msg.PlatformType,
-		TID:          msg.TID,
-		GateSid:      p.sid,
-		UclientSid:   msg.UclientSid,
-	})
+	s.handleCentralCommonFrame("central-srv", p, typeID, payload)
 }
 
-func (s *Server) handlePlatformRegisterInfo(p *PeerConn, body []byte) {
-	var msg uproto.PlatformRegisterInfo
-	if err := decodeProto(body, &msg); err != nil {
+func (s *Server) handleCentralCommonFrame(src string, p *PeerConn, typeID uint32, payload []byte) {
+	switch typeID {
+	case uproto.TypeKeepAlive:
 		return
+	case uproto.TypeChangeCS:
+		s.cross.HandleChangeCS(p, payload)
+	case uproto.TypeSendDataAndIdentity:
+		go s.cross.HandleSendDataAndIdentity(p, payload)
+	case uproto.TypeSendDataAndIdentityRe:
+		go s.cross.HandleSendDataAndIdentityRe(payload)
+	case uproto.TypeRemoteLoginQuery:
+		go s.cross.HandleRemoteLoginQuery(p, payload)
+	case uproto.TypeRemoteLoginQueryRe:
+		s.cross.HandleRemoteLoginQueryRe(payload)
+	case uproto.TypeRemoteLogout:
+		go s.cross.HandleRemoteLogout(payload)
+	case uproto.TypeKickoutRemoteAccount:
+		go s.cross.HandleKickoutRemoteAccount(p, payload)
+	case uproto.TypeKickoutRemoteAccountRe:
+		s.cross.HandleKickoutRemoteAccountRe(payload)
+	case uproto.TypeSendDataNoIdentity:
+		go s.cross.HandleSendDataNoIdentity(p, payload)
+	case uproto.TypeSendDataNoIdentityRe:
+		go s.cross.HandleSendDataNoIdentityRe(payload)
+	case uproto.TypeUnFreezeRole:
+		go s.cross.HandleUnFreezeRole(payload)
+	case uproto.TypePlatformMoveToCross:
+		s.platform.HandleMoveToCross(p, payload)
+	case uproto.TypePlatformMoveToCrossRe:
+		return
+	case uproto.TypePlatformTeamInvite:
+		s.platform.HandleTeamInviteFromCross(payload)
+	case uproto.TypePlatformTeamInviteRe:
+		s.platform.HandleTeamInviteRe(payload)
+	case uproto.TypePlatformTeamInviteStatus:
+		s.platform.HandleTeamInviteStatusFromCross(payload)
+	case uproto.TypePlatformTeamInviteReject:
+		s.platform.HandleTeamInviteRejectFromCross(payload)
+	case uproto.TypePlatformDeQueueNotify:
+		s.platform.HandleDeQueueNotify(payload)
+	case uproto.TypePlatformPlayerLogout:
+		s.platform.HandlePlayerLogout(payload)
+	case uproto.TypePlatformPlayerLeave:
+		s.platform.HandlePlayerLeave(payload)
+	case uproto.TypePlatformTeamDisband:
+		s.platform.HandleTeamDisband(payload)
+	case uproto.TypePlatformTeamChangeLeader:
+		return
+	case uproto.TypePlatformTeamCancelRe:
+		s.platform.HandleTeamCancelRe(payload)
+	case uproto.TypeInitCentralCampInfo:
+		s.camp.HandleInitCentralCampInfo(p, payload)
+	case uproto.TypeInitCentralCampInfoRe:
+		go s.camp.HandleInitCentralCampInfoRe(payload)
+	case uproto.TypeSyncCentralCampInfo:
+		s.camp.HandleSyncCentralCampInfo(payload)
+	case uproto.TypeJoinCampToCentral:
+		go s.camp.HandleJoinCampToCentral(p, payload)
+	case uproto.TypeJoinCampToCentralRe:
+		s.camp.HandleJoinCampToCentralRe(payload)
+	case uproto.TypePlayerEnterCamp:
+		s.camp.HandlePlayerEnterCamp(p, payload)
+	case uproto.TypePlayerEnterCampRe:
+		s.camp.HandlePlayerEnterCampRe(payload)
+	case uproto.TypeChatBroadCast:
+		if s.cfg.CentralCS && s.centralHub != nil {
+			cid := s.centralHub.ClusterIDForPeer(p)
+			s.centralHub.mu.RLock()
+			for ocid, info := range s.centralHub.byCluster {
+				if ocid != cid && info.Peer != nil {
+					_ = info.Peer.SendFrame(typeID, payload)
+				}
+			}
+			s.centralHub.mu.RUnlock()
+		}
+		s.gates.BroadcastFrame(typeID, payload)
+	default:
+		s.recordUnknown(src, typeID, len(payload))
 	}
-	_ = p.SendProto(uproto.TypePlatformRegisterInfoRe, &uproto.PlatformRegisterInfoRe{
-		Roleid:       msg.Roleid,
-		PlatformType: msg.PlatformType,
-		UclientSid:   msg.UclientSid,
-	})
 }
 
 func (s *Server) handleCommonCommand(body []byte) {
@@ -692,10 +856,25 @@ func (s *Server) Stats() map[string]any {
 
 	billingConn := s.billing != nil && s.billing.Connected()
 	hestiaConn := s.hestia != nil && s.hestia.Connected()
+	centralConn := s.central != nil && s.central.Connected()
+	var connectedClusters []int32
+	if s.centralHub != nil {
+		connectedClusters = s.centralHub.ConnectedClusterIDs()
+	}
+	var platQueues int
+	if s.platform != nil {
+		platQueues = s.platform.QueueCount()
+	}
 
 	return map[string]any{
 		"cluster_id":         s.cfg.ClusterID,
 		"game_id":            s.cfg.GameID,
+		"central_mode":       s.cfg.CentralCS,
+		"central_connected":  centralConn,
+		"can_cross":          s.CanCross(),
+		"central_cluster_id": s.centralClusterID.Load(),
+		"connected_clusters": connectedClusters,
+		"platform_queues":    platQueues,
 		"gates_connected":    s.gates.Count(),
 		"lines_connected":    s.lines.Count(),
 		"line_ids":           s.lines.LineIDs(),

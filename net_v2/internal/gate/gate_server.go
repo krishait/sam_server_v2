@@ -43,6 +43,7 @@ type ClientSession struct {
 	ignore          bool
 	challenge       []byte
 	response        []byte
+	icryptKey       []byte
 	accountID       []byte
 	accountName     []byte
 	channelID       int32

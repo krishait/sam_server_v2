@@ -15,12 +15,18 @@ import (
 type AccountSession struct {
 	AccountID    []byte
 	AccountKey   string
+	AccountName  []byte
+	IcryptKey    []byte
+	OcryptKey    []byte
 	GateSID      uint32
 	GateID       int32
 	UclientSid   uint32
 	RoleID       int64
 	ChannelID    int32
 	LoginIP      int32
+	LoginTime    int32
+	SrcClusterID int32
+	RemoteState  uint8 // 0 = local, 1 = changing cross, 2 = on remote cluster
 	DeviceUniqid []byte
 	IsGM         uint8
 	RoleSlots    []int64
@@ -105,6 +111,33 @@ func (m *AccountManager) Put(sess *AccountSession) *AccountSession {
 	m.byID[sess.AccountKey] = sess
 	m.mu.Unlock()
 	return old
+}
+
+func (m *AccountManager) FindByRoleID(roleID int64) *AccountSession {
+	if roleID <= 0 {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, s := range m.byID {
+		if s.RoleID == roleID {
+			return s
+		}
+		for _, slot := range s.RoleSlots {
+			if slot == roleID {
+				return s
+			}
+		}
+	}
+	return nil
+}
+
+func (m *AccountManager) SetRemoteState(aid []byte, state uint8) {
+	m.mu.Lock()
+	if s := m.byID[string(aid)]; s != nil {
+		s.RemoteState = state
+	}
+	m.mu.Unlock()
 }
 
 func (m *AccountManager) SetRoleSlots(aid []byte, slots []int64) {
@@ -469,14 +502,22 @@ func (s *Server) handleAccountLogin(p *PeerConn, xid uint32, body []byte) {
 	sess := &AccountSession{
 		AccountID:    bytes.Clone(req.Accountid),
 		AccountKey:   string(req.Accountid),
+		AccountName:  bytes.Clone(req.Accountname),
+		IcryptKey:    bytes.Clone(req.IcryptKey),
+		OcryptKey:    bytes.Clone(req.OcryptKey),
 		GateSID:      p.sid,
 		UclientSid:   req.UclientSid,
 		ChannelID:    req.ChannelID,
 		LoginIP:      req.LoginIP,
+		LoginTime:    int32(time.Now().Unix()),
+		SrcClusterID: s.cfg.ClusterID,
 		DeviceUniqid: bytes.Clone(req.DeviceUniqid),
 	}
 
 	old := s.acct.Put(sess)
+	if old != nil && !s.cfg.CentralCS && old.RemoteState == 2 && s.cross != nil {
+		s.cross.KickRemoteOrUnfreeze(old.AccountID, old.RoleID)
+	}
 	if old != nil && (old.GateSID != p.sid || old.UclientSid != req.UclientSid) {
 		_ = s.gates.SendProtoToGate(old.GateSID, uproto.TypeKickoutAccount, &uproto.KickoutAccount{
 			Accountid:  old.AccountID,
@@ -749,6 +790,11 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 	if c := s.ensureCachedRole(msg.Roleid); c != nil {
 		aid = c.AccountID
 	}
+	if len(aid) == 0 {
+		if sess := s.acct.FindByRoleID(msg.Roleid); sess != nil {
+			aid = bytes.Clone(sess.AccountID)
+		}
+	}
 	s.roles.SetPending(&PendingLogin{
 		RoleID:     msg.Roleid,
 		AccountID:  aid,
@@ -791,6 +837,11 @@ func (s *Server) handlePlayerReLogin(p *PeerConn, body []byte) {
 	var aid []byte
 	if c := s.ensureCachedRole(msg.Roleid); c != nil {
 		aid = c.AccountID
+	}
+	if len(aid) == 0 {
+		if sess := s.acct.FindByRoleID(msg.Roleid); sess != nil {
+			aid = bytes.Clone(sess.AccountID)
+		}
 	}
 	s.roles.SetPending(&PendingLogin{
 		RoleID:     msg.Roleid,
@@ -986,6 +1037,12 @@ func (s *Server) handleStatusAnnounce(p *PeerConn, body []byte) {
 	}
 	if online, ok := s.roles.RemoveOnline(sess.RoleID); ok {
 		s.onRoleLeagueOffline(sess.RoleID)
+		if s.platform != nil {
+			s.platform.OnPlayerLogout(sess.RoleID, sess.AccountID)
+		}
+		if s.cfg.CentralCS && s.cross != nil {
+			s.cross.OnCrossDisconnect(sess.RoleID, online.AccountID)
+		}
 		s.lines.AddPlayer(online.LineID, -1)
 		_ = s.lines.SendProtoToLine(online.LineID, uproto.TypePlayerOffline, &uproto.PlayerOffline{
 			Roleid:     online.RoleID,
@@ -1058,6 +1115,12 @@ func (s *Server) handlePlayerLogoutFromLine(_ *PeerConn, body []byte) {
 	}
 	if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
 		s.onRoleLeagueOffline(msg.Roleid)
+		if s.platform != nil {
+			s.platform.OnPlayerLogout(msg.Roleid, online.AccountID)
+		}
+		if s.cfg.CentralCS && s.cross != nil {
+			s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID)
+		}
 		s.lines.AddPlayer(online.LineID, -1)
 		if len(online.AccountID) > 0 {
 			s.acct.AttachRole(online.AccountID, online.GateSID, online.UclientSid, 0)
@@ -1078,6 +1141,12 @@ func (s *Server) handleDisconnectPlayerFromLine(_ *PeerConn, body []byte) {
 	}
 	if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
 		s.onRoleLeagueOffline(msg.Roleid)
+		if s.platform != nil {
+			s.platform.OnPlayerLogout(msg.Roleid, online.AccountID)
+		}
+		if s.cfg.CentralCS && s.cross != nil {
+			s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID)
+		}
 		s.lines.AddPlayer(online.LineID, -1)
 		if len(online.AccountID) > 0 {
 			s.acct.AttachRole(online.AccountID, online.GateSID, online.UclientSid, 0)
@@ -1264,6 +1333,12 @@ func (s *Server) onGateDisconnectedCleanup(gateSID uint32) {
 	}
 	for _, online := range removedRoles {
 		s.onRoleLeagueOffline(online.RoleID)
+		if s.platform != nil {
+			s.platform.OnPlayerLogout(online.RoleID, online.AccountID)
+		}
+		if s.cfg.CentralCS && s.cross != nil {
+			s.cross.OnCrossDisconnect(online.RoleID, online.AccountID)
+		}
 		s.lines.AddPlayer(online.LineID, -1)
 		_ = s.lines.SendProtoToLine(online.LineID, uproto.TypePlayerOffline, &uproto.PlayerOffline{
 			Roleid:     online.RoleID,
