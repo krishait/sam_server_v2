@@ -27,6 +27,7 @@ type AccountSession struct {
 	LoginTime    int32
 	SrcClusterID int32
 	RemoteState  uint8 // 0 = local, 1 = changing cross, 2 = on remote cluster
+	CrossFlag    uint8 // pending cross transfer flag (1 = to central, 2 = back home)
 	DeviceUniqid []byte
 	IsGM         uint8
 	RoleSlots    []int64
@@ -79,6 +80,8 @@ type PendingLogin struct {
 	OldLineID     int32
 	SwitchReason  int32
 	SwitchAuxData []byte
+	Flag          uint8
+	SrcClusterID  int32
 }
 
 // AccountManager manages active client accounts by accountID.
@@ -775,7 +778,35 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 	}
 	s.gates.BindGateID(msg.GateID, p.sid)
 
-	lineID := s.lines.PickLine(msg.LineID)
+	c := s.ensureCachedRole(msg.Roleid)
+	var aid []byte
+	if c != nil {
+		aid = c.AccountID
+		if msg.WorldTid == 0 {
+			msg.WorldTid = c.Info.WorldTid
+			msg.X = c.Info.Posx
+			msg.Y = c.Info.Posy
+			msg.Z = c.Info.Posz
+		}
+	}
+	var sess *AccountSession
+	if len(aid) > 0 {
+		sess = s.acct.Get(aid)
+	}
+	if sess == nil {
+		sess = s.acct.FindByRoleID(msg.Roleid)
+		if sess != nil && len(aid) == 0 {
+			aid = bytes.Clone(sess.AccountID)
+		}
+	}
+
+	lineID := msg.LineID
+	if lineID <= 0 && msg.WorldTid > 0 {
+		lineID = s.worlds.ChooseLine(s.lines, msg.WorldTid, 0, 0, false)
+	}
+	if lineID <= 0 || !s.lines.HasLine(lineID) {
+		lineID = s.lines.PickLine(msg.LineID)
+	}
 	if lineID <= 0 {
 		_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
 			Result:     -1,
@@ -786,22 +817,29 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 		return
 	}
 
-	var aid []byte
-	if c := s.ensureCachedRole(msg.Roleid); c != nil {
-		aid = c.AccountID
-	}
-	if len(aid) == 0 {
-		if sess := s.acct.FindByRoleID(msg.Roleid); sess != nil {
-			aid = bytes.Clone(sess.AccountID)
+	var srcCluster int32
+	if sess != nil {
+		srcCluster = sess.SrcClusterID
+		if msg.Flag == 0 && sess.CrossFlag != 0 {
+			msg.Flag = sess.CrossFlag
+		}
+		if msg.ChannelID == 0 && sess.ChannelID != 0 {
+			msg.ChannelID = sess.ChannelID
+		}
+		if msg.LoginIP == 0 && sess.LoginIP != 0 {
+			msg.LoginIP = sess.LoginIP
 		}
 	}
+
 	s.roles.SetPending(&PendingLogin{
-		RoleID:     msg.Roleid,
-		AccountID:  aid,
-		GateSID:    p.sid,
-		GateID:     msg.GateID,
-		UclientSid: msg.UclientSid,
-		LineID:     lineID,
+		RoleID:       msg.Roleid,
+		AccountID:    aid,
+		GateSID:      p.sid,
+		GateID:       msg.GateID,
+		UclientSid:   msg.UclientSid,
+		LineID:       lineID,
+		Flag:         msg.Flag,
+		SrcClusterID: srcCluster,
 	})
 
 	msg.LineID = lineID
@@ -981,6 +1019,19 @@ func (s *Server) handlePlayerLoginRe(_ *PeerConn, lineID int32, body []byte) {
 			Prof:       msg.Prof,
 		})
 		s.acct.AttachRole(aid, gateSID, msg.UclientSid, msg.Roleid)
+		if sess := s.acct.Get(aid); sess != nil {
+			s.acct.mu.Lock()
+			sess.CrossFlag = 0
+			s.acct.mu.Unlock()
+		}
+		if s.cfg.CentralCS && hasPend && pend.Flag == 1 && pend.SrcClusterID > 0 {
+			s.sendToClusterOrCross(pend.SrcClusterID, uproto.TypeRemoteLoginQuery, &uproto.RemoteLoginQuery{
+				Retcode:   0,
+				Roleid:    msg.Roleid,
+				Accountid: aid,
+				Flag:      pend.Flag,
+			})
+		}
 		s.lines.AddPlayer(useLine, 1)
 		s.broadcastOnlineNum()
 	}

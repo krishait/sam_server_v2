@@ -460,7 +460,7 @@ func (g *GateServer) HandleCtrlProtocol(typeID uint32, payload []byte) {
 
 	case uproto.TypeChangeCSRe:
 		r := gnet.NewReader(payload)
-		_ = r.U32()
+		retcode := r.I32()
 		aid := r.Octets()
 		roleID := r.I64()
 		_ = r.U8()
@@ -469,7 +469,9 @@ func (g *GateServer) HandleCtrlProtocol(typeID uint32, payload []byte) {
 		_ = r.U32()
 		uclientSID := r.U32()
 		if r.Err() == nil && g.ValidAccount(uclientSID, aid) && g.ValidRole(uclientSID, roleID) {
-			g.SetReadyCloseTime(uclientSID, 10)
+			if retcode == 0 {
+				g.SetReadyCloseTime(uclientSID, 10)
+			}
 			g.SendToSession(uclientSID, typeID, payload)
 		}
 
@@ -727,11 +729,17 @@ func (g *GateServer) handleKeyReestablish(sess *ClientSession, payload []byte) {
 		s.icryptMu.Unlock()
 		s.SetOCrypt(oc)
 		s.mu.Lock()
+		s.accountID = append([]byte(nil), m.Accountid...)
+		s.accountName = append([]byte(nil), res.Accountname...)
 		s.icryptKey = append([]byte(nil), res.IcryptKey...)
 		s.loginTime = time.Now()
 		s.mu.Unlock()
-		g.RoleLogin(sid, m.Roleid, 0)
-		s.changeState(StateDataExchgServer)
+		_ = s.SendProto(uproto.TypeOnlineAnnounce, &uproto.OnlineAnnounce{
+			Accountid:  m.Accountid,
+			UclientSid: sid,
+			ClusterID:  res.ClusterId,
+		})
+		s.changeState(StateKeyReestablished)
 	})
 }
 

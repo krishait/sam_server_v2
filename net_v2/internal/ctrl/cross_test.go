@@ -346,11 +346,11 @@ func TestDualModeCrossPlatformTransferAndCamp(t *testing.T) {
 		UclientSid:   9001,
 	})
 
-	// Home Gate receives ChangeCSRe with Random + DstClusterID=100
+	// Home Gate receives ChangeCSRe with Random(32) + DstClusterID=100
 	ccsFr := waitCrossProto(t, home.gate, uproto.TypeChangeCSRe)
 	var ccsRe uproto.ChangeCSRe
-	if decodeProto(ccsFr.payload, &ccsRe) != nil || ccsRe.Retcode != 0 || ccsRe.DstClusterID != 100 || len(ccsRe.Random) == 0 {
-		t.Fatalf("unexpected ChangeCSRe: %+v", ccsRe)
+	if decodeProto(ccsFr.payload, &ccsRe) != nil || ccsRe.Retcode != 0 || ccsRe.DstClusterID != 100 || len(ccsRe.Random) != 32 {
+		t.Fatalf("unexpected ChangeCSRe: %+v (random len=%d)", ccsRe, len(ccsRe.Random))
 	}
 
 	// Verify home DB role is now frozen
@@ -382,16 +382,30 @@ func TestDualModeCrossPlatformTransferAndCamp(t *testing.T) {
 	if decodeProto(matchRaw, &matchRes) != nil || matchRes.Retcode != 0 {
 		t.Fatalf("Cross PlayerIdentityMatch failed: ret=%d", matchRes.Retcode)
 	}
+	if matchRes.ClusterId != 100 {
+		t.Fatalf("Cross PlayerIdentityMatch ClusterId = %d, want 100", matchRes.ClusterId)
+	}
 	if !bytes.Equal(matchRes.IcryptKey, icKey) || !bytes.Equal(matchRes.OcryptKey, ocKey) {
 		t.Fatalf("RC4 keys mismatch on cross match: got ic=%x oc=%x", matchRes.IcryptKey, matchRes.OcryptKey)
 	}
 
-	// Cross GS gets PlayerLogin and responds
-	_ = waitCrossProto(t, cross.line, uproto.TypePlayerLogin)
+	// Simulate Gate's SelectRole -> PlayerLogin after client receives OnlineAnnounce.
+	_ = cross.gate.pc.SendProto(uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid:     roleID,
+		LineID:     0,
+		GateID:     1,
+		UclientSid: 777,
+		Flag:       1,
+	})
+	loginFr := waitCrossProto(t, cross.line, uproto.TypePlayerLogin)
+	var crossLogin uproto.PlayerLogin
+	if decodeProto(loginFr.payload, &crossLogin) != nil || crossLogin.Flag != 1 {
+		t.Fatalf("unexpected Cross PlayerLogin: %+v", crossLogin)
+	}
 	_ = cross.line.pc.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
 		Result:     0,
 		Roleid:     roleID,
-		SrcLineID:  1,
+		SrcLineID:  crossLogin.LineID,
 		UclientSid: 777,
 		GateID:     1,
 		Level:      80,
@@ -440,6 +454,34 @@ func TestDualModeCrossPlatformTransferAndCamp(t *testing.T) {
 	if decodeProto(homeMatchRaw, &homeMatch) != nil || homeMatch.Retcode != 0 {
 		t.Fatalf("Home return PlayerIdentityMatch failed: ret=%d", homeMatch.Retcode)
 	}
+	if homeMatch.ClusterId != 2 {
+		t.Fatalf("Home return PlayerIdentityMatch ClusterId = %d, want 2", homeMatch.ClusterId)
+	}
+
+	// Simulate Home Gate SelectRole -> PlayerLogin after return KeyReestablish
+	_ = home.gate.pc.SendProto(uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid:     roleID,
+		LineID:     0,
+		GateID:     1,
+		UclientSid: 9002,
+		Flag:       2,
+	})
+	retLoginFr := waitCrossProto(t, home.line, uproto.TypePlayerLogin)
+	var retLogin uproto.PlayerLogin
+	if decodeProto(retLoginFr.payload, &retLogin) != nil || retLogin.Flag != 2 {
+		t.Fatalf("unexpected Home return PlayerLogin: %+v", retLogin)
+	}
+	_ = home.line.pc.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+		Result:     0,
+		Roleid:     roleID,
+		SrcLineID:  retLogin.LineID,
+		UclientSid: 9002,
+		GateID:     1,
+		Level:      80,
+		Prof:       2,
+		Gender:     1,
+	})
+	_ = waitCrossProto(t, home.gate, uproto.TypePlayerLoginRe)
 
 	// Verify Home DB base is unfrozen and Cross DB cleaned up
 	_ = home.st.ReadTx(func(tx *store.Tx) error {

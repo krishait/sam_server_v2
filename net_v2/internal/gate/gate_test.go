@@ -753,3 +753,200 @@ func TestLineServerSetLineLimitsPreservesLocalLines(t *testing.T) {
 		}
 	}
 }
+
+func TestGateKeyReestablishFlow(t *testing.T) {
+	ctrlLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctrlLn.Close()
+
+	ctrlAcceptErr := make(chan error, 1)
+	ctrlPeerCh := make(chan *mockPeerConn, 1)
+	go func() {
+		conn, err := ctrlLn.Accept()
+		if err != nil {
+			ctrlAcceptErr <- err
+			return
+		}
+		ctrlPeerCh <- &mockPeerConn{conn: conn}
+	}()
+
+	gs := NewGateServer(InstanceConfig{
+		ID:            1,
+		GateListen:    "127.0.0.1:0",
+		LineListen:    "127.0.0.1:0",
+		CtrlAddr:      ctrlLn.Addr().String(),
+		ClientVersion: 210,
+	})
+	if err := gs.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer gs.Close()
+
+	var ctrlPeer *mockPeerConn
+	select {
+	case err := <-ctrlAcceptErr:
+		t.Fatal(err)
+	case ctrlPeer = <-ctrlPeerCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for Gate->Ctrl connect")
+	}
+
+	// Register one GS line so lineListCache is populated.
+	lineConn, err := net.Dial("tcp", gs.LineAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lineConn.Close()
+	linePeer := &mockPeerConn{conn: lineConn}
+	if err := linePeer.send(uproto.TypeLineRegister, &uproto.LineRegister{
+		ID:          1,
+		Attr:        0,
+		PlayerLimit: 1000,
+		LineInfo:    uproto.LineInfo{ID: 1, Name: uproto.EncodeUTF16LE("Cross1")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Consume Ctrl GetLinePlayerLimit RPC issued upon LineRegister and respond.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		fr, err := ctrlPeer.recv(time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fr.typeID == uproto.TypeGetLinePlayerLimit {
+			r := gnet.NewReader(fr.payload)
+			rpcXID := r.U32()
+			w := gnet.NewWriter(32)
+			w.U32(rpcXID & 0x7fffffff)
+			(&uproto.GetLinePlayerLimitRes{
+				Limits: []uproto.LinePlayerLimit{{LineID: 1, CurNum: 0, MaxNum: 1000}},
+			}).Encode(w)
+			_ = ctrlPeer.sendRaw(uproto.TypeGetLinePlayerLimit, w.Bytes())
+			break
+		}
+	}
+
+	// Client connects to Gate and receives Challenge (type 1).
+	rawClient, err := net.Dial("tcp", gs.ClientAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rawClient.Close()
+
+	icKey := []byte("0123456789abcdef")
+	ocKey := []byte("fedcba9876543210")
+	clientIC, err := NewARCFour(icKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientORC4, err := NewARCFour(ocKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := &encryptedTestClient{
+		conn:   rawClient,
+		icrypt: clientIC,
+		orc4:   clientORC4,
+		ocrypt: NewMPPCDecompressor(),
+	}
+
+	chFr, err := cli.recvPlain(3 * time.Second)
+	if err != nil || chFr.typeID != uproto.TypeChallenge {
+		t.Fatalf("Challenge err=%v tid=%d", err, chFr.typeID)
+	}
+
+	// Send KeyReestablish (type 756) while in StateConnected.
+	aid := []byte("uid_reest")
+	roleID := int64(778899)
+	rnd := make([]byte, 32)
+	for i := range rnd {
+		rnd[i] = byte(i + 1)
+	}
+	if err := cli.sendPlain(uproto.TypeKeyReestablish, &uproto.KeyReestablish{
+		Accountid:    aid,
+		Roleid:       roleID,
+		Flag:         1,
+		PlatformType: 0,
+		SrcClusterID: 2,
+		Random:       rnd,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Mock Ctrl handles PlayerIdentityMatch RPC (type 765).
+	var matchXid uint32
+	for {
+		fr, err := ctrlPeer.recv(3 * time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fr.typeID == uproto.TypePlayerIdentityMatch {
+			r := gnet.NewReader(fr.payload)
+			matchXid = r.U32()
+			var req uproto.PlayerIdentityMatchReq
+			if err := req.Decode(r); err != nil {
+				t.Fatal(err)
+			}
+			if string(req.Accountid) != string(aid) || req.Roleid != roleID || len(req.Random) != 32 {
+				t.Fatalf("unexpected PlayerIdentityMatchReq: %+v", req)
+			}
+			w := gnet.NewWriter(128)
+			w.U32(matchXid & 0x7fffffff)
+			(&uproto.PlayerIdentityMatchRes{
+				Retcode:     0,
+				IcryptKey:   icKey,
+				OcryptKey:   ocKey,
+				Accountname: []byte("reest_user"),
+				ClusterId:   100,
+			}).Encode(w)
+			if err := ctrlPeer.sendRaw(uproto.TypePlayerIdentityMatch, w.Bytes()); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+
+	// Client must receive encrypted OnlineAnnounce (type 4) with ClusterID=100.
+	oaFr, err := cli.recvEncrypted(3 * time.Second)
+	if err != nil {
+		t.Fatalf("recvEncrypted OnlineAnnounce: %v", err)
+	}
+	if oaFr.typeID != uproto.TypeOnlineAnnounce {
+		t.Fatalf("expected OnlineAnnounce (%d), got %d", uproto.TypeOnlineAnnounce, oaFr.typeID)
+	}
+	var oa uproto.OnlineAnnounce
+	if err := oa.Decode(gnet.NewReader(oaFr.payload)); err != nil {
+		t.Fatal(err)
+	}
+	if string(oa.Accountid) != string(aid) || oa.ClusterID != 100 {
+		t.Fatalf("unexpected OnlineAnnounce: %+v", oa)
+	}
+
+	// Client sends SelectRole (type 8) encrypted under StateKeyReestablished -> Ctrl receives PlayerLogin (type 65).
+	if err := cli.sendEncryptedProto(uproto.TypeSelectRole, &uproto.SelectRole{
+		Roleid: roleID,
+		LineID: 0,
+		Flag:   1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for {
+		fr, err := ctrlPeer.recv(3 * time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fr.typeID == uproto.TypePlayerLogin {
+			var pl uproto.PlayerLogin
+			if err := pl.Decode(gnet.NewReader(fr.payload)); err != nil {
+				t.Fatal(err)
+			}
+			if pl.Roleid != roleID || pl.Flag != 1 {
+				t.Fatalf("unexpected PlayerLogin: %+v", pl)
+			}
+			break
+		}
+	}
+}

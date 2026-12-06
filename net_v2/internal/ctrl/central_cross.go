@@ -461,7 +461,9 @@ func (m *CrossManager) HandleChangeCS(p *PeerConn, body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
-	m.startLocalChangeCS(msg.Roleid, msg.Flag, msg.PlatformType, msg.ClusterID)
+	ok := m.startLocalChangeCS(msg.Roleid, msg.Flag, msg.PlatformType, msg.ClusterID)
+	log.Printf("ctrl[cross] ChangeCS role=%d flag=%d platform=%d dst=%d started=%v",
+		msg.Roleid, msg.Flag, msg.PlatformType, msg.ClusterID, ok)
 }
 
 func (m *CrossManager) startLocalChangeCS(roleID int64, flag uint8, platformType, dstClusterID int32) bool {
@@ -580,7 +582,7 @@ func (m *CrossManager) HandlePlayerChangeCSRe(body []byte) {
 		pt.AccountID = bytes.Clone(fetchRes.Data.Base.Accountid)
 	}
 
-	rnd := make([]byte, 16)
+	rnd := make([]byte, 32)
 	_, _ = rand.Read(rnd)
 	nowSec := int32(time.Now().Unix())
 
@@ -633,15 +635,18 @@ func (m *CrossManager) HandlePlayerChangeCSRe(body []byte) {
 		Accountname:   accName,
 		Random:        rnd,
 		Data:          fetchRes.Data,
-		DataTimestamp: nowSec,
+		DataTimestamp: fetchRes.Data.Base.DataTimestamp,
 		LoginTime:     loginTime,
 		AuIsGM:        isGM,
 		ChannelID:     chID,
 	}
 	if !m.srv.sendToClusterOrCross(dstClusterID, uproto.TypeSendDataAndIdentity, pkt) {
+		log.Printf("ctrl[cross] SendDataAndIdentity dispatch failed dst=%d role=%d flag=%d", dstClusterID, msg.Roleid, msg.Flag)
 		m.failTransfer(pt, uproto.ErrCommunication)
 		return
 	}
+	log.Printf("ctrl[cross] SendDataAndIdentity -> dst=%d role=%d flag=%d data_stamp=%d random=%d",
+		dstClusterID, msg.Roleid, msg.Flag, fetchRes.Data.Base.DataTimestamp, len(rnd))
 }
 
 func (m *CrossManager) failTransfer(pt *PendingCrossTransfer, retcode int32) {
@@ -724,6 +729,8 @@ func (m *CrossManager) HandleSendDataAndIdentity(p *PeerConn, body []byte) {
 		m.mu.Unlock()
 	}
 
+	log.Printf("ctrl[cross] SendDataAndIdentity recv role=%d flag=%d src=%d rc=%d",
+		msg.Roleid, msg.Flag, replyCluster, rc)
 	re := &uproto.SendDataAndIdentityRe{
 		Retcode:      rc,
 		Accountid:    msg.Accountid,
@@ -747,8 +754,12 @@ func (m *CrossManager) HandleSendDataAndIdentityRe(body []byte) {
 	delete(m.pendingTransfers, msg.Roleid)
 	m.mu.Unlock()
 	if pt == nil {
+		log.Printf("ctrl[cross] SendDataAndIdentityRe missing pending role=%d flag=%d dst=%d rc=%d",
+			msg.Roleid, msg.Flag, msg.DstClusterID, msg.Retcode)
 		return
 	}
+	log.Printf("ctrl[cross] SendDataAndIdentityRe role=%d flag=%d dst=%d rc=%d",
+		msg.Roleid, msg.Flag, msg.DstClusterID, msg.Retcode)
 
 	if msg.Retcode != uproto.ErrSuccess {
 		m.failTransfer(pt, msg.Retcode)
@@ -828,9 +839,7 @@ func (m *CrossManager) HandlePlayerIdentityMatch(p *PeerConn, xid uint32, body [
 	if len(res.Accountname) == 0 {
 		res.Accountname = ident.AccountName
 	}
-	if ident.SrcClusterID > 0 {
-		res.ClusterId = ident.SrcClusterID
-	}
+	res.ClusterId = m.srv.cfg.ClusterID
 
 	gateID := m.srv.gates.GateIDForSID(p.sid)
 	m.srv.acct.Put(&AccountSession{
@@ -847,51 +856,15 @@ func (m *CrossManager) HandlePlayerIdentityMatch(p *PeerConn, xid uint32, body [
 		LoginIP:      req.Ip,
 		LoginTime:    ident.LoginTime,
 		SrcClusterID: ident.SrcClusterID,
+		CrossFlag:    ident.Flag,
 		IsGM:         uint8(ident.AuIsGM),
 	})
 	m.srv.roles.SetCached(req.Roleid, res.RoleInfo, res.Friends, req.Accountid)
 	m.srv.roles.UpdatePvpRecord(req.Roleid, res.PvpladderRecord)
 
+	log.Printf("ctrl[cross] PlayerIdentityMatch ok role=%d flag=%d src=%d usid=%d",
+		req.Roleid, ident.Flag, ident.SrcClusterID, req.UclientSid)
 	_ = p.SendRPCResponse(uproto.TypePlayerIdentityMatch, xid, &res)
-
-	// Notify origin cluster if entering Cross (Flag=1), and launch PlayerLogin onto GS line.
-	if m.srv.cfg.CentralCS && ident.Flag == 1 && ident.SrcClusterID > 0 {
-		m.srv.sendToClusterOrCross(ident.SrcClusterID, uproto.TypeRemoteLoginQuery, &uproto.RemoteLoginQuery{
-			Retcode:   0,
-			Roleid:    req.Roleid,
-			Accountid: req.Accountid,
-			Flag:      ident.Flag,
-		})
-	}
-
-	lineID := m.srv.worlds.ChooseLine(m.srv.lines, res.RoleInfo.WorldTid, 0, 0, false)
-	if lineID <= 0 {
-		lineID = m.srv.lines.PickLine(0)
-	}
-	if lineID > 0 {
-		m.srv.roles.SetPending(&PendingLogin{
-			RoleID:     req.Roleid,
-			AccountID:  bytes.Clone(req.Accountid),
-			GateSID:    p.sid,
-			GateID:     gateID,
-			UclientSid: req.UclientSid,
-			LineID:     lineID,
-		})
-		_ = m.srv.lines.SendProtoToLine(lineID, uproto.TypePlayerLogin, &uproto.PlayerLogin{
-			Roleid:     req.Roleid,
-			LineID:     lineID,
-			GateID:     gateID,
-			UclientSid: req.UclientSid,
-			LoginIP:    req.Ip,
-			LoginType:  0,
-			Flag:       ident.Flag,
-			WorldTid:   res.RoleInfo.WorldTid,
-			X:          res.RoleInfo.Posx,
-			Y:          res.RoleInfo.Posy,
-			Z:          res.RoleInfo.Posz,
-			ChannelID:  ident.ChannelID,
-		})
-	}
 }
 
 func (m *CrossManager) HandleRemoteLoginQuery(p *PeerConn, body []byte) {
@@ -912,6 +885,7 @@ func (m *CrossManager) HandleRemoteLoginQuery(p *PeerConn, body []byte) {
 			rc = fRes.Retcode
 		}
 	}
+	log.Printf("ctrl[cross] RemoteLoginQuery role=%d flag=%d rc=%d", msg.Roleid, msg.Flag, rc)
 	if rc == uproto.ErrSuccess {
 		m.srv.acct.SetRemoteState(msg.Accountid, 2)
 	}
@@ -1045,7 +1019,7 @@ func (m *CrossManager) sendBackNoIdentity(roleID int64, aid []byte, srcClusterID
 				Flag:          2,
 				SrcClusterID:  srcClusterID,
 				Data:          fetchRes.Data,
-				DataTimestamp: int32(time.Now().Unix()),
+				DataTimestamp: fetchRes.Data.Base.DataTimestamp,
 			})
 			_ = m.srv.sendToClusterOrCross(srcClusterID, uproto.TypeRemoteLogout, &uproto.RemoteLogout{Accountid: aid})
 			return
