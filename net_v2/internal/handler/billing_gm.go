@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/binary"
 	"log"
+	"math"
 
 	"samnet/internal/gnetsrv"
 	"samnet/internal/store"
@@ -57,12 +58,25 @@ func (h *Handler) onBilling2GameDB(_ gnetsrv.Session, _ uint32, body []byte) ([]
 	return encodeMsg(&res), nil
 }
 
-func (h *Handler) onAddCash(_ gnetsrv.Session, payload []byte) error {
+// AddCash comes from billing through ctrl. Like the original gamedb (protocol/addcash.hpp), a top-up is applied
+// only when sn == account.add_serial + 1; any other sn is refused with retcode -19 and want_sn = add_serial + 1.
+// Billing relies on that: the first order of an account it does not know is sent with sn 0 as a probe, and the
+// order is re-sent with want_sn. The answer AddCash_Re goes back to ctrl (which relays it to billing), and on
+// success a CashNotify goes to ctrl too, so the player's GS sees the new topazes at once.
+func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 	var p uproto.AddCash
 	if err := decodeMsg(payload, &p); err != nil {
 		return err
 	}
-	return h.Store.WriteTx(func(tx *store.Tx) error {
+	re := uproto.AddCashRe{
+		Retcode:   uproto.ErrSuccess,
+		Accountid: p.Accountid,
+		ClusterId: p.ClusterId,
+		Sn:        p.Sn,
+		ChannelId: p.ChannelId,
+	}
+	var notify *uproto.CashNotify
+	err := h.Store.WriteTx(func(tx *store.Tx) error {
 		accKey := uproto.KeyOctets(p.Accountid)
 		var acc uproto.Account
 		if aRaw, ok, _ := tx.Get("account", accKey); ok {
@@ -70,19 +84,27 @@ func (h *Handler) onAddCash(_ gnetsrv.Session, payload []byte) error {
 				return err
 			}
 		} else {
+			log.Printf("AddCash: insert an account entry into account table: aid=%s cluster_id=%d", p.Accountid, p.ClusterId)
 			acc.CreateTime = h.Now()
 		}
-		// Idempotency check by SN or OrderId if already processed
-		if p.Force == 0 && p.Sn > 0 && acc.AddSerial >= p.Sn && len(p.OrderId) > 0 && string(acc.LastCashOrder) == string(p.OrderId) {
+		re.WantSn = acc.AddSerial + 1
+		re.LastAckOrderId = acc.LastCashOrder
+		re.Cents = int32(acc.CentsAdd)
+		if p.Sn != acc.AddSerial+1 {
+			log.Printf("AddCash:(sn exception):newsn=%d:oldsn=%d:aid=%s:order_id=%s:cluster_id=%d:cash=%d:roleid=%d",
+				p.Sn, acc.AddSerial, p.Accountid, p.OrderId, p.ClusterId, p.Cash, p.Roleid)
+			re.Retcode = errAddCashSN
+			return nil
+		}
+		if p.Cash < 0 || p.Cents < 0 || int64(acc.CashAdd)+int64(p.Cash) > math.MaxInt32 || uint64(acc.CentsAdd)+uint64(p.Cents) > math.MaxUint32 {
+			log.Printf("AddCash:int overflow:cash=%d:cashdelta=%d:cents=%d:centsdelta=%d:aid=%s:order_id=%s",
+				acc.CashAdd, p.Cash, acc.CentsAdd, p.Cents, p.Accountid, p.OrderId)
+			re.Retcode = errAddCashOverflow
 			return nil
 		}
 		acc.CashAdd += p.Cash
-		if p.Cents > 0 {
-			acc.CentsAdd += uint32(p.Cents)
-		}
-		if p.Sn != 0 {
-			acc.AddSerial = p.Sn
-		}
+		acc.CentsAdd += uint32(p.Cents)
+		acc.AddSerial = p.Sn
 		if len(p.OrderId) > 0 {
 			acc.LastCashOrder = p.OrderId
 		}
@@ -98,9 +120,38 @@ func (h *Handler) onAddCash(_ gnetsrv.Session, payload []byte) error {
 		if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
 			return err
 		}
+		re.WantSn = acc.AddSerial // the original answers want_sn == sn on success
+		re.LastAckOrderId = acc.LastCashOrder
+		re.Cents = int32(acc.CentsAdd)
+		notify = &uproto.CashNotify{
+			Accountid:  p.Accountid,
+			Roleid:     p.Roleid,
+			CashTotal:  acc.CashAdd + acc.CashBuy + acc.CashSell + acc.CashMisc,
+			CashAdd:    acc.CashAdd,
+			CashDelta:  p.Cash,
+			CentsAdd:   int32(acc.CentsAdd),
+			CentsDelta: p.Cents,
+		}
 		return tx.UpsertAccountIndex(accountIndexFromProto(string(p.Accountid), &acc))
 	})
+	if err != nil {
+		// Nothing was applied: billing gets a plain error and retries later.
+		log.Printf("AddCash: aid=%s sn=%d: %v", p.Accountid, p.Sn, err)
+		re.Retcode = errAddCashDB
+		notify = nil
+	}
+	if notify != nil {
+		_ = s.Send(uproto.TypeCashNotify, encodeMsg(notify))
+	}
+	return s.Send(uproto.TypeAddCashRe, encodeMsg(&re))
 }
+
+// AddCash_Re retcodes as the original gamedb answers them.
+const (
+	errAddCashSN       int32 = -19 // sn != add_serial + 1
+	errAddCashOverflow int32 = -18 // the total would overflow
+	errAddCashDB       int32 = -1  // storage error, nothing applied
+)
 
 func (h *Handler) onDBAcceptChargeAward(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
 	var req uproto.DBAcceptChargeAwardReq

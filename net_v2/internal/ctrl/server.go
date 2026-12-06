@@ -671,6 +671,10 @@ func (s *Server) onDBFrame(_ *PeerConn, typeID uint32, payload []byte) {
 		return
 	case uproto.TypeChargeAwardNotify:
 		s.handleChargeAwardNotify(payload)
+	case uproto.TypeAddCashRe:
+		s.handleAddCashRe(payload)
+	case uproto.TypeCashNotify:
+		s.handleCashNotify(payload)
 	case uproto.TypeDBUpdateTopInfo:
 		if s.tops != nil {
 			go s.tops.HandleDBUpdateTopInfo(s, payload)
@@ -715,10 +719,58 @@ func (s *Server) onBillingConnect(p *PeerConn) {
 
 func (s *Server) onBillingFrame(_ *PeerConn, typeID uint32, payload []byte) {
 	s.recordProto(typeID)
-	if typeID == uproto.TypeKeepAlive {
+	switch typeID {
+	case uproto.TypeKeepAlive:
+		return
+	case uproto.TypeAddCash:
+		// Like the original ctrl: a top-up from billing goes to gamedb unchanged; gamedb answers AddCash_Re.
+		if err := s.db.SendFrame(typeID, payload); err != nil {
+			log.Printf("ctrl: AddCash from billing not forwarded to db: %v (billing will retry)", err)
+		}
+	default:
+		s.recordUnknown("billing", typeID, len(payload))
+	}
+}
+
+// handleAddCashRe relays gamedb's answer to billing (original AddCash_Re::Handle → BillingClient::SendProtocol).
+func (s *Server) handleAddCashRe(payload []byte) {
+	if s.billing == nil || !s.billing.Connected() {
+		log.Printf("ctrl: AddCash_Re from db dropped: billing not connected (billing will retry the order)")
 		return
 	}
-	s.recordUnknown("billing", typeID, len(payload))
+	if err := s.billing.SendFrame(uproto.TypeAddCashRe, payload); err != nil {
+		log.Printf("ctrl: AddCash_Re to billing: %v", err)
+	}
+}
+
+// handleCashNotify passes gamedb's "topazes added" notice to the GS line of the account's online role, so the
+// player sees the new balance without relogging (original CashNotify::Handle → LineServer::DispatchProtocol),
+// and tells hestia the account's new recharge total (original AddCashToHestia).
+func (s *Server) handleCashNotify(payload []byte) {
+	var n uproto.CashNotify
+	if err := decodeProto(payload, &n); err != nil {
+		return
+	}
+	online, ok := s.roles.GetOnline(n.Roleid)
+	if !ok || string(online.AccountID) != string(n.Accountid) {
+		online, ok = s.roles.FindOnlineByAccount(n.Accountid)
+	}
+	var vip int32
+	if ok {
+		n.Roleid = online.RoleID
+		vip = int32(online.VipLevel)
+		if !s.lines.SendProtoToLine(online.LineID, uproto.TypeCashNotify, &n) {
+			log.Printf("ctrl: CashNotify for role %d: line %d not connected", online.RoleID, online.LineID)
+		}
+	}
+	if s.hestia != nil && s.hestia.Connected() {
+		_ = s.hestia.SendProto(uproto.TypeSyncAddCashInfo, &uproto.SyncAddCashInfo{
+			Accountid: n.Accountid,
+			ClusterId: s.cfg.ClusterID,
+			AddCash:   n.CashAdd,
+			VipLevel:  vip,
+		})
+	}
 }
 
 func (s *Server) onHestiaConnect(p *PeerConn) {

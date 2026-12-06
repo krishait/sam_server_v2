@@ -227,6 +227,7 @@ const (
 	TypeGetRandomRoleName      uint32 = 1568
 	TypeGetRandomRoleNameRe    uint32 = 1569
 	TypeAnnounceHestiaClusterid uint32 = 1701
+	TypeSyncAddCashInfo        uint32 = 1703
 	TypeGetAccountInviteInfo   uint32 = 1706
 	TypeGetAccountInviteInfoRe uint32 = 1707
 	TypeGetSpreadInfo          uint32 = 2006
@@ -462,6 +463,7 @@ func init() {
 		{ID: TypeGetRandomRoleName, Name: "GetRandomRoleName", Kind: "protocol"},
 		{ID: TypeGetRandomRoleNameRe, Name: "GetRandomRoleName_Re", Kind: "protocol"},
 		{ID: TypeAnnounceHestiaClusterid, Name: "AnnounceHestiaClusterid", Kind: "protocol"},
+		{ID: TypeSyncAddCashInfo, Name: "SyncAddCashInfo", Kind: "protocol"},
 		{ID: TypeGetAccountInviteInfo, Name: "GetAccountInviteInfo", Kind: "protocol"},
 		{ID: TypeGetAccountInviteInfoRe, Name: "GetAccountInviteInfo_Re", Kind: "protocol"},
 		{ID: TypeGetSpreadInfo, Name: "GetSpreadInfo", Kind: "protocol"},
@@ -1293,6 +1295,32 @@ type AnnounceHestiaClusterid struct {
 func (m *AnnounceHestiaClusterid) Encode(w *gnet.Writer) { w.I32(m.ClusterID) }
 func (m *AnnounceHestiaClusterid) Decode(r *gnet.Reader) error {
 	m.ClusterID = r.I32()
+	return r.Err()
+}
+
+// SyncAddCashInfo (1703) ctrl -> hestia after each AddCash: cumulative
+// recharge and VIP level of the account.
+type SyncAddCashInfo struct {
+	Accountid   []byte
+	ProviderKey []byte
+	ClusterId   int32
+	AddCash     int32
+	VipLevel    int32
+}
+
+func (m *SyncAddCashInfo) Encode(w *gnet.Writer) {
+	w.Octets(m.Accountid)
+	w.Octets(m.ProviderKey)
+	w.I32(m.ClusterId)
+	w.I32(m.AddCash)
+	w.I32(m.VipLevel)
+}
+func (m *SyncAddCashInfo) Decode(r *gnet.Reader) error {
+	m.Accountid = r.Octets()
+	m.ProviderKey = r.Octets()
+	m.ClusterId = r.I32()
+	m.AddCash = r.I32()
+	m.VipLevel = r.I32()
 	return r.Err()
 }
 
