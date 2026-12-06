@@ -38,6 +38,9 @@ func (h *Handler) onDBGetMailList(_ gnetsrv.Session, _ uint32, body []byte) ([]b
 		}
 		for i := range mb.SysMails {
 			hdr := mb.SysMails[i].Header
+			if isSellerAuctionMail(hdr) {
+				continue
+			}
 			normalizeMailHeaderTime(&hdr)
 			res.MailList = append(res.MailList, hdr)
 		}

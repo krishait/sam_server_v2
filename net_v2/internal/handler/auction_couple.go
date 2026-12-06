@@ -2,25 +2,58 @@ package handler
 
 import (
 	"encoding/binary"
+	"sort"
 	"sync/atomic"
 
+	"samnet/internal/gnet"
 	"samnet/internal/gnetsrv"
 	"samnet/internal/store"
 	"samnet/internal/uproto"
+)
+
+const (
+	mailSenderTypeAuction    uint8 = 1
+	mailSenderAuctionClose   int64 = 3
+	mailSenderAuctionTimeout int64 = 4
+	mailSenderAuctionSeller  int64 = 5
+	mailSenderAuctionBuyer   int64 = 5405
+
+	auctionDBListBatch = 200
 )
 
 var nextAuctionID atomic.Uint32
 
 func (h *Handler) registerAuctionCouple() {
 	h.rpcHandlers[uproto.TypeDBAuctionOpen] = h.onDBAuctionOpen
+	h.rpcHandlers[uproto.TypeDBAuctionList] = h.onDBAuctionList
 	h.rpcHandlers[uproto.TypeDBAuctionBid] = h.onDBAuctionBid
 	h.rpcHandlers[uproto.TypeDBAuctionClose] = h.onDBAuctionClose
 	h.rpcHandlers[uproto.TypeDBAuctionTimeout] = h.onDBAuctionTimeout
 	h.rpcHandlers[uproto.TypeDBGetAuctionMail] = h.onDBGetAuctionMail
+	h.rpcHandlers[uproto.TypeDBAuctionReOpen] = h.onDBAuctionReOpen
+	h.rpcHandlers[uproto.TypeDBGetAuctionMailAttach] = h.onDBGetAuctionMailAttach
+	h.rpcHandlers[uproto.TypeDBAddAuctionRelation] = h.onDBAddAuctionRelation
+	h.rpcHandlers[uproto.TypeDBUnlockAuctionBar] = h.onDBUnlockAuctionBar
 	h.rpcHandlers[uproto.TypeDBPutCouples] = h.onDBPutCouples
 	h.rpcHandlers[uproto.TypeDBGetCoupleData] = h.onDBGetCoupleData
 	h.rpcHandlers[uproto.TypeDBSelectWedding] = h.onDBSelectWedding
 	h.rpcHandlers[uproto.TypeDBWeddingInvitation] = h.onDBWeddingInvitation
+}
+
+func isSellerAuctionMail(h uproto.MailHeader) bool {
+	return h.SenderType == mailSenderTypeAuction && h.Sender != mailSenderAuctionBuyer
+}
+
+// marshalAuctionMailTitle encodes binary AUCTION_MAIL_TITLE expected by client UEMailMan.UnMarshAuctionTitle.
+func marshalAuctionMailTitle(auctionID, soldItemID, count uint32, ts int64, price uint32, extra []byte) []byte {
+	w := gnet.NewWriter(32 + len(extra))
+	w.U32(auctionID)
+	w.U32(soldItemID)
+	w.U32(count)
+	w.I64(ts)
+	w.U32(price)
+	w.Octets(extra)
+	return w.Bytes()
 }
 
 func allocAuctionID(tx *store.Tx) uint32 {
@@ -46,44 +79,169 @@ func allocAuctionID(tx *store.Tx) uint32 {
 	return cand
 }
 
+func backpackForLocation(bag *uproto.RoleBag, loc int32) *[]uproto.RoleItem {
+	switch loc {
+	case 0:
+		return &bag.NormalBackpack
+	case 1:
+		return &bag.EquipBackpack
+	case 2:
+		return &bag.ServantBackpack
+	default:
+		return nil
+	}
+}
+
 func (h *Handler) onDBAuctionOpen(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
 	var req uproto.DBAuctionOpenReq
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBAuctionOpenRes{Retcode: uint32(uproto.ErrDBUnknown), Vdata: req.Vdata}
+	res := uproto.DBAuctionOpenRes{
+		Retcode: uint32(uproto.ErrDBUnknown),
+		Vdata:   emptyDeltaVdata(&req.Vdata),
+	}
+	now := h.Now()
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
-		aid := req.AuctionInfo.AuctionId
-		if aid == 0 {
-			aid = allocAuctionID(tx)
-		}
 		info := req.AuctionInfo
-		info.AuctionId = aid
 		if info.Roleid == 0 {
 			info.Roleid = req.Roleid
 		}
-		var item uproto.RoleItem
-		for _, it := range req.Vdata.Bag.NormalBackpack {
-			if it.Location == info.ItemLocation && uint32(it.Pos) == info.ItemPos && uint32(it.Id) == info.ItemId {
-				item = it
-				break
-			}
-		}
-		if item.Id == 0 {
-			for _, it := range req.Vdata.Bag.EquipBackpack {
-				if it.Location == info.ItemLocation && uint32(it.Pos) == info.ItemPos && uint32(it.Id) == info.ItemId {
-					item = it
-					break
+		if len(info.RoleName) == 0 && req.Roleid > 0 {
+			if bRaw, ok, _ := tx.Get("base", uproto.KeyI64(req.Roleid)); ok {
+				var rb uproto.RoleBase
+				if decodeMsg(bRaw, &rb) == nil {
+					info.RoleName = rb.Name
 				}
 			}
 		}
+		if info.EndTime <= 0 {
+			info.EndTime = int64(now) + 24*3600
+		}
+
+		var item uproto.RoleItem
+		hasBagOrCost := req.Vdata.Bag.NormalCapacity > 0 ||
+			len(req.Vdata.Bag.NormalBackpack) > 0 ||
+			len(req.Vdata.Bag.EquipBackpack) > 0 ||
+			len(req.Vdata.Bag.ServantBackpack) > 0 ||
+			info.Cost > 0
+
+		if hasBagOrCost {
+			if req.Vdata.Bag.Money < int64(info.Cost) {
+				res.Retcode = uint32(uproto.ErrAuctionMoneyNotEnough)
+				return nil
+			}
+			list := backpackForLocation(&req.Vdata.Bag, info.ItemLocation)
+			foundIdx := -1
+			if list != nil {
+				for i := range *list {
+					it := &(*list)[i]
+					if uint32(it.Pos) == info.ItemPos && uint32(it.Id) == info.ItemId {
+						foundIdx = i
+						break
+					}
+				}
+			}
+			if foundIdx < 0 {
+				res.Retcode = uint32(uproto.ErrAuctionItemNotFound)
+				return nil
+			}
+			src := &(*list)[foundIdx]
+			cnt := int32(info.Count)
+			if cnt <= 0 || src.TotalCount < cnt {
+				res.Retcode = uint32(uproto.ErrAuctionItemInvalid)
+				return nil
+			}
+			if src.ExpireDate > 0 && int32(src.ExpireDate) <= now {
+				res.Retcode = uint32(uproto.ErrAuctionItemExpireDate)
+				return nil
+			}
+
+			item = cloneRoleItem(*src)
+			item.TotalCount = cnt
+			if item.MallCount > cnt {
+				item.MallCount = cnt
+			}
+			if item.MallCount < 0 {
+				item.MallCount = 0
+			}
+
+			src.TotalCount -= cnt
+			if src.MallCount > src.TotalCount {
+				src.MallCount = src.TotalCount
+			}
+			deltaItem := cloneRoleItem(*src)
+			if deltaItem.TotalCount <= 0 {
+				deltaItem.TotalCount = 0
+				*list = append((*list)[:foundIdx], (*list)[foundIdx+1:]...)
+			}
+			if deltaList := backpackForLocation(&res.Vdata.Bag, info.ItemLocation); deltaList != nil {
+				upsertDeltaItem(deltaList, deltaItem)
+			}
+
+			req.Vdata.Bag.Money -= int64(info.Cost)
+			res.Vdata.Bag.Money = req.Vdata.Bag.Money
+			res.Vdata.Bag.DbSaveCounter = req.Vdata.Bag.DbSaveCounter
+			if err := applyVitalRoleData(tx, req.Roleid, &req.Vdata); err != nil {
+				res.Retcode = uint32(uproto.ErrDBUnknown)
+				return err
+			}
+		} else {
+			if list := backpackForLocation(&req.Vdata.Bag, info.ItemLocation); list != nil {
+				for _, it := range *list {
+					if uint32(it.Pos) == info.ItemPos && uint32(it.Id) == info.ItemId {
+						item = cloneRoleItem(it)
+						break
+					}
+				}
+			}
+		}
+
+		aid := info.AuctionId
+		if aid == 0 {
+			aid = allocAuctionID(tx)
+		}
+		info.AuctionId = aid
 		detail := uproto.AuctionDetail{Info: info, Item: item}
 		if err := tx.Put("auction", uproto.KeyI32(int32(aid)), encodeMsg(&detail)); err != nil {
+			res.Retcode = uint32(uproto.ErrDBUnknown)
 			return err
 		}
-		_ = applyVitalRoleData(tx, req.Roleid, &req.Vdata)
 		res.Retcode = uint32(uproto.ErrSuccess)
 		res.AuctionDetail = detail
+		return nil
+	})
+	return encodeMsg(&res), nil
+}
+
+func (h *Handler) onDBAuctionList(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
+	var req uproto.DBAuctionListReq
+	if err := decodeMsg(body, &req); err != nil {
+		return nil, err
+	}
+	res := uproto.DBAuctionListRes{Retcode: uint32(uproto.ErrSuccess)}
+	_ = h.Store.ReadTx(func(tx *store.Tx) error {
+		var all []uproto.AuctionDetail
+		_ = tx.Walk("auction", func(k, v []byte) error {
+			if len(k) != 4 {
+				return nil
+			}
+			var detail uproto.AuctionDetail
+			if decodeMsg(v, &detail) == nil && detail.Info.AuctionId > req.AuctionId {
+				all = append(all, detail)
+			}
+			return nil
+		})
+		sort.Slice(all, func(i, j int) bool {
+			return all[i].Info.AuctionId < all[j].Info.AuctionId
+		})
+		if len(all) > auctionDBListBatch {
+			res.AuctionDetails = all[:auctionDBListBatch]
+			res.NextAuctionId = res.AuctionDetails[len(res.AuctionDetails)-1].Info.AuctionId
+		} else {
+			res.AuctionDetails = all
+			res.NextAuctionId = 0
+		}
 		return nil
 	})
 	return encodeMsg(&res), nil
@@ -94,7 +252,10 @@ func (h *Handler) onDBAuctionBid(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBAuctionBidRes{Retcode: uint32(uproto.ErrDBNotFound), BuyerVdata: req.Vdata}
+	res := uproto.DBAuctionBidRes{
+		Retcode:    uint32(uproto.ErrAuctionNotFound),
+		BuyerVdata: emptyDeltaVdata(&req.Vdata),
+	}
 	now := h.Now()
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
 		aKey := uproto.KeyI32(int32(req.AuctionId))
@@ -108,7 +269,46 @@ func (h *Handler) onDBAuctionBid(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 			return nil
 		}
 		sellerID := detail.Info.Roleid
+		if req.Roleid == sellerID {
+			res.Retcode = uint32(uproto.ErrAuctionBidderIsSeller)
+			return nil
+		}
+
 		price := int32(detail.Info.Price)
+		if price < 0 {
+			price = 0
+		}
+		if len(req.Vdata.Accountid) > 0 {
+			avail := req.Vdata.CashTotal - req.Vdata.CashUsed
+			if avail < price {
+				res.Retcode = uint32(uproto.ErrAuctionBidNoEnoughMoney)
+				return nil
+			}
+			accKey := uproto.KeyOctets(req.Vdata.Accountid)
+			if aRaw, ok, _ := tx.Get("account", accKey); ok {
+				var acc uproto.Account
+				if decodeMsg(aRaw, &acc) == nil {
+					total := acc.CashAdd + acc.CashBuy + acc.CashSell + acc.CashMisc
+					if total-acc.CashUsed < price {
+						res.Retcode = uint32(uproto.ErrAuctionBidNoEnoughMoney)
+						return nil
+					}
+					acc.CashUsed += price
+					acc.CashSerial++
+					if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
+						res.Retcode = uint32(uproto.ErrDBUnknown)
+						return err
+					}
+					res.BuyerVdata.CashTotal = total
+					res.BuyerVdata.CashUsed = acc.CashUsed
+					res.BuyerVdata.CashSerial = acc.CashSerial
+				}
+			}
+			if req.Vdata.Bag.NormalCapacity > 0 || len(req.Vdata.Bag.NormalBackpack) > 0 || req.Vdata.Bag.Money > 0 || req.Vdata.Bag.BindCash > 0 {
+				_ = tx.Put("bag", uproto.KeyI64(req.Roleid), encodeMsg(&req.Vdata.Bag))
+			}
+		}
+
 		tax := int32(float32(price) * detail.Info.AuctionTax)
 		if tax < 0 {
 			tax = 0
@@ -118,22 +318,38 @@ func (h *Handler) onDBAuctionBid(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 			sellerCash = 0
 		}
 
-		// Deliver purchased item to buyer mailbox & sale proceeds to seller mailbox
-		deliverTo := func(rid int64, title string, items []uproto.RoleItem, cash int64) uproto.MailHeader {
+		title := marshalAuctionMailTitle(
+			detail.Info.AuctionId,
+			detail.Info.ItemId,
+			detail.Info.Count,
+			int64(now),
+			detail.Info.Price,
+			nil,
+		)
+
+		deliverTo := func(rid, senderID int64, items []uproto.RoleItem, cash int64) uproto.MailHeader {
 			k := uproto.KeyI64(rid)
 			var mb uproto.MailBox
 			if mRaw, ok, _ := tx.Get("mailbox", k); ok {
 				_ = decodeMsg(mRaw, &mb)
 			}
 			mid := nextFreeSysMailID(&mb)
+			attr := uint8(0x01)
+			if len(items) > 0 {
+				attr |= 0x08
+			}
+			if cash > 0 {
+				attr |= 0x10
+			}
 			m := uproto.Mail{
 				Header: uproto.MailHeader{
 					Id:         mid,
-					SenderType: 2,
-					Receiver:   int64(now) + 30*86400,
-					Title:      uproto.EncodeUTF16LE(title),
+					Sender:     senderID,
+					SenderType: mailSenderTypeAuction,
+					Receiver:   int64(now),
+					Title:      title,
 					SendTime:   now,
-					Attribute:  0x03,
+					Attribute:  attr,
 				},
 				AttachObjs: items,
 				AttachCash: cash,
@@ -148,18 +364,68 @@ func (h *Handler) onDBAuctionBid(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 		if detail.Item.Id != 0 {
 			items = []uproto.RoleItem{detail.Item}
 		}
-		res.BuyerMailHeader = deliverTo(req.Roleid, "Auction Purchase", items, 0)
-		res.SellerMailHeader = deliverTo(sellerID, "Auction Sold", nil, int64(sellerCash))
+		res.BuyerMailHeader = deliverTo(req.Roleid, mailSenderAuctionBuyer, items, 0)
+		res.SellerMailHeader = deliverTo(sellerID, mailSenderAuctionSeller, nil, int64(sellerCash))
 		_ = tx.Delete("auction", aKey)
-		_ = applyVitalRoleData(tx, req.Roleid, &req.Vdata)
 
 		res.Retcode = uint32(uproto.ErrSuccess)
 		res.SellerId = sellerID
 		res.TotalCash = price
 		res.Tax = tax
+		res.SellItemCount = int16(detail.Info.Count)
 		return nil
 	})
 	return encodeMsg(&res), nil
+}
+
+func (h *Handler) closeOrTimeoutAuction(tx *store.Tx, reqRoleID int64, auctionID uint32, senderID int64, now int32) (uint32, uproto.MailHeader) {
+	aKey := uproto.KeyI32(int32(auctionID))
+	raw, ok, _ := tx.Get("auction", aKey)
+	if !ok {
+		return uint32(uproto.ErrAuctionNotFound), uproto.MailHeader{}
+	}
+	var detail uproto.AuctionDetail
+	if decodeMsg(raw, &detail) != nil {
+		return uint32(uproto.ErrDBDecode), uproto.MailHeader{}
+	}
+	if reqRoleID > 0 && detail.Info.Roleid != reqRoleID {
+		return uint32(uproto.ErrAuctionCloseMustBySeller), uproto.MailHeader{}
+	}
+	var hdr uproto.MailHeader
+	if detail.Item.Id != 0 && detail.Info.Roleid > 0 {
+		k := uproto.KeyI64(detail.Info.Roleid)
+		var mb uproto.MailBox
+		if mRaw, ok, _ := tx.Get("mailbox", k); ok {
+			_ = decodeMsg(mRaw, &mb)
+		}
+		mid := nextFreeSysMailID(&mb)
+		title := marshalAuctionMailTitle(
+			detail.Info.AuctionId,
+			detail.Info.ItemId,
+			detail.Info.Count,
+			int64(now),
+			detail.Info.Price,
+			nil,
+		)
+		m := uproto.Mail{
+			Header: uproto.MailHeader{
+				Id:         mid,
+				Sender:     senderID,
+				SenderType: mailSenderTypeAuction,
+				Receiver:   int64(now),
+				Title:      title,
+				SendTime:   now,
+				Attribute:  0x01 | 0x08,
+			},
+			AttachObjs: []uproto.RoleItem{detail.Item},
+		}
+		mb.SysMails = append(mb.SysMails, m)
+		mb.Timestamp = int64(now)
+		_ = tx.Put("mailbox", k, encodeMsg(&mb))
+		hdr = m.Header
+	}
+	_ = tx.Delete("auction", aKey)
+	return uint32(uproto.ErrSuccess), hdr
 }
 
 func (h *Handler) onDBAuctionClose(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
@@ -167,47 +433,12 @@ func (h *Handler) onDBAuctionClose(_ gnetsrv.Session, _ uint32, body []byte) ([]
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBAuctionCloseRes{Retcode: uint32(uproto.ErrDBNotFound)}
+	res := uproto.DBAuctionCloseRes{Retcode: uint32(uproto.ErrAuctionNotFound)}
 	now := h.Now()
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
-		aKey := uproto.KeyI32(int32(req.AuctionId))
-		raw, ok, _ := tx.Get("auction", aKey)
-		if !ok {
-			return nil
-		}
-		var detail uproto.AuctionDetail
-		if decodeMsg(raw, &detail) != nil {
-			res.Retcode = uint32(uproto.ErrDBDecode)
-			return nil
-		}
-		if req.Roleid > 0 && detail.Info.Roleid != req.Roleid {
-			res.Retcode = uint32(uproto.ErrInvalidRole)
-			return nil
-		}
-		if detail.Item.Id != 0 && detail.Info.Roleid > 0 {
-			k := uproto.KeyI64(detail.Info.Roleid)
-			var mb uproto.MailBox
-			if mRaw, ok, _ := tx.Get("mailbox", k); ok {
-				_ = decodeMsg(mRaw, &mb)
-			}
-			mid := nextFreeSysMailID(&mb)
-			m := uproto.Mail{
-				Header: uproto.MailHeader{
-					Id:         mid,
-					SenderType: 2,
-					Receiver:   int64(now) + 30*86400,
-					Title:      uproto.EncodeUTF16LE("Auction Cancelled"),
-					SendTime:   now,
-					Attribute:  0x03,
-				},
-				AttachObjs: []uproto.RoleItem{detail.Item},
-			}
-			mb.SysMails = append(mb.SysMails, m)
-			_ = tx.Put("mailbox", k, encodeMsg(&mb))
-			res.InformSeller = m.Header
-		}
-		_ = tx.Delete("auction", aKey)
-		res.Retcode = uint32(uproto.ErrSuccess)
+		ret, hdr := h.closeOrTimeoutAuction(tx, req.Roleid, req.AuctionId, mailSenderAuctionClose, now)
+		res.Retcode = ret
+		res.InformSeller = hdr
 		return nil
 	})
 	return encodeMsg(&res), nil
@@ -218,43 +449,12 @@ func (h *Handler) onDBAuctionTimeout(_ gnetsrv.Session, _ uint32, body []byte) (
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBAuctionTimeoutRes{Retcode: uint32(uproto.ErrDBNotFound), AuctionId: req.AuctionId}
+	res := uproto.DBAuctionTimeoutRes{Retcode: uint32(uproto.ErrAuctionNotFound), AuctionId: req.AuctionId}
 	now := h.Now()
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
-		aKey := uproto.KeyI32(int32(req.AuctionId))
-		raw, ok, _ := tx.Get("auction", aKey)
-		if !ok {
-			return nil
-		}
-		var detail uproto.AuctionDetail
-		if decodeMsg(raw, &detail) != nil {
-			res.Retcode = uint32(uproto.ErrDBDecode)
-			return nil
-		}
-		if detail.Item.Id != 0 && detail.Info.Roleid > 0 {
-			k := uproto.KeyI64(detail.Info.Roleid)
-			var mb uproto.MailBox
-			if mRaw, ok, _ := tx.Get("mailbox", k); ok {
-				_ = decodeMsg(mRaw, &mb)
-			}
-			mid := nextFreeSysMailID(&mb)
-			m := uproto.Mail{
-				Header: uproto.MailHeader{
-					Id:         mid,
-					SenderType: 2,
-					Receiver:   int64(now) + 30*86400,
-					Title:      uproto.EncodeUTF16LE("Auction Expired"),
-					SendTime:   now,
-					Attribute:  0x03,
-				},
-				AttachObjs: []uproto.RoleItem{detail.Item},
-			}
-			mb.SysMails = append(mb.SysMails, m)
-			_ = tx.Put("mailbox", k, encodeMsg(&mb))
-			res.InformSeller = m.Header
-		}
-		_ = tx.Delete("auction", aKey)
-		res.Retcode = uint32(uproto.ErrSuccess)
+		ret, hdr := h.closeOrTimeoutAuction(tx, 0, req.AuctionId, mailSenderAuctionTimeout, now)
+		res.Retcode = ret
+		res.InformSeller = hdr
 		return nil
 	})
 	return encodeMsg(&res), nil
@@ -266,17 +466,291 @@ func (h *Handler) onDBGetAuctionMail(_ gnetsrv.Session, _ uint32, body []byte) (
 		return nil, err
 	}
 	res := uproto.DBGetAuctionMailRes{Retcode: uint32(uproto.ErrSuccess)}
-	_ = h.Store.ReadTx(func(tx *store.Tx) error {
-		if mRaw, ok, _ := tx.Get("mailbox", uproto.KeyI64(req.Roleid)); ok {
-			var mb uproto.MailBox
-			if decodeMsg(mRaw, &mb) == nil {
-				for i := range mb.SysMails {
-					if mb.SysMails[i].Header.SenderType == 2 {
-						res.AuctionMails = append(res.AuctionMails, mb.SysMails[i])
-					}
+	_ = h.Store.WriteTx(func(tx *store.Tx) error {
+		key := uproto.KeyI64(req.Roleid)
+		mRaw, ok, _ := tx.Get("mailbox", key)
+		if !ok {
+			return nil
+		}
+		var mb uproto.MailBox
+		if decodeMsg(mRaw, &mb) != nil {
+			res.Retcode = uint32(uproto.ErrDBDecode)
+			return nil
+		}
+		changed := false
+		kept := mb.SysMails[:0]
+		for i := range mb.SysMails {
+			m := mb.SysMails[i]
+			if isSellerAuctionMail(m.Header) {
+				if (m.Header.Sender == mailSenderAuctionClose || m.Header.Sender == mailSenderAuctionTimeout) && len(m.AttachObjs) == 0 {
+					changed = true
+					continue
 				}
+				normalizeMailHeaderTime(&m.Header)
+				res.AuctionMails = append(res.AuctionMails, m)
+			}
+			kept = append(kept, mb.SysMails[i])
+		}
+		if changed {
+			mb.SysMails = kept
+			_ = tx.Put("mailbox", key, encodeMsg(&mb))
+		}
+		return nil
+	})
+	return encodeMsg(&res), nil
+}
+
+func (h *Handler) onDBAuctionReOpen(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
+	var req uproto.DBAuctionReOpenReq
+	if err := decodeMsg(body, &req); err != nil {
+		return nil, err
+	}
+	res := uproto.DBAuctionReOpenRes{
+		Retcode: uint32(uproto.ErrDBNotFound),
+		Vdata:   emptyDeltaVdata(&req.Vdata),
+	}
+	now := h.Now()
+	_ = h.Store.WriteTx(func(tx *store.Tx) error {
+		key := uproto.KeyI64(req.Roleid)
+		mRaw, ok, _ := tx.Get("mailbox", key)
+		if !ok {
+			return nil
+		}
+		var mb uproto.MailBox
+		if decodeMsg(mRaw, &mb) != nil {
+			res.Retcode = uint32(uproto.ErrDBDecode)
+			return nil
+		}
+
+		mailIdx := -1
+		for i := range mb.SysMails {
+			if mb.SysMails[i].Header.Id == req.MailId && isSellerAuctionMail(mb.SysMails[i].Header) {
+				mailIdx = i
+				break
 			}
 		}
+		if mailIdx < 0 || len(mb.SysMails[mailIdx].AttachObjs) == 0 {
+			res.Retcode = uint32(uproto.ErrAuctionItemNotFound)
+			return nil
+		}
+
+		item := cloneRoleItem(mb.SysMails[mailIdx].AttachObjs[0])
+		if uint32(item.Id) != req.ItemId || (req.ItemCount > 0 && uint32(item.TotalCount) != req.ItemCount) {
+			res.Retcode = uint32(uproto.ErrAuctionItemInvalid)
+			return nil
+		}
+		if req.Vdata.Bag.NormalCapacity > 0 || req.Cost > 0 {
+			if req.Vdata.Bag.Money < int64(req.Cost) {
+				res.Retcode = uint32(uproto.ErrAuctionMoneyNotEnough)
+				return nil
+			}
+			req.Vdata.Bag.Money -= int64(req.Cost)
+			res.Vdata.Bag.Money = req.Vdata.Bag.Money
+			res.Vdata.Bag.DbSaveCounter = req.Vdata.Bag.DbSaveCounter
+			if err := applyVitalRoleData(tx, req.Roleid, &req.Vdata); err != nil {
+				res.Retcode = uint32(uproto.ErrDBUnknown)
+				return err
+			}
+		}
+
+		mb.SysMails = append(mb.SysMails[:mailIdx], mb.SysMails[mailIdx+1:]...)
+		mb.Timestamp = int64(now)
+		if err := tx.Put("mailbox", key, encodeMsg(&mb)); err != nil {
+			res.Retcode = uint32(uproto.ErrDBUnknown)
+			return err
+		}
+
+		var roleName []byte
+		if bRaw, ok, _ := tx.Get("base", key); ok {
+			var rb uproto.RoleBase
+			if decodeMsg(bRaw, &rb) == nil {
+				roleName = rb.Name
+			}
+		}
+
+		aid := req.AuctionId
+		if aid == 0 {
+			aid = allocAuctionID(tx)
+		}
+		endTime := req.EndTime
+		if endTime <= 0 {
+			endTime = int64(now) + 24*3600
+		}
+		detail := uproto.AuctionDetail{
+			Info: uproto.AuctionInfo{
+				AuctionId:    aid,
+				Roleid:       req.Roleid,
+				ItemId:       req.ItemId,
+				ItemLocation: item.Location,
+				ItemPos:      uint32(item.Pos),
+				EndTime:      endTime,
+				Price:        req.Price,
+				Count:        uint32(item.TotalCount),
+				Cost:         req.Cost,
+				RoleName:     roleName,
+				AuctionTax:   req.AuctionTax,
+			},
+			Item: item,
+		}
+		if err := tx.Put("auction", uproto.KeyI32(int32(aid)), encodeMsg(&detail)); err != nil {
+			res.Retcode = uint32(uproto.ErrDBUnknown)
+			return err
+		}
+		res.Retcode = uint32(uproto.ErrSuccess)
+		res.AuctionDetail = detail
+		return nil
+	})
+	return encodeMsg(&res), nil
+}
+
+func (h *Handler) onDBGetAuctionMailAttach(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
+	var req uproto.DBGetAuctionMailAttachReq
+	if err := decodeMsg(body, &req); err != nil {
+		return nil, err
+	}
+	res := uproto.DBGetAuctionMailAttachRes{
+		Retcode: uint32(uproto.ErrDBNotFound),
+		MailId:  req.MailId,
+		Vdata:   emptyDeltaVdata(&req.Vdata),
+	}
+	now := h.Now()
+	_ = h.Store.WriteTx(func(tx *store.Tx) error {
+		key := uproto.KeyI64(req.Roleid)
+		raw, ok, err := tx.Get("mailbox", key)
+		if err != nil {
+			res.Retcode = uint32(uproto.ErrDBUnknown)
+			return nil
+		}
+		if !ok {
+			return nil
+		}
+		var mb uproto.MailBox
+		if decodeMsg(raw, &mb) != nil {
+			res.Retcode = uint32(uproto.ErrDBDecode)
+			return nil
+		}
+
+		mailIdx := -1
+		for i := range mb.SysMails {
+			if mb.SysMails[i].Header.Id == req.MailId && isSellerAuctionMail(mb.SysMails[i].Header) {
+				mailIdx = i
+				break
+			}
+		}
+		if mailIdx < 0 {
+			return nil
+		}
+		m := mb.SysMails[mailIdx]
+
+		if len(m.AttachObjs) > 0 && !insertMailItemsIntoBag(&req.Vdata.Bag, &res.Vdata.Bag, m.AttachObjs) {
+			res.Retcode = uint32(errMailBagFull)
+			res.Vdata = emptyDeltaVdata(&req.Vdata)
+			return nil
+		}
+
+		req.Vdata.Bag.Money += m.AttachMoney
+		req.Vdata.Bag.BindCash = addBindCashClamped(req.Vdata.Bag.BindCash, m.AttachBindCash)
+		res.Vdata.Bag.Money = req.Vdata.Bag.Money
+		res.Vdata.Bag.BindCash = req.Vdata.Bag.BindCash
+		if m.AttachCash > 0 || m.AttachBindCash > 0 {
+			res.HaveCash = 1
+		}
+
+		mb.SysMails = append(mb.SysMails[:mailIdx], mb.SysMails[mailIdx+1:]...)
+		mb.Timestamp = int64(now)
+		if err := tx.Put("mailbox", key, encodeMsg(&mb)); err != nil {
+			res.Retcode = uint32(uproto.ErrDBUnknown)
+			return err
+		}
+		if err := applyVitalRoleData(tx, req.Roleid, &req.Vdata); err != nil {
+			res.Retcode = uint32(uproto.ErrDBUnknown)
+			return err
+		}
+		creditMailCashAndFillVdata(tx, req.Vdata.Accountid, m.AttachCash, &res.Vdata)
+		res.Retcode = uint32(uproto.ErrSuccess)
+		return nil
+	})
+	return encodeMsg(&res), nil
+}
+
+func (h *Handler) onDBAddAuctionRelation(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
+	var req uproto.DBAddAuctionRelationReq
+	if err := decodeMsg(body, &req); err != nil {
+		return nil, err
+	}
+	res := uproto.DBAddAuctionRelationRes{
+		Retcode:  uint32(uproto.ErrSuccess),
+		Relation: req.Relation,
+	}
+	if err := h.Store.WriteTx(func(tx *store.Tx) error {
+		return tx.Put("auctionrelation", uproto.KeyI64(req.Roleid), encodeMsg(&req.Relation))
+	}); err != nil {
+		res.Retcode = uint32(uproto.ErrDBUnknown)
+	}
+	return encodeMsg(&res), nil
+}
+
+func (h *Handler) onDBUnlockAuctionBar(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
+	var req uproto.DBUnlockAuctionBarReq
+	if err := decodeMsg(body, &req); err != nil {
+		return nil, err
+	}
+	res := uproto.DBUnlockAuctionBarRes{
+		Retcode: uint32(uproto.ErrDBNotFound),
+		Vdata:   emptyDeltaVdata(&req.Vdata),
+	}
+	_ = h.Store.WriteTx(func(tx *store.Tx) error {
+		key := uproto.KeyI64(req.Roleid)
+		bRaw, ok, _ := tx.Get("base", key)
+		if !ok {
+			return nil
+		}
+		var rb uproto.RoleBase
+		if decodeMsg(bRaw, &rb) != nil {
+			res.Retcode = uint32(uproto.ErrDBDecode)
+			return nil
+		}
+		aid := req.Vdata.Accountid
+		if len(aid) == 0 {
+			aid = rb.Accountid
+		}
+		if len(aid) > 0 {
+			accKey := uproto.KeyOctets(aid)
+			aRaw, ok, _ := tx.Get("account", accKey)
+			if !ok {
+				res.Retcode = uint32(uproto.ErrDBNotFound)
+				return nil
+			}
+			var acc uproto.Account
+			if decodeMsg(aRaw, &acc) != nil {
+				res.Retcode = uint32(uproto.ErrDBDecode)
+				return nil
+			}
+			total := acc.CashAdd + acc.CashBuy + acc.CashSell + acc.CashMisc
+			if total-acc.CashUsed < int32(req.Costs) {
+				res.Retcode = uint32(uproto.ErrAuctionMoneyNotEnough)
+				return nil
+			}
+			acc.CashUsed += int32(req.Costs)
+			acc.CashSerial++
+			if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
+				res.Retcode = uint32(uproto.ErrDBUnknown)
+				return err
+			}
+			res.Vdata.CashTotal = total
+			res.Vdata.CashUsed = acc.CashUsed
+			res.Vdata.CashSerial = acc.CashSerial
+		}
+
+		rb.AuctionBarUnlocked += req.Bars
+		if err := tx.Put("base", key, encodeMsg(&rb)); err != nil {
+			res.Retcode = uint32(uproto.ErrDBUnknown)
+			return err
+		}
+		if req.Vdata.Bag.NormalCapacity > 0 || len(req.Vdata.Bag.NormalBackpack) > 0 || req.Vdata.Bag.Money > 0 || req.Vdata.Bag.BindCash > 0 {
+			_ = tx.Put("bag", key, encodeMsg(&req.Vdata.Bag))
+		}
+		res.Retcode = uint32(uproto.ErrSuccess)
 		return nil
 	})
 	return encodeMsg(&res), nil

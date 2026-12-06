@@ -364,6 +364,15 @@ func (r *RoleInfoManager) SetLeague(roleID, leagueID int64, caste uint8) {
 	r.mu.Unlock()
 }
 
+// SetAuctionBarUnlocked updates the cached unlocked extra auction slot count.
+func (r *RoleInfoManager) SetAuctionBarUnlocked(roleID int64, bars uint8) {
+	r.mu.Lock()
+	if c := r.cached[roleID]; c != nil {
+		c.Info.AuctionBarUnlocked = bars
+	}
+	r.mu.Unlock()
+}
+
 func (r *RoleInfoManager) SetPending(pl *PendingLogin) {
 	r.mu.Lock()
 	r.pending[pl.RoleID] = pl
@@ -1174,6 +1183,9 @@ func (s *Server) handleEnterWorld(p *PeerConn, body []byte) {
 	}
 	if s.social != nil {
 		go s.social.OnRoleEnterWorld(msg.Roleid)
+	}
+	if s.auctions != nil {
+		go s.auctions.OnRoleEnterWorld(msg.Roleid)
 	}
 }
 

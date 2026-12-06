@@ -169,6 +169,31 @@ const (
 	TypeGetEnemyList           uint32 = 830
 	TypeGetEnemyListRe         uint32 = 831
 	TypeSyncSocialInfo         uint32 = 832
+	TypeAuctionOpen            uint32 = 1000
+	TypeAuctionOpenRe          uint32 = 1001
+	TypeAuctionGetItem         uint32 = 1002
+	TypeAuctionGetItemRe       uint32 = 1003
+	TypeAuctionGet             uint32 = 1004
+	TypeAuctionGetRe           uint32 = 1005
+	TypeAuctionBid             uint32 = 1006
+	TypeAuctionBidRe           uint32 = 1007
+	TypeAuctionClose           uint32 = 1018
+	TypeAuctionCloseRe         uint32 = 1019
+	TypeAuctionList            uint32 = 1021
+	TypeAuctionOpenSelfShop    uint32 = 1025
+	TypeAuctionOpenSelfShopRe  uint32 = 1026
+	TypeGAuctionOpen           uint32 = 1027
+	TypeGAuctionBid            uint32 = 1028
+	TypeAuctionReOpen          uint32 = 1031
+	TypeGAuctionReOpen         uint32 = 1032
+	TypeGetAuctionMailAttach   uint32 = 1034
+	TypeGetAuctionMailAttachRe uint32 = 1035
+	TypeGGetAuctionMailAttach  uint32 = 1036
+	TypeAuctionReOpenRe        uint32 = 1038
+	TypeAuctionNotify          uint32 = 1039
+	TypeUnlockAuctionBar       uint32 = 1044
+	TypeGUnlockAuctionBar      uint32 = 1045
+	TypeUnlockAuctionBarRe     uint32 = 1046
 	TypeGetIntimeTop           uint32 = 852
 	TypeGetIntimeTopRe         uint32 = 853
 	TypePVPLadderCommand       uint32 = 857
@@ -435,6 +460,31 @@ func init() {
 		{ID: TypeGetEnemyList, Name: "GetEnemyList", Kind: "protocol"},
 		{ID: TypeGetEnemyListRe, Name: "GetEnemyList_Re", Kind: "protocol"},
 		{ID: TypeSyncSocialInfo, Name: "SyncSocialInfo", Kind: "protocol"},
+		{ID: TypeAuctionOpen, Name: "AuctionOpen", Kind: "protocol"},
+		{ID: TypeAuctionOpenRe, Name: "AuctionOpen_Re", Kind: "protocol"},
+		{ID: TypeAuctionGetItem, Name: "AuctionGetItem", Kind: "protocol"},
+		{ID: TypeAuctionGetItemRe, Name: "AuctionGetItem_Re", Kind: "protocol"},
+		{ID: TypeAuctionGet, Name: "AuctionGet", Kind: "protocol"},
+		{ID: TypeAuctionGetRe, Name: "AuctionGet_Re", Kind: "protocol"},
+		{ID: TypeAuctionBid, Name: "AuctionBid", Kind: "protocol"},
+		{ID: TypeAuctionBidRe, Name: "AuctionBid_Re", Kind: "protocol"},
+		{ID: TypeAuctionClose, Name: "AuctionClose", Kind: "protocol"},
+		{ID: TypeAuctionCloseRe, Name: "AuctionClose_Re", Kind: "protocol"},
+		{ID: TypeAuctionList, Name: "AuctionList", Kind: "protocol"},
+		{ID: TypeAuctionOpenSelfShop, Name: "AuctionOpenSelfShop", Kind: "protocol"},
+		{ID: TypeAuctionOpenSelfShopRe, Name: "AuctionOpenSelfShop_Re", Kind: "protocol"},
+		{ID: TypeGAuctionOpen, Name: "GAuctionOpen", Kind: "protocol"},
+		{ID: TypeGAuctionBid, Name: "GAuctionBid", Kind: "protocol"},
+		{ID: TypeAuctionReOpen, Name: "AuctionReOpen", Kind: "protocol"},
+		{ID: TypeGAuctionReOpen, Name: "GAuctionReOpen", Kind: "protocol"},
+		{ID: TypeGetAuctionMailAttach, Name: "GetAuctionMailAttach", Kind: "protocol"},
+		{ID: TypeGetAuctionMailAttachRe, Name: "GetAuctionMailAttach_Re", Kind: "protocol"},
+		{ID: TypeGGetAuctionMailAttach, Name: "GGetAuctionMailAttach", Kind: "protocol"},
+		{ID: TypeAuctionReOpenRe, Name: "AuctionReOpen_Re", Kind: "protocol"},
+		{ID: TypeAuctionNotify, Name: "AuctionNotify", Kind: "protocol"},
+		{ID: TypeUnlockAuctionBar, Name: "UnlockAuctionBar", Kind: "protocol"},
+		{ID: TypeGUnlockAuctionBar, Name: "GUnlockAuctionBar", Kind: "protocol"},
+		{ID: TypeUnlockAuctionBarRe, Name: "UnlockAuctionBar_Re", Kind: "protocol"},
 		{ID: TypeGetIntimeTop, Name: "GetIntimeTop", Kind: "protocol"},
 		{ID: TypeGetIntimeTopRe, Name: "GetIntimeTop_Re", Kind: "protocol"},
 		{ID: TypePVPLadderCommand, Name: "PVPLadderCommand", Kind: "protocol"},
@@ -7476,5 +7526,650 @@ func (m *SyncSocialInfo) Decode(r *gnet.Reader) error {
 	m.Roleid = r.I64()
 	m.FriendCnt = r.I32()
 	m.EnemyCnt = r.I32()
+	return r.Err()
+}
+
+// --- Stage 6: Auction House ---
+
+type AuctionOpen struct {
+	Roleid     int64
+	UclientSid uint32
+	Info       AuctionInfo
+}
+
+func (m *AuctionOpen) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	m.Info.Encode(w)
+}
+
+func (m *AuctionOpen) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	if err := m.Info.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type AuctionOpenRe struct {
+	Retcode       uint32
+	Roleid        int64
+	UclientSid    uint32
+	AuctionDetail AuctionDetail
+}
+
+func (m *AuctionOpenRe) Encode(w *gnet.Writer) {
+	w.U32(m.Retcode)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	m.AuctionDetail.Encode(w)
+}
+
+func (m *AuctionOpenRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.U32()
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	if err := m.AuctionDetail.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type AuctionGetItem struct {
+	Roleid     int64
+	UclientSid uint32
+	Ids        []int64
+}
+
+func (m *AuctionGetItem) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.CompactUint(uint32(len(m.Ids)))
+	for _, id := range m.Ids {
+		w.I64(id)
+	}
+}
+
+func (m *AuctionGetItem) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.Ids = make([]int64, n)
+	for i := range m.Ids {
+		m.Ids[i] = r.I64()
+	}
+	return r.Err()
+}
+
+type AuctionGetItemRe struct {
+	Retcode        uint32
+	Roleid         int64
+	UclientSid     uint32
+	AuctionDetails []AuctionDetail
+}
+
+func (m *AuctionGetItemRe) Encode(w *gnet.Writer) {
+	w.U32(m.Retcode)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.CompactUint(uint32(len(m.AuctionDetails)))
+	for i := range m.AuctionDetails {
+		m.AuctionDetails[i].Encode(w)
+	}
+}
+
+func (m *AuctionGetItemRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.U32()
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.AuctionDetails = make([]AuctionDetail, n)
+	for i := range m.AuctionDetails {
+		if err := m.AuctionDetails[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	return r.Err()
+}
+
+type AuctionGet struct {
+	Roleid     int64
+	UclientSid uint32
+	AuctionId  int64
+}
+
+func (m *AuctionGet) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.I64(m.AuctionId)
+}
+
+func (m *AuctionGet) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.AuctionId = r.I64()
+	return r.Err()
+}
+
+type AuctionGetRe struct {
+	Retcode       uint32
+	AuctionDetail AuctionDetail
+	Roleid        int64
+	UclientSid    uint32
+}
+
+func (m *AuctionGetRe) Encode(w *gnet.Writer) {
+	w.U32(m.Retcode)
+	m.AuctionDetail.Encode(w)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *AuctionGetRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.U32()
+	if err := m.AuctionDetail.Decode(r); err != nil {
+		return err
+	}
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type AuctionBid struct {
+	Roleid     int64
+	UclientSid uint32
+	AuctionId  uint32
+}
+
+func (m *AuctionBid) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U32(m.AuctionId)
+}
+
+func (m *AuctionBid) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.AuctionId = r.U32()
+	return r.Err()
+}
+
+type AuctionBidRe struct {
+	Retcode    uint16
+	Roleid     int64
+	UclientSid uint32
+	Info       AuctionInfo
+}
+
+func (m *AuctionBidRe) Encode(w *gnet.Writer) {
+	w.U16(m.Retcode)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	m.Info.Encode(w)
+}
+
+func (m *AuctionBidRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.U16()
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	if err := m.Info.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type AuctionClose struct {
+	Roleid     int64
+	AuctionId  uint32
+	Reason     uint8
+	UclientSid uint32
+}
+
+func (m *AuctionClose) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.AuctionId)
+	w.U8(m.Reason)
+	w.U32(m.UclientSid)
+}
+
+func (m *AuctionClose) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.AuctionId = r.U32()
+	m.Reason = r.U8()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type AuctionCloseRe struct {
+	Retcode    uint16
+	Roleid     int64
+	UclientSid uint32
+	AuctionId  uint32
+	MailId     uint16
+}
+
+func (m *AuctionCloseRe) Encode(w *gnet.Writer) {
+	w.U16(m.Retcode)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U32(m.AuctionId)
+	w.U16(m.MailId)
+}
+
+func (m *AuctionCloseRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.U16()
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.AuctionId = r.U32()
+	m.MailId = r.U16()
+	return r.Err()
+}
+
+type AuctionList struct {
+	Roleid     int64
+	UclientSid uint32
+	Begin      uint32
+}
+
+func (m *AuctionList) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U32(m.Begin)
+}
+
+func (m *AuctionList) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.Begin = r.U32()
+	return r.Err()
+}
+
+type AuctionOpenSelfShop struct {
+	Roleid     int64
+	UclientSid uint32
+}
+
+func (m *AuctionOpenSelfShop) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *AuctionOpenSelfShop) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type AuctionOpenSelfShopRe struct {
+	Retcode            uint32
+	Roleid             int64
+	UclientSid         uint32
+	AuctionDetails     []AuctionDetail
+	AuctionMails       []Mail
+	AuctionBarUnlocked uint8
+}
+
+func (m *AuctionOpenSelfShopRe) Encode(w *gnet.Writer) {
+	w.U32(m.Retcode)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.CompactUint(uint32(len(m.AuctionDetails)))
+	for i := range m.AuctionDetails {
+		m.AuctionDetails[i].Encode(w)
+	}
+	w.CompactUint(uint32(len(m.AuctionMails)))
+	for i := range m.AuctionMails {
+		m.AuctionMails[i].Encode(w)
+	}
+	w.U8(m.AuctionBarUnlocked)
+}
+
+func (m *AuctionOpenSelfShopRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.U32()
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	n1 := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n1) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.AuctionDetails = make([]AuctionDetail, n1)
+	for i := range m.AuctionDetails {
+		if err := m.AuctionDetails[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	n2 := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n2) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.AuctionMails = make([]Mail, n2)
+	for i := range m.AuctionMails {
+		if err := m.AuctionMails[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	m.AuctionBarUnlocked = r.U8()
+	return r.Err()
+}
+
+type GAuctionOpen struct {
+	Roleid     int64
+	UclientSid uint32
+	Info       AuctionInfo
+	VipLevel   uint8
+	Vdata      VitalRoleData
+}
+
+func (m *GAuctionOpen) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	m.Info.Encode(w)
+	w.U8(m.VipLevel)
+	m.Vdata.Encode(w)
+}
+
+func (m *GAuctionOpen) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	if err := m.Info.Decode(r); err != nil {
+		return err
+	}
+	m.VipLevel = r.U8()
+	if err := m.Vdata.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type GAuctionBid struct {
+	Roleid     int64
+	UclientSid uint32
+	AuctionId  uint32
+	Vdata      VitalRoleData
+}
+
+func (m *GAuctionBid) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U32(m.AuctionId)
+	m.Vdata.Encode(w)
+}
+
+func (m *GAuctionBid) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.AuctionId = r.U32()
+	if err := m.Vdata.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type AuctionReOpen struct {
+	Roleid     int64
+	UclientSid uint32
+	MailId     uint16
+	ItemId     uint32
+	ItemCount  uint32
+	Price      uint32
+}
+
+func (m *AuctionReOpen) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U16(m.MailId)
+	w.U32(m.ItemId)
+	w.U32(m.ItemCount)
+	w.U32(m.Price)
+}
+
+func (m *AuctionReOpen) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.MailId = r.U16()
+	m.ItemId = r.U32()
+	m.ItemCount = r.U32()
+	m.Price = r.U32()
+	return r.Err()
+}
+
+type GAuctionReOpen struct {
+	Roleid     int64
+	UclientSid uint32
+	MailId     uint16
+	ItemId     uint32
+	ItemCount  uint32
+	VipLevel   uint8
+	Price      uint32
+	EndTime    int64
+	Cost       uint32
+	Vdata      VitalRoleData
+}
+
+func (m *GAuctionReOpen) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U16(m.MailId)
+	w.U32(m.ItemId)
+	w.U32(m.ItemCount)
+	w.U8(m.VipLevel)
+	w.U32(m.Price)
+	w.I64(m.EndTime)
+	w.U32(m.Cost)
+	m.Vdata.Encode(w)
+}
+
+func (m *GAuctionReOpen) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.MailId = r.U16()
+	m.ItemId = r.U32()
+	m.ItemCount = r.U32()
+	m.VipLevel = r.U8()
+	m.Price = r.U32()
+	m.EndTime = r.I64()
+	m.Cost = r.U32()
+	if err := m.Vdata.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type GetAuctionMailAttach struct {
+	Roleid     int64
+	UclientSid uint32
+	MailId     uint16
+}
+
+func (m *GetAuctionMailAttach) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U16(m.MailId)
+}
+
+func (m *GetAuctionMailAttach) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.MailId = r.U16()
+	return r.Err()
+}
+
+type GetAuctionMailAttachRe struct {
+	Retcode    uint32
+	Roleid     int64
+	UclientSid uint32
+	MailId     uint16
+	HaveCash   uint8
+}
+
+func (m *GetAuctionMailAttachRe) Encode(w *gnet.Writer) {
+	w.U32(m.Retcode)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U16(m.MailId)
+	w.U8(m.HaveCash)
+}
+
+func (m *GetAuctionMailAttachRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.U32()
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.MailId = r.U16()
+	m.HaveCash = r.U8()
+	return r.Err()
+}
+
+type GGetAuctionMailAttach struct {
+	Roleid     int64
+	UclientSid uint32
+	MailId     uint16
+	Vdata      VitalRoleData
+}
+
+func (m *GGetAuctionMailAttach) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U16(m.MailId)
+	m.Vdata.Encode(w)
+}
+
+func (m *GGetAuctionMailAttach) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.MailId = r.U16()
+	if err := m.Vdata.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type AuctionReOpenRe struct {
+	Retcode       uint32
+	Roleid        int64
+	UclientSid    uint32
+	MailId        uint16
+	AuctionDetail AuctionDetail
+}
+
+func (m *AuctionReOpenRe) Encode(w *gnet.Writer) {
+	w.U32(m.Retcode)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U16(m.MailId)
+	m.AuctionDetail.Encode(w)
+}
+
+func (m *AuctionReOpenRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.U32()
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.MailId = r.U16()
+	if err := m.AuctionDetail.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type AuctionNotify struct {
+	Roleid     int64
+	UclientSid uint32
+}
+
+func (m *AuctionNotify) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *AuctionNotify) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type UnlockAuctionBar struct {
+	Roleid     int64
+	UclientSid uint32
+	Bars       uint8
+}
+
+func (m *UnlockAuctionBar) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U8(m.Bars)
+}
+
+func (m *UnlockAuctionBar) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.Bars = r.U8()
+	return r.Err()
+}
+
+type GUnlockAuctionBar struct {
+	Roleid     int64
+	UclientSid uint32
+	Bars       uint8
+	Vdata      VitalRoleData
+}
+
+func (m *GUnlockAuctionBar) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U8(m.Bars)
+	m.Vdata.Encode(w)
+}
+
+func (m *GUnlockAuctionBar) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.Bars = r.U8()
+	if err := m.Vdata.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type UnlockAuctionBarRe struct {
+	Retcode            uint32
+	Roleid             int64
+	UclientSid         uint32
+	AuctionBarUnlocked uint8
+}
+
+func (m *UnlockAuctionBarRe) Encode(w *gnet.Writer) {
+	w.U32(m.Retcode)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.U8(m.AuctionBarUnlocked)
+}
+
+func (m *UnlockAuctionBarRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.U32()
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.AuctionBarUnlocked = r.U8()
 	return r.Err()
 }

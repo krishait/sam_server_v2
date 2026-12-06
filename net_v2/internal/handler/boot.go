@@ -31,7 +31,6 @@ func (h *Handler) registerBoot() {
 	h.rpcHandlers[uproto.TypeDBQueryForbidRoles] = h.onDBQueryForbidRoles
 	h.rpcHandlers[uproto.TypeDBQueryForbidAccounts] = h.onDBQueryForbidAccounts
 	h.rpcHandlers[uproto.TypeDBGetTowerInfo] = h.onDBGetTowerInfo
-	h.rpcHandlers[uproto.TypeDBAuctionList] = h.onDBAuctionList
 	h.rpcHandlers[uproto.TypeDBGetAllCampInfo] = h.onDBGetAllCampInfo
 	h.rpcHandlers[uproto.TypeDBHouseInfoGet] = h.onDBHouseInfoGet
 }
@@ -503,36 +502,6 @@ func (h *Handler) onDBGetTowerInfo(_ gnetsrv.Session, _ uint32, body []byte) ([]
 			var td uproto.TowerData
 			if err := decodeMsg(v, &td); err == nil {
 				res.Info = append(res.Info, td)
-			}
-			return nil
-		})
-	})
-	return encodeMsg(&res), nil
-}
-
-func (h *Handler) onDBAuctionList(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
-	var req uproto.DBAuctionListReq
-	if err := decodeMsg(body, &req); err != nil {
-		return nil, err
-	}
-	res := uproto.DBAuctionListRes{Retcode: uint32(uproto.ErrSuccess)}
-	_ = h.Store.ReadTx(func(tx *store.Tx) error {
-		return tx.Walk("auction", func(k, v []byte) error {
-			if len(k) == 4 {
-				aid := binary.BigEndian.Uint32(k)
-				if aid < req.AuctionId {
-					return nil
-				}
-				if len(res.AuctionDetails) >= 100 {
-					if res.NextAuctionId == 0 {
-						res.NextAuctionId = aid
-					}
-					return nil
-				}
-			}
-			var ad uproto.AuctionDetail
-			if err := decodeMsg(v, &ad); err == nil {
-				res.AuctionDetails = append(res.AuctionDetails, ad)
 			}
 			return nil
 		})

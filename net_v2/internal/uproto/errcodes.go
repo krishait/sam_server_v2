@@ -43,6 +43,35 @@ const (
 	ErrFSDuplicate      int32 = 205
 	ErrFSTargetOffline  int32 = 206
 
+	ErrASMailboxFull             int32 = 310
+	ErrASItemInv                 int32 = 311
+	ErrASMarketUnopen            int32 = 312
+	ErrASIdExhaust               int32 = 313
+	ErrASAttendOvf               int32 = 314
+	ErrASBidLowBid               int32 = 315
+	ErrASBidNotFound             int32 = 316
+	ErrASBidBinSuccess           int32 = 317
+	ErrASBidUnredeemable         int32 = 318
+	ErrASBidInvalidPrice         int32 = 319
+	ErrAuctionItemNotFound       int32 = 320
+	ErrAuctionItemInvalid        int32 = 321
+	ErrAuctionItemExpireDate     int32 = 322
+	ErrAuctionCannotAffordDeposit int32 = 323
+	ErrAuctionItemCannotSplit    int32 = 324
+	ErrAuctionNotFound           int32 = 325
+	ErrAuctionBidderIsSeller     int32 = 326
+	ErrAuctionBidPriceInvalid    int32 = 327
+	ErrAuctionMarketNotOpen      int32 = 328
+	ErrAuctionExitForbid         int32 = 329
+	ErrAuctionCloseMustBySeller  int32 = 330
+	ErrAuctionBidNoEnoughMoney   int32 = 331
+	ErrAuctionReceivingRoomFull  int32 = 332
+	ErrAuctionSellTicketFull     int32 = 333
+	ErrAuctionMoneyNotEnough     int32 = 334
+	ErrAuctionSameAccount        int32 = 335
+	ErrAuctionSellerMailboxFull  int32 = 336
+	ErrAuctionBuyerMailboxFull   int32 = 337
+
 	BaseStatusDefault  uint8 = 1
 	BaseStatusDeleting uint8 = 2
 	BaseStatusDeleted  uint8 = 4

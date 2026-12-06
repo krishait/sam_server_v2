@@ -46,6 +46,7 @@ type Server struct {
 	camp       *CampManager
 	teams      *TeamManager
 	social     *SocialManager
+	auctions   *AuctionManager
 
 	gateVersion      atomic.Int32
 	dataDataVer      atomic.Int32
@@ -93,10 +94,11 @@ func NewServer(cfg Config, auth *AuthChecker) *Server {
 	s.camp = newCampManager(s)
 	s.teams = newTeamManager(s)
 	s.social = newSocialManager(s)
+	s.auctions = newAuctionManager(s)
 	s.gates = newGateHub(cfg.CtrlListen, cfg.TCPNoDelay, s)
 	s.lines = newLineHub(cfg.LineListen, cfg.TCPNoDelay, s)
 	s.db = newReconnectClient("db", cfg.DBAddr, cfg.TCPNoDelay, s.onDBConnect, s.onDBFrame, s.onDBRPC)
-	s.query = newReconnectClient("query", cfg.QueryAddr, cfg.TCPNoDelay, nil, s.onQueryFrame, nil)
+	s.query = newReconnectClient("query", cfg.QueryAddr, cfg.TCPNoDelay, s.onQueryConnect, s.onQueryFrame, nil)
 	if cfg.BillingAddr != "" {
 		s.billing = newReconnectClient("billing", cfg.BillingAddr, cfg.TCPNoDelay, s.onBillingConnect, s.onBillingFrame, nil)
 	}
@@ -160,6 +162,9 @@ func (s *Server) startTeamCleanupLoop() {
 				return
 			case now := <-t.C:
 				s.teams.CleanupStale(now)
+				if s.auctions != nil {
+					go s.auctions.CheckTimeouts(now)
+				}
 			}
 		}
 	}()
@@ -471,6 +476,24 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 		if s.pvpLadder != nil {
 			go s.pvpLadder.HandleGetPvpladderRecord(s, p, payload)
 		}
+	case uproto.TypeAuctionOpenSelfShop:
+		go s.auctions.HandleAuctionOpenSelfShop(p, payload)
+	case uproto.TypeAuctionClose:
+		go s.auctions.HandleAuctionClose(p, payload)
+	case uproto.TypeAuctionGet:
+		s.auctions.HandleAuctionGet(p, payload)
+	case uproto.TypeAuctionGetItem:
+		s.auctions.HandleAuctionGetItem(p, payload)
+	case uproto.TypeAuctionListWithFilters:
+		s.auctions.HandleAuctionListWithFilters(p, payload)
+	case uproto.TypeAuctionList:
+		s.auctions.HandleAuctionList(p, payload)
+	case uproto.TypeAuctionOpen,
+		uproto.TypeAuctionBid,
+		uproto.TypeAuctionReOpen,
+		uproto.TypeGetAuctionMailAttach,
+		uproto.TypeUnlockAuctionBar:
+		s.forwardRoleFrameToLine(typeID, payload)
 	default:
 		s.recordUnknown("gate", typeID, len(payload))
 	}
@@ -670,6 +693,16 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 		go s.social.HandleAddEnemy(payload)
 	case uproto.TypeAddTempFriend:
 		go s.social.HandleAddTempFriend(payload)
+	case uproto.TypeGAuctionOpen:
+		go s.auctions.HandleGAuctionOpen(p, payload)
+	case uproto.TypeGAuctionBid:
+		go s.auctions.HandleGAuctionBid(p, payload)
+	case uproto.TypeGAuctionReOpen:
+		go s.auctions.HandleGAuctionReOpen(p, payload)
+	case uproto.TypeGGetAuctionMailAttach:
+		go s.auctions.HandleGGetAuctionMailAttach(p, payload)
+	case uproto.TypeGUnlockAuctionBar:
+		go s.auctions.HandleGUnlockAuctionBar(p, payload)
 	case uproto.TypeWorldChat, uproto.TypeChatBroadCast,
 		uproto.TypeBroadcastProtocol, uproto.TypeMultiSendProtocol,
 		uproto.TypeChatMultiCast, uproto.TypeChatSingleCast,
@@ -691,6 +724,9 @@ func (s *Server) onDBConnect(p *PeerConn) {
 	go s.leagues.LoadFromDB(s)
 	go s.tops.LoadFromDB(s)
 	go s.pvpLadder.LoadFromDB(s)
+	if s.auctions != nil {
+		go s.auctions.LoadFromDB()
+	}
 	if s.cfg.CentralCS && s.camp != nil {
 		go s.camp.LoadFromDB()
 	}
@@ -725,12 +761,38 @@ func (s *Server) onDBRPC(_ *PeerConn, typeID uint32, _ uint32, body []byte) {
 	s.recordUnknown("db-rpc", typeID, len(body))
 }
 
+func (s *Server) onQueryConnect(_ *PeerConn) {
+	if s.auctions != nil {
+		go s.auctions.SyncAllToQuery()
+	}
+}
+
 func (s *Server) onQueryFrame(_ *PeerConn, typeID uint32, payload []byte) {
 	s.recordProto(typeID)
-	if typeID == uproto.TypeKeepAlive {
+	switch typeID {
+	case uproto.TypeKeepAlive:
+		return
+	case uproto.TypeQueryAuctionList:
+		s.auctions.HandleQueryAuctionList(payload)
+	case uproto.TypeAuctionListRe:
+		s.auctions.HandleQueryAuctionListReFromQuery(payload)
+	case uproto.TypeAuctionRoleListRe:
+		s.auctions.HandleQueryAuctionRoleListRe(payload)
+	case uproto.TypeAuctionListWithFiltersRe:
+		s.auctions.HandleQueryAuctionListWithFiltersRe(payload)
+	default:
+		s.recordUnknown("query", typeID, len(payload))
+	}
+}
+
+func (s *Server) forwardRoleFrameToLine(typeID uint32, payload []byte) {
+	if len(payload) < 8 {
 		return
 	}
-	s.recordUnknown("query", typeID, len(payload))
+	roleID := int64(binary.BigEndian.Uint64(payload[:8]))
+	if online, ok := s.roles.GetOnline(roleID); ok && online.LineID > 0 {
+		s.lines.SendToLine(online.LineID, typeID, payload)
+	}
 }
 
 func (s *Server) onBillingConnect(p *PeerConn) {
@@ -1020,6 +1082,10 @@ func (s *Server) Stats() map[string]any {
 	if s.teams != nil {
 		teamsCount = s.teams.TeamCount()
 	}
+	var auctionsCount int
+	if s.auctions != nil {
+		auctionsCount = s.auctions.Count()
+	}
 
 	return map[string]any{
 		"cluster_id":         s.cfg.ClusterID,
@@ -1031,6 +1097,7 @@ func (s *Server) Stats() map[string]any {
 		"connected_clusters": connectedClusters,
 		"platform_queues":    platQueues,
 		"teams_count":        teamsCount,
+		"auctions_count":     auctionsCount,
 		"gates_connected":    s.gates.Count(),
 		"lines_connected":    s.lines.Count(),
 		"line_ids":           s.lines.LineIDs(),
