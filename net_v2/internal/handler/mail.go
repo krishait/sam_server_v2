@@ -263,10 +263,10 @@ func creditMailCashAndFillVdata(tx *store.Tx, accID []byte, addCash int64, dst *
 		return
 	}
 	if addCash > 0 {
-		acc.CashMisc += int32(addCash)
+		acc.CashSell += int32(addCash)
 		_ = tx.Put("account", accKey, encodeMsg(&acc))
 	}
-	dst.CashTotal = acc.CashAdd + acc.CashBuy + acc.CashSell + acc.CashMisc
+	dst.CashTotal = accountCashTotal(&acc)
 	dst.CashUsed = acc.CashUsed
 	dst.CashSerial = acc.CashSerial
 }

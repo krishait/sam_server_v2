@@ -78,6 +78,17 @@ func (h *Handler) onGetRoleInfo(_ gnetsrv.Session, _ uint32, body []byte) ([]byt
 	return encodeMsg(&res), nil
 }
 
+func accountCashTotal(acc *uproto.Account) int32 {
+	return acc.CashAdd - acc.CashBuy + acc.CashSell - acc.CashMisc
+}
+
+func syncAccountCashUsed(acc *uproto.Account, v *uproto.VitalRoleData) {
+	if v.CashSerial > acc.CashSerial || (v.CashSerial == acc.CashSerial && v.CashUsed > acc.CashUsed) {
+		acc.CashSerial = v.CashSerial
+		acc.CashUsed = v.CashUsed
+	}
+}
+
 func (h *Handler) onGetRole(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
 	var req uproto.GetRoleReq
 	if err := decodeMsg(body, &req); err != nil {
@@ -122,7 +133,7 @@ func (h *Handler) onGetRole(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, e
 				var acc uproto.Account
 				if decodeMsg(aRaw, &acc) == nil {
 					g.CashAdd = acc.CashAdd
-					g.CashTotal = acc.CashAdd + acc.CashBuy + acc.CashSell + acc.CashMisc
+					g.CashTotal = accountCashTotal(&acc)
 					g.CashUsed = acc.CashUsed
 					g.CashSerial = acc.CashSerial
 					g.Accountname = acc.Accountname

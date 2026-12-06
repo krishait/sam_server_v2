@@ -505,8 +505,8 @@ func TestAuctionHouseE2E(t *testing.T) {
 	vsyncBid := env.waitLine(t, uproto.TypeVDataEndSync)
 	var vdBid uproto.VDataEndSync
 	_ = decodeProto(vsyncBid.payload, &vdBid)
-	if vdBid.Retcode != 0 || vdBid.Vdata.CashUsed != 1200 {
-		t.Fatalf("Bid VDataEndSync=%+v, want CashUsed=1200", vdBid)
+	if vdBid.Retcode != 0 || vdBid.Vdata.CashTotal != 3800 || vdBid.Vdata.CashUsed != 0 || vdBid.Vdata.Bag.BindCash != 0 {
+		t.Fatalf("Bid VDataEndSync=%+v, want CashTotal=3800 CashUsed=0 BindCash=0", vdBid)
 	}
 	bidReFr := env.waitGate(t, uproto.TypeAuctionBidRe)
 	var bidRe uproto.AuctionBidRe
@@ -575,8 +575,8 @@ func TestAuctionHouseE2E(t *testing.T) {
 	vsyncUnlock := env.waitLine(t, uproto.TypeVDataEndSync)
 	var vdUnlock uproto.VDataEndSync
 	_ = decodeProto(vsyncUnlock.payload, &vdUnlock)
-	if vdUnlock.Retcode != 0 || vdUnlock.Vdata.CashUsed != 1370 {
-		t.Fatalf("Unlock VDataEndSync=%+v, want CashUsed=1370", vdUnlock)
+	if vdUnlock.Retcode != 0 || vdUnlock.Vdata.CashTotal != 3630 || vdUnlock.Vdata.CashUsed != 0 {
+		t.Fatalf("Unlock VDataEndSync=%+v, want CashTotal=3630 CashUsed=0", vdUnlock)
 	}
 	unlockReFr := env.waitGate(t, uproto.TypeUnlockAuctionBarRe)
 	var unlockRe uproto.UnlockAuctionBarRe

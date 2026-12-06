@@ -126,7 +126,7 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 		notify = &uproto.CashNotify{
 			Accountid:  p.Accountid,
 			Roleid:     p.Roleid,
-			CashTotal:  acc.CashAdd + acc.CashBuy + acc.CashSell + acc.CashMisc,
+			CashTotal:  accountCashTotal(&acc),
 			CashAdd:    acc.CashAdd,
 			CashDelta:  p.Cash,
 			CentsAdd:   int32(acc.CentsAdd),
@@ -213,7 +213,7 @@ func (h *Handler) onHestiaAwardCashAndVIP(_ gnetsrv.Session, payload []byte) err
 		if aRaw, ok, _ := tx.Get("account", accKey); ok {
 			_ = decodeMsg(aRaw, &acc)
 		}
-		acc.CashMisc += p.Cash
+		acc.CashSell += p.Cash
 		if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
 			return err
 		}
@@ -311,7 +311,7 @@ func (h *Handler) onDBQueryDeductRoleItem(_ gnetsrv.Session, _ uint32, body []by
 		if aRaw, ok, _ := tx.Get("account", uproto.KeyOctets(rb.Accountid)); ok {
 			var acc uproto.Account
 			if decodeMsg(aRaw, &acc) == nil {
-				avail := acc.CashAdd + acc.CashBuy + acc.CashSell + acc.CashMisc - acc.CashUsed
+				avail := accountCashTotal(&acc) - acc.CashUsed
 				if avail < 0 {
 					avail = 0
 				}

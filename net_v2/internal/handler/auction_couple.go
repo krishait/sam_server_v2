@@ -295,22 +295,22 @@ func (h *Handler) onDBAuctionBid(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 			if aRaw, ok, _ := tx.Get("account", accKey); ok {
 				var acc uproto.Account
 				if decodeMsg(aRaw, &acc) == nil {
-					total := acc.CashAdd + acc.CashBuy + acc.CashSell + acc.CashMisc
-					if total-acc.CashUsed < totalPrice {
+					syncAccountCashUsed(&acc, &req.Vdata)
+					if accountCashTotal(&acc)-acc.CashUsed < totalPrice {
 						res.Retcode = uint32(uproto.ErrAuctionBidNoEnoughMoney)
 						return nil
 					}
-					acc.CashUsed += totalPrice
-					acc.CashSerial++
+					acc.CashBuy += totalPrice
 					if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
 						res.Retcode = uint32(uproto.ErrDBUnknown)
 						return err
 					}
-					res.BuyerVdata.CashTotal = total
+					res.BuyerVdata.CashTotal = accountCashTotal(&acc)
 					res.BuyerVdata.CashUsed = acc.CashUsed
 					res.BuyerVdata.CashSerial = acc.CashSerial
 				}
 			}
+			res.BuyerVdata.Bag.DbSaveCounter = req.Vdata.Bag.DbSaveCounter
 			if req.Vdata.Bag.NormalCapacity > 0 || len(req.Vdata.Bag.NormalBackpack) > 0 || req.Vdata.Bag.Money > 0 || req.Vdata.Bag.BindCash > 0 {
 				_ = tx.Put("bag", uproto.KeyI64(req.Roleid), encodeMsg(&req.Vdata.Bag))
 			}
@@ -722,7 +722,13 @@ func (h *Handler) onDBUnlockAuctionBar(_ gnetsrv.Session, _ uint32, body []byte)
 		if len(aid) == 0 {
 			aid = rb.Accountid
 		}
-		if len(aid) > 0 {
+		rem := int32(req.Costs)
+		if req.Vdata.Bag.BindCash > 0 && rem > 0 {
+			useBind := min(req.Vdata.Bag.BindCash, rem)
+			req.Vdata.Bag.BindCash -= useBind
+			rem -= useBind
+		}
+		if rem > 0 && len(aid) > 0 {
 			accKey := uproto.KeyOctets(aid)
 			aRaw, ok, _ := tx.Get("account", accKey)
 			if !ok {
@@ -734,18 +740,17 @@ func (h *Handler) onDBUnlockAuctionBar(_ gnetsrv.Session, _ uint32, body []byte)
 				res.Retcode = uint32(uproto.ErrDBDecode)
 				return nil
 			}
-			total := acc.CashAdd + acc.CashBuy + acc.CashSell + acc.CashMisc
-			if total-acc.CashUsed < int32(req.Costs) {
+			syncAccountCashUsed(&acc, &req.Vdata)
+			if accountCashTotal(&acc)-acc.CashUsed < rem {
 				res.Retcode = uint32(uproto.ErrAuctionMoneyNotEnough)
 				return nil
 			}
-			acc.CashUsed += int32(req.Costs)
-			acc.CashSerial++
+			acc.CashMisc += rem
 			if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
 				res.Retcode = uint32(uproto.ErrDBUnknown)
 				return err
 			}
-			res.Vdata.CashTotal = total
+			res.Vdata.CashTotal = accountCashTotal(&acc)
 			res.Vdata.CashUsed = acc.CashUsed
 			res.Vdata.CashSerial = acc.CashSerial
 		}
@@ -755,6 +760,9 @@ func (h *Handler) onDBUnlockAuctionBar(_ gnetsrv.Session, _ uint32, body []byte)
 			res.Retcode = uint32(uproto.ErrDBUnknown)
 			return err
 		}
+		res.Vdata.Bag.BindCash = req.Vdata.Bag.BindCash
+		res.Vdata.Bag.Money = req.Vdata.Bag.Money
+		res.Vdata.Bag.DbSaveCounter = req.Vdata.Bag.DbSaveCounter
 		if req.Vdata.Bag.NormalCapacity > 0 || len(req.Vdata.Bag.NormalBackpack) > 0 || req.Vdata.Bag.Money > 0 || req.Vdata.Bag.BindCash > 0 {
 			_ = tx.Put("bag", key, encodeMsg(&req.Vdata.Bag))
 		}
