@@ -721,3 +721,35 @@ func TestInGameSessionDoesNotExpireAfter120sWhenActive(t *testing.T) {
 		}
 	}
 }
+
+func TestLineServerSetLineLimitsPreservesLocalLines(t *testing.T) {
+	ls := NewLineServer(InstanceConfig{ID: 1, LineListen: "127.0.0.1:0"}, nil)
+	for _, id := range []int32{1, 2, 3, 4, 5} {
+		c1, c2 := net.Pipe()
+		t.Cleanup(func() { _ = c1.Close(); _ = c2.Close() })
+		ls.lines[id] = &lineConn{
+			lineID:      id,
+			playerLimit: 3000,
+			info:        uproto.LineInfo{ID: id, Name: uproto.EncodeUTF16LE("L")},
+			conn:        c1,
+		}
+	}
+
+	// Simulate Ctrl missing line 2 during startup race.
+	ls.SetLineLimits([]uproto.LinePlayerLimit{
+		{LineID: 5, CurNum: 10, MaxNum: 3000},
+		{LineID: 1, CurNum: 30, MaxNum: 3000},
+		{LineID: 3, CurNum: 0, MaxNum: 3000},
+		{LineID: 4, CurNum: 0, MaxNum: 3000},
+	})
+
+	got := ls.GetLineList()
+	if len(got) != 5 {
+		t.Fatalf("len(GetLineList) = %d, want 5: %+v", len(got), got)
+	}
+	for i, wantID := range []int32{1, 2, 3, 4, 5} {
+		if got[i].ID != wantID {
+			t.Fatalf("got[%d].ID = %d, want %d", i, got[i].ID, wantID)
+		}
+	}
+}

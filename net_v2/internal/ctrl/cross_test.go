@@ -466,6 +466,26 @@ func TestDualModeCrossPlatformTransferAndCamp(t *testing.T) {
 	})
 	time.Sleep(50 * time.Millisecond)
 
+	// Verify cluster-batched PlatformTeamInvite{Roleid: 0} fan-out when player is online on Home.
+	loginTestPlayer(t, home, aid, roleID, 9003, icKey, ocKey)
+	_ = cross.ctrl.centralHub.SendToCluster(2, uproto.TypePlatformTeamInvite, &uproto.PlatformTeamInvite{
+		Roleid:       0,
+		PlatformType: 0,
+		TID:          4611,
+		WaitTeamID:   518,
+		Timeout:      30,
+		MemberList: []uproto.PlatformMemberInfo{{
+			Accountid: aid,
+			Roleid:    roleID,
+			ClusterID: 2,
+		}},
+	})
+	batchInvFr := waitCrossProto(t, home.gate, uproto.TypePlatformTeamInvite)
+	var batchInv uproto.PlatformTeamInvite
+	if decodeProto(batchInvFr.payload, &batchInv) != nil || batchInv.Roleid != roleID || batchInv.UclientSid != 9003 {
+		t.Fatalf("expected fanned-out invite with role=%d usid=9003, got %+v", roleID, batchInv)
+	}
+
 	if u := home.ctrl.Stats()["unknown_ids"].(map[uint32]uint64); len(u) != 0 {
 		t.Fatalf("unexpected home unknown_ids: %v", u)
 	}

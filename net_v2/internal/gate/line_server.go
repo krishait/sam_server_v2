@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -79,9 +80,24 @@ func (l *LineServer) Start() error {
 	}
 	l.ln = ln
 	log.Printf("gate[%d] line listening on %s", l.gateID, ln.Addr().String())
-	l.wg.Add(1)
+	l.wg.Add(2)
 	go l.acceptLoop()
+	go l.refreshLimitsLoop()
 	return nil
+}
+
+func (l *LineServer) refreshLimitsLoop() {
+	defer l.wg.Done()
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-l.stopCh:
+			return
+		case <-t.C:
+			l.RequestLineLimits()
+		}
+	}
 }
 
 // Addr returns the listening address (useful with :0 in tests).
@@ -305,6 +321,9 @@ func (l *LineServer) handleLineRegister(sid uint32, conn net.Conn, payload []byt
 		}
 		if !found {
 			l.lineListCache = append(l.lineListCache, info)
+			sort.Slice(l.lineListCache, func(i, j int) bool {
+				return l.lineListCache[i].ID < l.lineListCache[j].ID
+			})
 		}
 	}
 	l.mu.Unlock()
@@ -402,12 +421,14 @@ func (l *LineServer) SetLineLimits(limits []uproto.LinePlayerLimit) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	cache := make([]uproto.LineInfo, 0, len(limits))
+	cache := make([]uproto.LineInfo, 0, len(l.lines))
+	seen := make(map[int32]bool, len(limits))
 	for _, lim := range limits {
 		lc, ok := l.lines[lim.LineID]
 		if !ok || lc.attr == 1 {
 			continue
 		}
+		seen[lim.LineID] = true
 		info := lc.info
 		if lim.CurNum < lim.MaxNum && lim.MaxNum > 0 {
 			info.Load = int32((float32(lim.CurNum) * 100.0) / float32(lim.MaxNum))
@@ -416,6 +437,19 @@ func (l *LineServer) SetLineLimits(limits []uproto.LinePlayerLimit) {
 		}
 		cache = append(cache, info)
 	}
+	// Preserve locally connected non-hidden GS lines that have not yet appeared in Ctrl's limit list
+	// (e.g. Gate LineRegister completed milliseconds before Ctrl LineRegister).
+	for lineID, lc := range l.lines {
+		if seen[lineID] || lc.attr == 1 {
+			continue
+		}
+		info := lc.info
+		info.Load = 0
+		cache = append(cache, info)
+	}
+	sort.Slice(cache, func(i, j int) bool {
+		return cache[i].ID < cache[j].ID
+	})
 	l.lineListCache = cache
 }
 

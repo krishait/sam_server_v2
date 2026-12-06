@@ -533,10 +533,48 @@ func (m *PlatformManager) HandleTeamInviteFromCross(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
-	if online, ok := m.srv.roles.GetOnline(msg.Roleid); ok {
-		msg.UclientSid = online.UclientSid
-		_ = m.srv.gates.SendProtoToGate(online.GateSID, uproto.TypePlatformTeamInvite, &msg)
+	delivered := 0
+	if msg.Roleid > 0 {
+		if online, ok := m.srv.roles.GetOnline(msg.Roleid); ok {
+			msg.UclientSid = online.UclientSid
+			_ = m.srv.gates.SendProtoToGate(online.GateSID, uproto.TypePlatformTeamInvite, &msg)
+			delivered++
+		} else if m.srv.CanCross() {
+			_ = m.srv.central.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{
+				Retcode:      127,
+				Roleid:       msg.Roleid,
+				PlatformType: msg.PlatformType,
+				TID:          msg.TID,
+				PoolID:       msg.PoolID,
+				WaitTeamID:   msg.WaitTeamID,
+			})
+		}
+	} else {
+		// Live legacy /data/cross sends one cluster-batched invite with Roleid==0 and targets in MemberList.
+		for _, mem := range msg.MemberList {
+			if mem.ClusterID != 0 && mem.ClusterID != m.srv.cfg.ClusterID {
+				continue
+			}
+			if online, ok := m.srv.roles.GetOnline(mem.Roleid); ok {
+				perRole := msg
+				perRole.Roleid = mem.Roleid
+				perRole.UclientSid = online.UclientSid
+				_ = m.srv.gates.SendProtoToGate(online.GateSID, uproto.TypePlatformTeamInvite, &perRole)
+				delivered++
+			} else if m.srv.CanCross() {
+				_ = m.srv.central.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{
+					Retcode:      127,
+					Roleid:       mem.Roleid,
+					PlatformType: msg.PlatformType,
+					TID:          msg.TID,
+					PoolID:       msg.PoolID,
+					WaitTeamID:   msg.WaitTeamID,
+				})
+			}
+		}
 	}
+	log.Printf("ctrl[platform] invite from cross tid=%d wait_team=%d msg_role=%d delivered=%d members=%d",
+		msg.TID, msg.WaitTeamID, msg.Roleid, delivered, len(msg.MemberList))
 }
 
 func (m *PlatformManager) HandleTeamInviteStatusFromCross(body []byte) {
@@ -544,10 +582,29 @@ func (m *PlatformManager) HandleTeamInviteStatusFromCross(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
-	if online, ok := m.srv.roles.GetOnline(msg.Roleid); ok {
-		msg.GateSid = online.GateSID
-		msg.UclientSid = online.UclientSid
-		_ = m.srv.gates.SendProtoToGate(online.GateSID, uproto.TypePlatformTeamInviteStatus, &msg)
+	if msg.Roleid > 0 {
+		if online, ok := m.srv.roles.GetOnline(msg.Roleid); ok {
+			msg.GateSid = online.GateSID
+			msg.UclientSid = online.UclientSid
+			_ = m.srv.gates.SendProtoToGate(online.GateSID, uproto.TypePlatformTeamInviteStatus, &msg)
+		}
+		return
+	}
+	sent := make(map[int64]bool)
+	for _, list := range [][]uproto.PlatformMemberInfo{msg.AcceptList, msg.WaitList} {
+		for _, mem := range list {
+			if sent[mem.Roleid] || (mem.ClusterID != 0 && mem.ClusterID != m.srv.cfg.ClusterID) {
+				continue
+			}
+			sent[mem.Roleid] = true
+			if online, ok := m.srv.roles.GetOnline(mem.Roleid); ok {
+				perRole := msg
+				perRole.Roleid = mem.Roleid
+				perRole.GateSid = online.GateSID
+				perRole.UclientSid = online.UclientSid
+				_ = m.srv.gates.SendProtoToGate(online.GateSID, uproto.TypePlatformTeamInviteStatus, &perRole)
+			}
+		}
 	}
 }
 
@@ -569,6 +626,8 @@ func (m *PlatformManager) HandleTeamInviteRe(body []byte) {
 		return
 	}
 	if !m.srv.cfg.CentralCS {
+		log.Printf("ctrl[platform] invite_re -> cross role=%d ret=%d tid=%d wait_team=%d can_cross=%v",
+			msg.Roleid, msg.Retcode, msg.TID, msg.WaitTeamID, m.srv.CanCross())
 		if m.srv.CanCross() {
 			_ = m.srv.central.SendProto(uproto.TypePlatformTeamInviteRe, &msg)
 		}
