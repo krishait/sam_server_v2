@@ -1,0 +1,1416 @@
+package ctrl
+
+import (
+	"bytes"
+	"fmt"
+	"log"
+	"math/rand/v2"
+	"sync"
+	"time"
+
+	"samnet/internal/uproto"
+)
+
+// AccountSession represents one logged-in client account connected through a Gate.
+type AccountSession struct {
+	AccountID    []byte
+	AccountKey   string
+	GateSID      uint32
+	GateID       int32
+	UclientSid   uint32
+	RoleID       int64
+	ChannelID    int32
+	LoginIP      int32
+	DeviceUniqid []byte
+	IsGM         uint8
+	RoleSlots    []int64
+}
+
+// CachedRole caches NetRoleInfo + FriendList loaded via GetRoleInfo.
+type CachedRole struct {
+	Info      uproto.NetRoleInfo
+	Friends   uproto.FriendList
+	AccountID []byte
+}
+
+type oldPosInfo struct {
+	valid    bool
+	lineID   int32
+	worldTid int32
+	x        float32
+	y        float32
+	z        float32
+}
+
+// OnlineRole tracks an in-game role mapped to its Gate session and active GS Line.
+type OnlineRole struct {
+	RoleID        int64
+	AccountID     []byte
+	AccountKey    string
+	GateSID       uint32
+	GateID        int32
+	UclientSid    uint32
+	LineID        int32
+	Name          []byte
+	Level         uint8
+	VipLevel      uint8
+	Gender        uint8
+	Prof          uint8
+	OldPos        oldPosInfo
+	CurInstanceID uint32
+}
+
+// PendingLogin tracks a PlayerLogin / PlayerReLogin / line-switch waiting for PlayerLogin_Re from GS.
+type PendingLogin struct {
+	RoleID        int64
+	AccountID     []byte
+	GateSID       uint32
+	GateID        int32
+	UclientSid    uint32
+	LineID        int32
+	IsSwitch      bool
+	OldLineID     int32
+	SwitchReason  int32
+	SwitchAuxData []byte
+}
+
+// AccountManager manages active client accounts by accountID.
+type AccountManager struct {
+	mu   sync.RWMutex
+	byID map[string]*AccountSession
+}
+
+func newAccountManager() *AccountManager {
+	return &AccountManager{byID: make(map[string]*AccountSession)}
+}
+
+func (m *AccountManager) Get(aid []byte) *AccountSession {
+	m.mu.RLock()
+	s := m.byID[string(aid)]
+	m.mu.RUnlock()
+	return s
+}
+
+func (m *AccountManager) Count() int {
+	m.mu.RLock()
+	n := len(m.byID)
+	m.mu.RUnlock()
+	return n
+}
+
+func (m *AccountManager) Put(sess *AccountSession) *AccountSession {
+	m.mu.Lock()
+	old := m.byID[sess.AccountKey]
+	m.byID[sess.AccountKey] = sess
+	m.mu.Unlock()
+	return old
+}
+
+func (m *AccountManager) SetRoleSlots(aid []byte, slots []int64) {
+	m.mu.Lock()
+	if s := m.byID[string(aid)]; s != nil {
+		s.RoleSlots = append([]int64(nil), slots...)
+	}
+	m.mu.Unlock()
+}
+
+func (m *AccountManager) AppendRoleSlot(aid []byte, roleID int64) {
+	m.mu.Lock()
+	if s := m.byID[string(aid)]; s != nil {
+		for _, id := range s.RoleSlots {
+			if id == roleID {
+				m.mu.Unlock()
+				return
+			}
+		}
+		s.RoleSlots = append(s.RoleSlots, roleID)
+	}
+	m.mu.Unlock()
+}
+
+func (m *AccountManager) AttachRole(aid []byte, gateSID uint32, uclientSID uint32, roleID int64) {
+	m.mu.Lock()
+	if s := m.byID[string(aid)]; s != nil && s.GateSID == gateSID && s.UclientSid == uclientSID {
+		s.RoleID = roleID
+	}
+	m.mu.Unlock()
+}
+
+func (m *AccountManager) RemoveIfMatch(aid []byte, gateSID, uclientSID uint32) (*AccountSession, bool) {
+	key := string(aid)
+	m.mu.Lock()
+	s := m.byID[key]
+	if s != nil && s.GateSID == gateSID && s.UclientSid == uclientSID {
+		delete(m.byID, key)
+		m.mu.Unlock()
+		return s, true
+	}
+	m.mu.Unlock()
+	return nil, false
+}
+
+func (m *AccountManager) PopByGateSID(gateSID uint32) []*AccountSession {
+	m.mu.Lock()
+	var removed []*AccountSession
+	for k, s := range m.byID {
+		if s.GateSID == gateSID {
+			removed = append(removed, s)
+			delete(m.byID, k)
+		}
+	}
+	m.mu.Unlock()
+	return removed
+}
+
+// RoleInfoManager manages cached role profiles, pending logins, and online roles.
+type RoleInfoManager struct {
+	mu      sync.RWMutex
+	cached  map[int64]*CachedRole
+	online  map[int64]*OnlineRole
+	pending map[int64]*PendingLogin
+}
+
+func newRoleInfoManager() *RoleInfoManager {
+	return &RoleInfoManager{
+		cached:  make(map[int64]*CachedRole),
+		online:  make(map[int64]*OnlineRole),
+		pending: make(map[int64]*PendingLogin),
+	}
+}
+
+func (r *RoleInfoManager) SetCached(roleID int64, info uproto.NetRoleInfo, friends uproto.FriendList, aid []byte) {
+	r.mu.Lock()
+	cp := &CachedRole{
+		Info:      info,
+		Friends:   friends,
+		AccountID: bytes.Clone(aid),
+	}
+	if prev := r.cached[roleID]; prev != nil && len(cp.AccountID) == 0 {
+		cp.AccountID = prev.AccountID
+	}
+	r.cached[roleID] = cp
+	r.mu.Unlock()
+}
+
+func (r *RoleInfoManager) GetCached(roleID int64) (*CachedRole, bool) {
+	r.mu.RLock()
+	c, ok := r.cached[roleID]
+	r.mu.RUnlock()
+	return c, ok
+}
+
+func (r *RoleInfoManager) UpdateGameConfig(roleID int64, cfg []byte) {
+	r.mu.Lock()
+	if c := r.cached[roleID]; c != nil {
+		c.Info.GameConfig = bytes.Clone(cfg)
+	}
+	r.mu.Unlock()
+}
+
+func (r *RoleInfoManager) UpdateDeleteState(roleID int64, status int8, delTime int32) {
+	r.mu.Lock()
+	if c := r.cached[roleID]; c != nil {
+		c.Info.Status = status
+		c.Info.DeleteTime = delTime
+	}
+	r.mu.Unlock()
+}
+
+func (r *RoleInfoManager) SetLeague(roleID, leagueID int64, caste uint8) {
+	r.mu.Lock()
+	if c := r.cached[roleID]; c != nil {
+		c.Info.LeagueId = leagueID
+		c.Info.LeagueCaste = caste
+	}
+	r.mu.Unlock()
+}
+
+func (r *RoleInfoManager) SetPending(pl *PendingLogin) {
+	r.mu.Lock()
+	r.pending[pl.RoleID] = pl
+	r.mu.Unlock()
+}
+
+func (r *RoleInfoManager) PopPending(roleID int64) (*PendingLogin, bool) {
+	r.mu.Lock()
+	p, ok := r.pending[roleID]
+	if ok {
+		delete(r.pending, roleID)
+	}
+	r.mu.Unlock()
+	return p, ok
+}
+
+func (r *RoleInfoManager) SetOnline(o *OnlineRole) {
+	r.mu.Lock()
+	r.online[o.RoleID] = o
+	r.mu.Unlock()
+}
+
+func (r *RoleInfoManager) GetOnline(roleID int64) (*OnlineRole, bool) {
+	r.mu.RLock()
+	o, ok := r.online[roleID]
+	r.mu.RUnlock()
+	return o, ok
+}
+
+func (r *RoleInfoManager) FindOnlineByName(name []byte) (*OnlineRole, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, o := range r.online {
+		if bytes.Equal(o.Name, name) {
+			return o, true
+		}
+	}
+	return nil, false
+}
+
+func (r *RoleInfoManager) FindOnlineByAccount(aid []byte) (*OnlineRole, bool) {
+	key := string(aid)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, o := range r.online {
+		if o.AccountKey == key {
+			return o, true
+		}
+	}
+	return nil, false
+}
+
+func (r *RoleInfoManager) UpdateOnlineLine(roleID, lineID int64) {
+	r.mu.Lock()
+	if o := r.online[roleID]; o != nil {
+		o.LineID = int32(lineID)
+	}
+	r.mu.Unlock()
+}
+
+func (r *RoleInfoManager) OnRenameRole(roleID int64, newName []byte, renameTime uint16) {
+	r.mu.Lock()
+	if o := r.online[roleID]; o != nil {
+		o.Name = bytes.Clone(newName)
+	}
+	if c := r.cached[roleID]; c != nil {
+		c.Info.Name = bytes.Clone(newName)
+		c.Info.RenameTime = renameTime
+	}
+	r.mu.Unlock()
+}
+
+func (r *RoleInfoManager) SetOldPos(roleID int64, pos oldPosInfo, instID uint32) {
+	r.mu.Lock()
+	if o := r.online[roleID]; o != nil {
+		if pos.valid {
+			o.OldPos = pos
+		}
+		o.CurInstanceID = instID
+	}
+	r.mu.Unlock()
+}
+
+func (r *RoleInfoManager) SetCurInstanceID(roleID int64, instID uint32) {
+	r.mu.Lock()
+	if o := r.online[roleID]; o != nil {
+		o.CurInstanceID = instID
+	}
+	r.mu.Unlock()
+}
+
+func (r *RoleInfoManager) ClearOldPos(roleID int64) {
+	r.mu.Lock()
+	if o := r.online[roleID]; o != nil {
+		o.OldPos = oldPosInfo{}
+		o.CurInstanceID = 0
+	}
+	r.mu.Unlock()
+}
+
+func (r *RoleInfoManager) GetOldPos(roleID int64) (oldPosInfo, bool) {
+	r.mu.RLock()
+	var pos oldPosInfo
+	var ok bool
+	if o := r.online[roleID]; o != nil && o.OldPos.valid {
+		pos = o.OldPos
+		ok = true
+	}
+	r.mu.RUnlock()
+	return pos, ok
+}
+
+func (r *RoleInfoManager) RemoveOnline(roleID int64) (*OnlineRole, bool) {
+	r.mu.Lock()
+	o, ok := r.online[roleID]
+	if ok {
+		delete(r.online, roleID)
+	}
+	r.mu.Unlock()
+	return o, ok
+}
+
+func (r *RoleInfoManager) OnlineCount() int32 {
+	r.mu.RLock()
+	n := int32(len(r.online))
+	r.mu.RUnlock()
+	return n
+}
+
+func (r *RoleInfoManager) PopOnlineByGateSID(gateSID uint32) []*OnlineRole {
+	r.mu.Lock()
+	var removed []*OnlineRole
+	for id, o := range r.online {
+		if o.GateSID == gateSID {
+			removed = append(removed, o)
+			delete(r.online, id)
+		}
+	}
+	for id, pl := range r.pending {
+		if pl.GateSID == gateSID {
+			delete(r.pending, id)
+		}
+	}
+	r.mu.Unlock()
+	return removed
+}
+
+func (r *RoleInfoManager) PopOnlineByLine(lineID int32) []*OnlineRole {
+	r.mu.Lock()
+	var removed []*OnlineRole
+	for id, o := range r.online {
+		if o.LineID == lineID {
+			removed = append(removed, o)
+			delete(r.online, id)
+		}
+	}
+	for id, pl := range r.pending {
+		if pl.LineID == lineID {
+			delete(r.pending, id)
+		}
+	}
+	r.mu.Unlock()
+	return removed
+}
+
+func (s *Server) broadcastOnlineNum() {
+	n := s.roles.OnlineCount()
+	s.lines.BroadcastProto(uproto.TypePlayerOnlineNumNotify, &uproto.PlayerOnlineNumNotify{OnlineNumber: n}, 0)
+}
+
+// --- Auth RPCs from Gate ---
+
+func (s *Server) handleCommonAuth(p *PeerConn, xid uint32, body []byte) {
+	var req uproto.CommonAuthReq
+	if err := decodeProto(body, &req); err != nil {
+		s.authFail.Add(1)
+		_ = p.SendRPCResponse(uproto.TypeCommonAuth, xid, &uproto.CommonAuthRes{Retcode: -1})
+		return
+	}
+	if !s.cfg.ChannelAllowed(req.ChannelID) {
+		s.authFail.Add(1)
+		log.Printf("ctrl[auth] CommonAuth rejected channel=%d uid=%q", req.ChannelID, printableSafe(req.UID))
+		_ = p.SendRPCResponse(uproto.TypeCommonAuth, xid, &uproto.CommonAuthRes{Retcode: -1})
+		return
+	}
+	allow, _ := s.auth.VerifyCommonAuth(req.UID, req.Token, time.Now())
+	if !allow {
+		s.authFail.Add(1)
+		_ = p.SendRPCResponse(uproto.TypeCommonAuth, xid, &uproto.CommonAuthRes{Retcode: -1})
+		return
+	}
+	s.authOK.Add(1)
+	_ = p.SendRPCResponse(uproto.TypeCommonAuth, xid, &uproto.CommonAuthRes{
+		Retcode:   0,
+		Accountid: req.UID,
+	})
+}
+
+func (s *Server) handleMatrixPasswd(p *PeerConn, xid uint32, body []byte) {
+	var req uproto.MatrixPasswdReq
+	if err := decodeProto(body, &req); err != nil {
+		s.authFail.Add(1)
+		_ = p.SendRPCResponse(uproto.TypeMatrixPasswd, xid, &uproto.MatrixPasswdRes{Retcode: -1})
+		return
+	}
+	if !s.auth.AllowMatrix() {
+		s.authFail.Add(1)
+		log.Printf("ctrl[auth] MatrixPasswd rejected (allow_matrix=0) name=%q", printableSafe(req.Accountname))
+		_ = p.SendRPCResponse(uproto.TypeMatrixPasswd, xid, &uproto.MatrixPasswdRes{Retcode: -1})
+		return
+	}
+	s.authOK.Add(1)
+	_ = p.SendRPCResponse(uproto.TypeMatrixPasswd, xid, &uproto.MatrixPasswdRes{
+		Retcode:   0,
+		Accountid: req.Accountname,
+	})
+}
+
+func (s *Server) handleAccountLogin(p *PeerConn, xid uint32, body []byte) {
+	var req uproto.AccountLoginReq
+	if err := decodeProto(body, &req); err != nil {
+		_ = p.SendRPCResponse(uproto.TypeAccountLogin, xid, &uproto.AccountLoginRes{Retcode: -1})
+		return
+	}
+	if !s.cfg.ChannelAllowed(req.ChannelID) {
+		_ = p.SendRPCResponse(uproto.TypeAccountLogin, xid, &uproto.AccountLoginRes{Retcode: -1})
+		return
+	}
+
+	sess := &AccountSession{
+		AccountID:    bytes.Clone(req.Accountid),
+		AccountKey:   string(req.Accountid),
+		GateSID:      p.sid,
+		UclientSid:   req.UclientSid,
+		ChannelID:    req.ChannelID,
+		LoginIP:      req.LoginIP,
+		DeviceUniqid: bytes.Clone(req.DeviceUniqid),
+	}
+
+	old := s.acct.Put(sess)
+	if old != nil && (old.GateSID != p.sid || old.UclientSid != req.UclientSid) {
+		_ = s.gates.SendProtoToGate(old.GateSID, uproto.TypeKickoutAccount, &uproto.KickoutAccount{
+			Accountid:  old.AccountID,
+			UclientSid: old.UclientSid,
+			Cause:      32,
+		})
+		if old.RoleID > 0 {
+			if online, ok := s.roles.RemoveOnline(old.RoleID); ok {
+				s.lines.AddPlayer(online.LineID, -1)
+				s.lines.SendProtoToLine(online.LineID, uproto.TypePlayerOffline, &uproto.PlayerOffline{
+					Roleid:     online.RoleID,
+					Reason:     32,
+					GateID:     online.GateID,
+					UclientSid: online.UclientSid,
+				})
+				s.broadcastOnlineNum()
+			}
+		}
+	}
+
+	_ = p.SendRPCResponse(uproto.TypeAccountLogin, xid, &uproto.AccountLoginRes{
+		Retcode: 0,
+		IsGM:    sess.IsGM,
+	})
+	_ = p.SendProto(uproto.TypeOnlineAnnounce, &uproto.OnlineAnnounce{
+		Accountid:  req.Accountid,
+		UclientSid: req.UclientSid,
+		ClusterID:  s.cfg.ClusterID,
+	})
+}
+
+func (s *Server) handleGetLinePlayerLimit(p *PeerConn, xid uint32, body []byte) {
+	var req uproto.GetLinePlayerLimitReq
+	if err := decodeProto(body, &req); err == nil && req.GateID > 0 {
+		s.gates.BindGateID(req.GateID, p.sid)
+	}
+	_ = p.SendRPCResponse(uproto.TypeGetLinePlayerLimit, xid, &uproto.GetLinePlayerLimitRes{
+		Limits: s.lines.Limits(),
+	})
+}
+
+// --- Role list & CRUD ---
+
+func (s *Server) handleRoleList(p *PeerConn, body []byte) {
+	var req uproto.RoleList
+	if err := decodeProto(body, &req); err != nil {
+		return
+	}
+
+	var slots []int64
+	startIdx := int(req.Handle) + 1
+	if req.Handle == -1 {
+		startIdx = 0
+		resBytes, err := s.db.CallRPCSync(uproto.TypeGetAccount, &uproto.GetAccountReq{
+			Key: uproto.AccountID{Id: req.Accountid},
+		}, 10*time.Second)
+		if err == nil {
+			var accRes uproto.GetAccountRes
+			if decodeProto(resBytes, &accRes) == nil && accRes.Retcode == uproto.ErrSuccess {
+				slots = accRes.Value.Rolelist
+			}
+		}
+		s.acct.SetRoleSlots(req.Accountid, slots)
+	} else {
+		if sess := s.acct.Get(req.Accountid); sess != nil {
+			slots = sess.RoleSlots
+		}
+		if len(slots) == 0 {
+			resBytes, err := s.db.CallRPCSync(uproto.TypeGetAccount, &uproto.GetAccountReq{
+				Key: uproto.AccountID{Id: req.Accountid},
+			}, 10*time.Second)
+			if err == nil {
+				var accRes uproto.GetAccountRes
+				if decodeProto(resBytes, &accRes) == nil && accRes.Retcode == uproto.ErrSuccess {
+					slots = accRes.Value.Rolelist
+					s.acct.SetRoleSlots(req.Accountid, slots)
+				}
+			}
+		}
+	}
+
+	for idx := startIdx; idx < len(slots); idx++ {
+		rid := slots[idx]
+		if rid <= 0 {
+			continue
+		}
+		resBytes, err := s.db.CallRPCSync(uproto.TypeGetRoleInfo, &uproto.RoleId{Id: rid}, 10*time.Second)
+		if err != nil {
+			continue
+		}
+		var infoRes uproto.GetRoleInfoRes
+		if decodeProto(resBytes, &infoRes) != nil || infoRes.Retcode != uproto.ErrSuccess {
+			continue
+		}
+		if uint8(infoRes.Value.Status) == uproto.BaseStatusDeleted {
+			continue
+		}
+		s.roles.SetCached(rid, infoRes.Value, infoRes.Friends, req.Accountid)
+		_ = p.SendProto(uproto.TypeRoleListRe, &uproto.RoleListRe{
+			Result:     uproto.ErrSuccess,
+			Handle:     int32(idx),
+			Accountid:  req.Accountid,
+			UclientSid: req.UclientSid,
+			Roleinfo:   infoRes.Value,
+		})
+		return
+	}
+
+	_ = p.SendProto(uproto.TypeRoleListRe, &uproto.RoleListRe{
+		Result:     uproto.ErrSuccess,
+		Handle:     -1,
+		Accountid:  req.Accountid,
+		UclientSid: req.UclientSid,
+	})
+}
+
+func (s *Server) handleCreateRole(p *PeerConn, body []byte) {
+	var msg uproto.CreateRoleMsg
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	sess := s.acct.Get(msg.Accountid)
+	var chID int32
+	var dev []byte
+	if sess != nil {
+		chID = sess.ChannelID
+		dev = sess.DeviceUniqid
+	}
+	resBytes, err := s.db.CallRPCSync(uproto.TypeDBCreateRole, &uproto.DBCreateRoleReq{
+		Accountid:    msg.Accountid,
+		UclientId:    int32(msg.UclientSid),
+		ChannelId:    chID,
+		DeviceUniqid: dev,
+		Roleinfo:     msg.Roleinfo,
+	}, 10*time.Second)
+	if err != nil {
+		_ = p.SendProto(uproto.TypeCreateRoleRe, &uproto.CreateRoleReFull{
+			Result:     uproto.ErrCommunication,
+			UclientSid: msg.UclientSid,
+		})
+		return
+	}
+	var dbRes uproto.DBCreateRoleRes
+	if decodeProto(resBytes, &dbRes) != nil {
+		_ = p.SendProto(uproto.TypeCreateRoleRe, &uproto.CreateRoleReFull{
+			Result:     uproto.ErrDBDecode,
+			UclientSid: msg.UclientSid,
+		})
+		return
+	}
+	if dbRes.Retcode == uproto.ErrSuccess {
+		s.roles.SetCached(dbRes.Roleid, dbRes.Roleinfo, uproto.FriendList{}, msg.Accountid)
+		s.acct.AppendRoleSlot(msg.Accountid, dbRes.Roleid)
+	}
+	_ = p.SendProto(uproto.TypeCreateRoleRe, &uproto.CreateRoleReFull{
+		Result:     dbRes.Retcode,
+		Roleid:     dbRes.Roleid,
+		UclientSid: msg.UclientSid,
+		Roleinfo:   dbRes.Roleinfo,
+	})
+}
+
+func (s *Server) handleDeleteRole(p *PeerConn, body []byte) {
+	var msg uproto.DeleteRole
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	resBytes, err := s.db.CallRPCSync(uproto.TypeDBMarkRoleToDel, &uproto.RoleId{Id: msg.Roleid}, 10*time.Second)
+	if err != nil {
+		_ = p.SendProto(uproto.TypeDeleteRoleRe, &uproto.DeleteRoleRe{
+			Result:     uproto.ErrCommunication,
+			Roleid:     msg.Roleid,
+			UclientSid: msg.UclientSid,
+		})
+		return
+	}
+	var dbRes uproto.DBMarkRoleToDelRes
+	if decodeProto(resBytes, &dbRes) != nil {
+		_ = p.SendProto(uproto.TypeDeleteRoleRe, &uproto.DeleteRoleRe{
+			Result:     uproto.ErrDBDecode,
+			Roleid:     msg.Roleid,
+			UclientSid: msg.UclientSid,
+		})
+		return
+	}
+	if dbRes.Retcode == uproto.ErrSuccess {
+		s.roles.UpdateDeleteState(msg.Roleid, int8(uproto.BaseStatusDeleting), dbRes.DeleteTime)
+	}
+	_ = p.SendProto(uproto.TypeDeleteRoleRe, &uproto.DeleteRoleRe{
+		Result:     dbRes.Retcode,
+		Roleid:     msg.Roleid,
+		UclientSid: msg.UclientSid,
+		DeleteTime: dbRes.DeleteTime,
+	})
+}
+
+func (s *Server) handleUndoDeleteRole(p *PeerConn, body []byte) {
+	var msg uproto.UndoDeleteRole
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	resBytes, err := s.db.CallRPCSync(uproto.TypeDBUndoDeleteRole, &uproto.RoleId{Id: msg.Roleid}, 10*time.Second)
+	if err != nil {
+		_ = p.SendProto(uproto.TypeUndoDeleteRoleRe, &uproto.UndoDeleteRoleRe{
+			Result:     uproto.ErrCommunication,
+			Roleid:     msg.Roleid,
+			UclientSid: msg.UclientSid,
+		})
+		return
+	}
+	var dbRes uproto.RpcRetcode
+	if decodeProto(resBytes, &dbRes) != nil {
+		_ = p.SendProto(uproto.TypeUndoDeleteRoleRe, &uproto.UndoDeleteRoleRe{
+			Result:     uproto.ErrDBDecode,
+			Roleid:     msg.Roleid,
+			UclientSid: msg.UclientSid,
+		})
+		return
+	}
+	if dbRes.Retcode == uproto.ErrSuccess {
+		s.roles.UpdateDeleteState(msg.Roleid, int8(uproto.BaseStatusDefault), 0)
+	}
+	_ = p.SendProto(uproto.TypeUndoDeleteRoleRe, &uproto.UndoDeleteRoleRe{
+		Result:     dbRes.Retcode,
+		Roleid:     msg.Roleid,
+		UclientSid: msg.UclientSid,
+	})
+}
+
+// --- World entry / login / logout / status ---
+
+func (s *Server) ensureCachedRole(roleID int64) *CachedRole {
+	if c, ok := s.roles.GetCached(roleID); ok {
+		return c
+	}
+	resBytes, err := s.db.CallRPCSync(uproto.TypeGetRoleInfo, &uproto.RoleId{Id: roleID}, 10*time.Second)
+	if err != nil {
+		return nil
+	}
+	var infoRes uproto.GetRoleInfoRes
+	if decodeProto(resBytes, &infoRes) != nil || infoRes.Retcode != uproto.ErrSuccess {
+		return nil
+	}
+	s.roles.SetCached(roleID, infoRes.Value, infoRes.Friends, nil)
+	c, _ := s.roles.GetCached(roleID)
+	return c
+}
+
+func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
+	var msg uproto.PlayerLogin
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	s.gates.BindGateID(msg.GateID, p.sid)
+
+	lineID := s.lines.PickLine(msg.LineID)
+	if lineID <= 0 {
+		_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+			Result:     -1,
+			Roleid:     msg.Roleid,
+			UclientSid: msg.UclientSid,
+			GateID:     msg.GateID,
+		})
+		return
+	}
+
+	var aid []byte
+	if c := s.ensureCachedRole(msg.Roleid); c != nil {
+		aid = c.AccountID
+	}
+	s.roles.SetPending(&PendingLogin{
+		RoleID:     msg.Roleid,
+		AccountID:  aid,
+		GateSID:    p.sid,
+		GateID:     msg.GateID,
+		UclientSid: msg.UclientSid,
+		LineID:     lineID,
+	})
+
+	msg.LineID = lineID
+	if !s.lines.SendProtoToLine(lineID, uproto.TypePlayerLogin, &msg) {
+		s.roles.PopPending(msg.Roleid)
+		_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+			Result:     -1,
+			Roleid:     msg.Roleid,
+			UclientSid: msg.UclientSid,
+			GateID:     msg.GateID,
+		})
+	}
+}
+
+func (s *Server) handlePlayerReLogin(p *PeerConn, body []byte) {
+	var msg uproto.PlayerReLogin
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	s.gates.BindGateID(msg.GateID, p.sid)
+
+	lineID := s.lines.PickLine(msg.LineID)
+	if lineID <= 0 {
+		_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+			Result:     -1,
+			Roleid:     msg.Roleid,
+			UclientSid: msg.UclientSid,
+			GateID:     msg.GateID,
+		})
+		return
+	}
+
+	var aid []byte
+	if c := s.ensureCachedRole(msg.Roleid); c != nil {
+		aid = c.AccountID
+	}
+	s.roles.SetPending(&PendingLogin{
+		RoleID:     msg.Roleid,
+		AccountID:  aid,
+		GateSID:    p.sid,
+		GateID:     msg.GateID,
+		UclientSid: msg.UclientSid,
+		LineID:     lineID,
+	})
+
+	msg.LineID = lineID
+	if online, ok := s.roles.GetOnline(msg.Roleid); ok && online.LineID > 0 {
+		var worldTid int32
+		if c, ok := s.roles.GetCached(msg.Roleid); ok {
+			worldTid = c.Info.WorldTid
+		}
+		if !s.lines.SendProtoToLine(online.LineID, uproto.TypePlayerChangeLine, &uproto.PlayerChangeLine{
+			Roleid:     msg.Roleid,
+			UclientSid: msg.UclientSid,
+			LineID:     lineID,
+			WorldTid:   worldTid,
+			Reason:     0,
+		}) {
+			s.roles.PopPending(msg.Roleid)
+			_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+				Result:     -1,
+				Roleid:     msg.Roleid,
+				UclientSid: msg.UclientSid,
+				GateID:     msg.GateID,
+			})
+		}
+		return
+	}
+	if !s.lines.SendProtoToLine(lineID, uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid:     msg.Roleid,
+		LineID:     lineID,
+		GateID:     msg.GateID,
+		UclientSid: msg.UclientSid,
+	}) {
+		s.roles.PopPending(msg.Roleid)
+		_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+			Result:     -1,
+			Roleid:     msg.Roleid,
+			UclientSid: msg.UclientSid,
+			GateID:     msg.GateID,
+		})
+	}
+}
+
+func (s *Server) handlePlayerLoginRe(_ *PeerConn, lineID int32, body []byte) {
+	var msg uproto.PlayerLoginRe
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	pend, hasPend := s.roles.PopPending(msg.Roleid)
+	var gateSID uint32
+	var gateID = msg.GateID
+	var aid []byte
+	if hasPend {
+		gateSID = pend.GateSID
+		if gateID <= 0 {
+			gateID = pend.GateID
+		}
+		aid = pend.AccountID
+	} else if gp := s.gates.GetByGateID(msg.GateID); gp != nil {
+		gateSID = gp.sid
+	}
+
+	useLine := msg.SrcLineID
+	if useLine <= 0 && lineID > 0 {
+		useLine = lineID
+	}
+	msg.SrcLineID = useLine
+	if len(aid) == 0 {
+		if c, ok := s.roles.GetCached(msg.Roleid); ok {
+			aid = c.AccountID
+		}
+	}
+
+	if msg.Result != 0 {
+		log.Printf("ctrl[login] PlayerLoginRe failed role=%d result=%d line=%d switch=%v",
+			msg.Roleid, msg.Result, useLine, hasPend && pend.IsSwitch)
+	}
+
+	if hasPend && pend.IsSwitch {
+		if msg.Result == 0 {
+			if pend.OldLineID > 0 && pend.OldLineID != useLine {
+				s.lines.AddPlayer(pend.OldLineID, -1)
+				s.lines.AddPlayer(useLine, 1)
+			}
+			s.roles.mu.Lock()
+			if o := s.roles.online[msg.Roleid]; o != nil {
+				o.LineID = useLine
+				o.Level = msg.Level
+				o.VipLevel = msg.VipLevel
+				o.Gender = msg.Gender
+				o.Prof = msg.Prof
+			}
+			s.roles.mu.Unlock()
+			s.broadcastOnlineNum()
+		}
+		re := &uproto.PlayerChangeLineRe{
+			Retcode:    msg.Result,
+			Roleid:     msg.Roleid,
+			UclientSid: msg.UclientSid,
+			LineID:     useLine,
+			WorldPos:   uproto.UCoordinate{X: msg.X, Y: msg.Y, Z: msg.Z},
+			WorldTid:   msg.WorldTid,
+			Reason:     0,
+			AuxData:    nil,
+		}
+		if gateSID != 0 {
+			_ = s.gates.SendProtoToGate(gateSID, uproto.TypePlayerChangeLineRe, re)
+		} else if gateID > 0 {
+			_ = s.gates.SendProtoToGateID(gateID, uproto.TypePlayerChangeLineRe, re)
+		}
+		return
+	}
+
+	if msg.Result == 0 {
+		var name []byte
+		if c, ok := s.roles.GetCached(msg.Roleid); ok {
+			name = bytes.Clone(c.Info.Name)
+		}
+		s.roles.SetOnline(&OnlineRole{
+			RoleID:     msg.Roleid,
+			AccountID:  aid,
+			AccountKey: string(aid),
+			GateSID:    gateSID,
+			GateID:     gateID,
+			UclientSid: msg.UclientSid,
+			LineID:     useLine,
+			Name:       name,
+			Level:      msg.Level,
+			VipLevel:   msg.VipLevel,
+			Gender:     msg.Gender,
+			Prof:       msg.Prof,
+		})
+		s.acct.AttachRole(aid, gateSID, msg.UclientSid, msg.Roleid)
+		s.lines.AddPlayer(useLine, 1)
+		s.broadcastOnlineNum()
+	}
+
+	if gateSID != 0 {
+		_ = s.gates.SendProtoToGate(gateSID, uproto.TypePlayerLoginRe, &msg)
+	} else if gateID > 0 {
+		_ = s.gates.SendProtoToGateID(gateID, uproto.TypePlayerLoginRe, &msg)
+	}
+}
+
+func (s *Server) handleEnterWorld(p *PeerConn, body []byte) {
+	var msg uproto.EnterWorld
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	s.gates.BindGateID(msg.GateID, p.sid)
+
+	online, ok := s.roles.GetOnline(msg.Roleid)
+	if !ok {
+		return
+	}
+	if c, hasC := s.roles.GetCached(msg.Roleid); hasC && c.Info.RenameTime == 0 {
+		go s.sendRandomRoleNames(p, online.Gender, msg.UclientSid)
+	}
+	_ = s.lines.SendProtoToLine(online.LineID, uproto.TypeSetOfflineTime, &uproto.SetOfflineTime{
+		Roleid: msg.Roleid,
+		Time:   0,
+	})
+	_ = s.lines.SendProtoToLine(online.LineID, uproto.TypeEnterWorldEx, &msg)
+	_ = p.SendProto(uproto.TypePlayerStatusNotify, &uproto.PlayerStatusNotify{
+		Accountid:  online.AccountID,
+		Roleid:     msg.Roleid,
+		UclientSid: msg.UclientSid,
+		Flag:       1,
+	})
+	if s.postOffice != nil {
+		go s.postOffice.CheckMailOnLogin(msg.Roleid, p.sid, msg.UclientSid)
+	}
+	go s.onRoleLeagueOnline(msg.Roleid)
+}
+
+func (s *Server) handleStatusAnnounce(p *PeerConn, body []byte) {
+	var msg uproto.StatusAnnounce
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	if msg.Status != 0 {
+		return
+	}
+	sess, removed := s.acct.RemoveIfMatch(msg.Accountid, p.sid, msg.UclientSid)
+	if !removed || sess == nil || sess.RoleID <= 0 {
+		return
+	}
+	if online, ok := s.roles.RemoveOnline(sess.RoleID); ok {
+		s.onRoleLeagueOffline(sess.RoleID)
+		s.lines.AddPlayer(online.LineID, -1)
+		_ = s.lines.SendProtoToLine(online.LineID, uproto.TypePlayerOffline, &uproto.PlayerOffline{
+			Roleid:     online.RoleID,
+			Reason:     0,
+			GateID:     online.GateID,
+			UclientSid: online.UclientSid,
+		})
+		s.broadcastOnlineNum()
+	}
+}
+
+func (s *Server) handlePlayerLogoutFromGate(p *PeerConn, body []byte) {
+	var msg uproto.PlayerLogout
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	s.gates.BindGateID(msg.GateID, p.sid)
+	if online, ok := s.roles.GetOnline(msg.Roleid); ok {
+		_ = s.lines.SendProtoToLine(online.LineID, uproto.TypePlayerOffline, &uproto.PlayerOffline{
+			Roleid:     msg.Roleid,
+			Reason:     0,
+			GateID:     msg.GateID,
+			UclientSid: msg.UclientSid,
+		})
+	} else {
+		_ = p.SendFrame(uproto.TypePlayerLogout, body)
+	}
+}
+
+func (s *Server) handleSyncRoleData(body []byte) {
+	var msg uproto.SyncRoleData
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	s.roles.mu.Lock()
+	if o := s.roles.online[msg.Roleid]; o != nil {
+		o.Prof = msg.Prof
+		o.Level = msg.Level
+		o.VipLevel = msg.VipLevel
+	}
+	if c := s.roles.cached[msg.Roleid]; c != nil {
+		c.Info.Prof = msg.Prof
+		c.Info.Branch = msg.Branch
+		c.Info.Level = msg.Level
+		c.Info.WorldTid = msg.WorldTid
+		c.Info.LeagueContribution = msg.Contribution
+		c.Info.LeagueContributionTotal = msg.ContributionTotal
+	}
+	s.roles.mu.Unlock()
+}
+
+func (s *Server) handlePlayerLogoutFromLine(_ *PeerConn, body []byte) {
+	var msg uproto.PlayerLogout
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
+		s.onRoleLeagueOffline(msg.Roleid)
+		s.lines.AddPlayer(online.LineID, -1)
+		if len(online.AccountID) > 0 {
+			s.acct.AttachRole(online.AccountID, online.GateSID, online.UclientSid, 0)
+		}
+		s.broadcastOnlineNum()
+		_ = s.gates.SendToGate(online.GateSID, uproto.TypePlayerLogout, body)
+		return
+	}
+	if msg.GateID > 0 {
+		_ = s.gates.SendFrameToGateID(msg.GateID, uproto.TypePlayerLogout, body)
+	}
+}
+
+func (s *Server) handleDisconnectPlayerFromLine(_ *PeerConn, body []byte) {
+	var msg uproto.DisconnectPlayer
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
+		s.onRoleLeagueOffline(msg.Roleid)
+		s.lines.AddPlayer(online.LineID, -1)
+		if len(online.AccountID) > 0 {
+			s.acct.AttachRole(online.AccountID, online.GateSID, online.UclientSid, 0)
+		}
+		s.broadcastOnlineNum()
+		_ = s.gates.SendToGate(online.GateSID, uproto.TypeDisconnectPlayer, body)
+		return
+	}
+	if msg.GateID > 0 {
+		_ = s.gates.SendFrameToGateID(msg.GateID, uproto.TypeDisconnectPlayer, body)
+	}
+}
+
+func (s *Server) handlePlayerStatusSyncFromGate(p *PeerConn, body []byte) {
+	var msg uproto.PlayerStatusSync
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	s.gates.BindGateID(msg.GateID, p.sid)
+	targetLine := msg.LineID
+	if online, ok := s.roles.GetOnline(msg.Roleid); ok && online.LineID > 0 {
+		targetLine = online.LineID
+	}
+	if targetLine > 0 {
+		_ = s.lines.SendToLine(targetLine, uproto.TypePlayerStatusSync, body)
+	}
+}
+
+func (s *Server) handlePlayerStatusSyncFromLine(_ *PeerConn, body []byte) {
+	var msg uproto.PlayerStatusSync
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	if msg.Status == 0 {
+		if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
+			s.lines.AddPlayer(online.LineID, -1)
+			s.broadcastOnlineNum()
+			_ = s.gates.SendToGate(online.GateSID, uproto.TypePlayerStatusSync, body)
+			return
+		}
+	}
+	if online, ok := s.roles.GetOnline(msg.Roleid); ok {
+		_ = s.gates.SendToGate(online.GateSID, uproto.TypePlayerStatusSync, body)
+		return
+	}
+	if msg.GateID > 0 {
+		_ = s.gates.SendFrameToGateID(msg.GateID, uproto.TypePlayerStatusSync, body)
+	}
+}
+
+func (s *Server) handlePlayerOfflineRe(_ *PeerConn, body []byte) {
+	var msg uproto.PlayerOfflineRe
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
+		s.onRoleLeagueOffline(msg.Roleid)
+		s.lines.AddPlayer(online.LineID, -1)
+		s.broadcastOnlineNum()
+	}
+}
+
+// --- Profile / social info queries ---
+
+func (s *Server) handleGetGameConfig(p *PeerConn, body []byte) {
+	var msg uproto.GetGameConfig
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	var gc []byte
+	ret := int32(uproto.ErrSuccess)
+	if c := s.ensureCachedRole(msg.Roleid); c != nil {
+		gc = c.Info.GameConfig
+	} else {
+		ret = uproto.ErrDBNotFound
+	}
+	_ = p.SendProto(uproto.TypeGetGameConfigRe, &uproto.GetGameConfigRe{
+		Result:     ret,
+		Roleid:     msg.Roleid,
+		GameConfig: gc,
+		UclientSid: msg.UclientSid,
+	})
+}
+
+func (s *Server) handleSetGameConfig(p *PeerConn, body []byte) {
+	var msg uproto.SetGameConfig
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	resBytes, err := s.db.CallRPCSync(uproto.TypeUpdateRoleBase, &uproto.UpdateRoleBaseReq{
+		Roleid: msg.Roleid,
+		Data:   msg.GameConfig,
+	}, 10*time.Second)
+	ret := int32(uproto.ErrCommunication)
+	if err == nil {
+		var rpcRes uproto.RpcRetcode
+		if decodeProto(resBytes, &rpcRes) == nil {
+			ret = rpcRes.Retcode
+		}
+	}
+	if ret == uproto.ErrSuccess {
+		s.roles.UpdateGameConfig(msg.Roleid, msg.GameConfig)
+	}
+	_ = p.SendProto(uproto.TypeSetGameConfigRe, &uproto.SetGameConfigRe{
+		Result:     ret,
+		Roleid:     msg.Roleid,
+		UclientSid: msg.UclientSid,
+	})
+}
+
+func (s *Server) handleGetPlayerBaseInfo(p *PeerConn, body []byte) {
+	var msg uproto.GetPlayerBaseInfo
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	for _, pid := range msg.Playerlist {
+		c := s.ensureCachedRole(pid)
+		if c == nil {
+			_ = p.SendProto(uproto.TypeGetPlayerBaseInfoRe, &uproto.GetPlayerBaseInfoRe{
+				Retcode:    uproto.ErrDBNotFound,
+				Roleid:     msg.Roleid,
+				UclientSid: msg.UclientSid,
+				Player:     uproto.ElsePlayerBaseInfo{ID: pid},
+			})
+			continue
+		}
+		_ = p.SendProto(uproto.TypeGetPlayerBaseInfoRe, &uproto.GetPlayerBaseInfoRe{
+			Retcode:    uproto.ErrSuccess,
+			Roleid:     msg.Roleid,
+			UclientSid: msg.UclientSid,
+			Player: uproto.ElsePlayerBaseInfo{
+				Version:    1,
+				ID:         c.Info.Id,
+				Accountid:  c.AccountID,
+				Name:       c.Info.Name,
+				RenameTime: c.Info.RenameTime,
+				Gender:     c.Info.Gender,
+				Prof:       c.Info.Prof,
+				Branch:     c.Info.Branch,
+				SkinID:     c.Info.SkinId,
+				Weapon:     c.Info.Weapon,
+				SpouseID:   c.Info.SpouseId,
+				LeagueID:   c.Info.LeagueId,
+			},
+		})
+	}
+}
+
+func (s *Server) handleGetBlackList(p *PeerConn, body []byte) {
+	var msg uproto.GetBlackList
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	re := &uproto.GetBlackListRe{
+		Retcode:    uproto.ErrSuccess,
+		UclientSid: msg.UclientSid,
+	}
+	if c := s.ensureCachedRole(msg.Roleid); c != nil {
+		re.Value = c.Friends.Blacklist
+	}
+	_ = p.SendProto(uproto.TypeGetBlackListRe, re)
+}
+
+func (s *Server) handleGetEnemyList(p *PeerConn, body []byte) {
+	var msg uproto.GetEnemyList
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	re := &uproto.GetEnemyListRe{
+		Retcode:    uproto.ErrSuccess,
+		UclientSid: msg.UclientSid,
+	}
+	if c := s.ensureCachedRole(msg.Roleid); c != nil {
+		re.Value = c.Friends.Enemylist
+	}
+	_ = p.SendProto(uproto.TypeGetEnemyListRe, re)
+}
+
+func (s *Server) onGateDisconnectedCleanup(gateSID uint32) {
+	s.acct.PopByGateSID(gateSID)
+	removedRoles := s.roles.PopOnlineByGateSID(gateSID)
+	if len(removedRoles) == 0 {
+		return
+	}
+	for _, online := range removedRoles {
+		s.onRoleLeagueOffline(online.RoleID)
+		s.lines.AddPlayer(online.LineID, -1)
+		_ = s.lines.SendProtoToLine(online.LineID, uproto.TypePlayerOffline, &uproto.PlayerOffline{
+			Roleid:     online.RoleID,
+			Reason:     0,
+			GateID:     online.GateID,
+			UclientSid: online.UclientSid,
+		})
+	}
+	s.broadcastOnlineNum()
+}
+
+func (s *Server) onLineDisconnectedCleanup(lineID int32) {
+	if s.worlds != nil {
+		s.worlds.RemoveLine(lineID)
+	}
+	if s.insts != nil {
+		s.insts.RemoveLine(lineID)
+	}
+	removed := s.roles.PopOnlineByLine(lineID)
+	if len(removed) == 0 {
+		return
+	}
+	for _, online := range removed {
+		if len(online.AccountID) > 0 {
+			s.acct.AttachRole(online.AccountID, online.GateSID, online.UclientSid, 0)
+		}
+	}
+	s.broadcastOnlineNum()
+}
+
+func (s *Server) handleRenameRole(p *PeerConn, body []byte) {
+	var msg uproto.RenameRole
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	online, ok := s.roles.GetOnline(msg.Roleid)
+	if !ok {
+		_ = p.SendProto(uproto.TypeVDataEndSync, &uproto.VDataEndSync{
+			TID:     0,
+			Retcode: uproto.ErrGeneral,
+			Roleid:  msg.Roleid,
+			Vdata:   msg.Vdata,
+		})
+		return
+	}
+	oldName := bytes.Clone(online.Name)
+	if len(oldName) == 0 {
+		if c := s.ensureCachedRole(msg.Roleid); c != nil {
+			oldName = bytes.Clone(c.Info.Name)
+		}
+	}
+
+	if len(msg.NewName) < 2 || len(msg.NewName)%2 != 0 || len(msg.NewName) > 40 || bytes.Equal(msg.NewName, oldName) {
+		_ = s.gates.SendProtoToGate(online.GateSID, uproto.TypeRenameRoleRe, &uproto.RenameRoleRe{
+			Retcode:    uproto.ErrRoleDupliName,
+			Roleid:     msg.Roleid,
+			NewName:    msg.NewName,
+			UclientSid: online.UclientSid,
+		})
+		_ = p.SendProto(uproto.TypeVDataEndSync, &uproto.VDataEndSync{
+			TID:     0,
+			Retcode: uproto.ErrRoleDupliName,
+			Roleid:  msg.Roleid,
+			Vdata:   msg.Vdata,
+		})
+		return
+	}
+
+	res := uproto.DBRenameRoleRes{
+		Retcode: uproto.ErrCommunication,
+		Vdata:   msg.Vdata,
+	}
+	resBytes, err := s.db.CallRPCSync(uproto.TypeDBRenameRole, &uproto.DBRenameRoleReq{
+		Roleid:       msg.Roleid,
+		OldName:      oldName,
+		NewName:      msg.NewName,
+		Cash:         msg.Cash,
+		ItemTid:      msg.ItemTid,
+		ItemLocation: msg.ItemLocation,
+		RandomName:   msg.RandomName,
+		Vdata:        msg.Vdata,
+	}, 10*time.Second)
+	if err == nil {
+		var rpcRes uproto.DBRenameRoleRes
+		if decodeProto(resBytes, &rpcRes) == nil {
+			res = rpcRes
+		}
+	}
+
+	_ = p.SendProto(uproto.TypeVDataEndSync, &uproto.VDataEndSync{
+		TID:     0,
+		Retcode: res.Retcode,
+		Roleid:  msg.Roleid,
+		Vdata:   res.Vdata,
+	})
+	_ = s.gates.SendProtoToGate(online.GateSID, uproto.TypeRenameRoleRe, &uproto.RenameRoleRe{
+		Retcode:    res.Retcode,
+		Roleid:     msg.Roleid,
+		NewName:    msg.NewName,
+		UclientSid: online.UclientSid,
+	})
+	log.Printf("ctrl[rename] role=%d ret=%d rename_time=%d", msg.Roleid, res.Retcode, res.RenameTime)
+	if res.Retcode == uproto.ErrSuccess {
+		s.roles.OnRenameRole(msg.Roleid, msg.NewName, res.RenameTime)
+		_ = p.SendProto(uproto.TypeSyncRenameRoleInfo, &uproto.SyncRenameRoleInfo{
+			Roleid:     msg.Roleid,
+			OldName:    oldName,
+			NewName:    msg.NewName,
+			RenameTime: res.RenameTime,
+			CostCash:   res.CostCash,
+		})
+	}
+}
+
+var (
+	maleNameRoots   = []string{"Ares", "Drago", "Kai", "Leon", "Mars", "Orion", "Ragnar", "Sol", "Titan", "Eldar", "Zeus", "Lucius"}
+	femaleNameRoots = []string{"Aurora", "Aria", "Venus", "Iris", "Kali", "Lyra", "Mira", "Nova", "Selena", "Freya", "Alice", "Yuna"}
+	nameSuffixes    = []string{"", "on", "is", "ar", "el", "ir", "in", "o", "a", "u", "ey", "an"}
+)
+
+func (s *Server) sendRandomRoleNames(p *PeerConn, gender uint8, uclientSID uint32) {
+	if p == nil {
+		return
+	}
+	roots := maleNameRoots
+	if gender != 0 {
+		roots = femaleNameRoots
+	}
+	cands := make([][]byte, 0, 10)
+	seen := make(map[string]struct{}, 10)
+	for len(cands) < 10 {
+		root := roots[rand.IntN(len(roots))]
+		suf := nameSuffixes[rand.IntN(len(nameSuffixes))]
+		num := rand.IntN(900) + 100
+		candidate := fmt.Sprintf("%s%s%d", root, suf, num)
+		if _, exists := seen[candidate]; exists {
+			continue
+		}
+		seen[candidate] = struct{}{}
+		cands = append(cands, uproto.EncodeUTF16LE(candidate))
+	}
+
+	selected := cands
+	if s.db != nil {
+		if resBytes, err := s.db.CallRPCSync(uproto.TypeDBCheckRandomRoleName, &uproto.DBCheckRandomRoleNameReq{Names: cands}, 5*time.Second); err == nil {
+			var res uproto.DBCheckRandomRoleNameRes
+			if decodeProto(resBytes, &res) == nil && len(res.Indexes) > 0 {
+				avail := make([][]byte, 0, len(res.Indexes))
+				for _, idx := range res.Indexes {
+					if idx >= 0 && int(idx) < len(cands) {
+						avail = append(avail, cands[idx])
+					}
+				}
+				if len(avail) > 0 {
+					selected = avail
+				}
+			}
+		}
+	}
+
+	out := make([]uproto.RandomRoleName, len(selected))
+	for i, b := range selected {
+		out[i] = uproto.RandomRoleName{Name: b}
+	}
+	_ = p.SendProto(uproto.TypeGetRandomRoleNameRe, &uproto.GetRandomRoleNameRe{
+		Names:      out,
+		UclientSid: uclientSID,
+	})
+}
+
+func (s *Server) handleGetRandomRoleName(p *PeerConn, body []byte) {
+	var msg uproto.GetRandomRoleName
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	log.Printf("ctrl[randname] role=%d gender=%d count=%d", msg.Roleid, msg.Gender, 10)
+	s.sendRandomRoleNames(p, msg.Gender, msg.UclientSid)
+}

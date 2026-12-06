@@ -1,0 +1,3441 @@
+{
+  "AuctionBid": {
+    "size": 17,
+    "calls": []
+  },
+  "AuctionGet": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "CashNotify": {
+    "size": 17,
+    "calls": []
+  },
+  "ConfigGate": {
+    "size": 332,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SetUp",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::SetDataVersion",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::SetTaskVersion",
+      "UENET::ConfigGate_Re::ConfigGate_Re",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::GetVersion",
+      "UENET::PSessionManager::Send",
+      "UENET::ConfigGate_Re::~ConfigGate_Re",
+      "UENET::ConfigGate_Re::~ConfigGate_Re"
+    ]
+  },
+  "CreateRole": {
+    "size": 193,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "DeleteRole": {
+    "size": 140,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "Divorce_Re": {
+    "size": 126,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "EnterWorld": {
+    "size": 246,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SetOnline",
+      "UENET::LineServer::GetLineServerID",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::GateServer::SetAliveTime",
+      "UENET::PSessionManager::SetIgnore",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetFriends": {
+    "size": 183,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetMail_Re": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetMessage": {
+    "size": 115,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "LeagueSync": {
+    "size": 17,
+    "calls": []
+  },
+  "PublicChat": {
+    "size": 1136,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::RoleForbid::RoleForbid",
+      "UENET::SessionInfo::IsForbidChat",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::RoleForbid::RoleForbid",
+      "UENET::AnnounceForbidInfo::AnnounceForbidInfo",
+      "UENET::PSessionManager::Send",
+      "UENET::AnnounceForbidInfo::~AnnounceForbidInfo",
+      "UENET::RoleForbid::~RoleForbid",
+      "UENET::AnnounceForbidInfo::~AnnounceForbidInfo",
+      "UENET::RoleForbid::~RoleForbid",
+      "UENET::RoleForbid::~RoleForbid",
+      "UENET::RoleForbid::~RoleForbid",
+      "UENET::Timer::GetTime",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::DispatchProtocol",
+      "UENET::PublicChat_Re::PublicChat_Re",
+      "UENET::PSessionManager::Send",
+      "UENET::PublicChat_Re::~PublicChat_Re",
+      "UENET::PublicChat_Re::~PublicChat_Re",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::DispatchProtocol",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::DispatchProtocol",
+      "UENET::GateServer::PrivilegeCheck",
+      "UENET::Log::Log",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::DispatchProtocol"
+    ]
+  },
+  "SelectRole": {
+    "size": 896,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::CheckLineLimit",
+      "UENET::GateServer::SendErrorInfo",
+      "UENET::GateServer::SendErrorInfo",
+      "UENET::GateServer::SendErrorInfo",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::RpcDataVector<unsigned char",
+      "UENET::LineServer::GetLineServerID",
+      "UENET::PlayerLogin::PlayerLogin",
+      "UENET::RpcDataVector<unsigned char",
+      "UENET::RpcDataVector<unsigned char",
+      "UENET::PlayerLogin::~PlayerLogin",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::GateServer::SessionError",
+      "UENET::PlayerLogin::~PlayerLogin",
+      "UENET::PlayerLogin::~PlayerLogin"
+    ]
+  },
+  "TeamInvite": {
+    "size": 106,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "TeamPickup": {
+    "size": 17,
+    "calls": []
+  },
+  "TeamStatus": {
+    "size": 17,
+    "calls": []
+  },
+  "AuctionList": {
+    "size": 17,
+    "calls": []
+  },
+  "AuctionOpen": {
+    "size": 17,
+    "calls": []
+  },
+  "C2SLineData": {
+    "size": 17,
+    "calls": []
+  },
+  "ChangeCS_Re": {
+    "size": 809,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetRoleInfo",
+      "UENET::GateServer::ValidAccount",
+      "UENET::PSessionManager::Send",
+      "UENET::GateServer::SetReadyCloseTime",
+      "UENET::GateServer::GetSessionInfo",
+      "time@plt",
+      "UENET::SessionInfo::GetClientAddr",
+      "std::string::c_str",
+      "ChannelToLogName",
+      "UENET::GateServer::GetInstance",
+      "UENET::Log::FormatLog"
+    ]
+  },
+  "ChatMessage": {
+    "size": 17,
+    "calls": []
+  },
+  "DelEnemy_Re": {
+    "size": 96,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GLeagueSync": {
+    "size": 17,
+    "calls": []
+  },
+  "GetLineList": {
+    "size": 234,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::LineList::LineList",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::GetLineList",
+      "UENET::Log::Log",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::LineList::~LineList",
+      "UENET::LineList::~LineList"
+    ]
+  },
+  "JoinCamp_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "KeyExchange": {
+    "size": 1564,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::KeyExchange::GenerateKey",
+      "UENET::PSessionManager::SetOCrypt",
+      "UENET::LineList::LineList",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::GetLineList",
+      "UENET::Log::Trace",
+      "UENET::GateServer::SessionError",
+      "UENET::PSessionManager::Send",
+      "UENET::AccountLoginReq::AccountLoginReq",
+      "std::string::size",
+      "std::string::c_str",
+      "UENET::Rpc::Call",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::GateServer::SessionError",
+      "UENET::AccountLoginReq::~AccountLoginReq",
+      "UENET::AccountLoginReq::~AccountLoginReq",
+      "UENET::LineList::~LineList",
+      "UENET::LineList::~LineList"
+    ]
+  },
+  "LeagueExpel": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LineList_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "PingCounter": {
+    "size": 53,
+    "calls": [
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "PlayerLogin": {
+    "size": 17,
+    "calls": []
+  },
+  "PrivateChat": {
+    "size": 899,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::RoleForbid::RoleForbid",
+      "UENET::SessionInfo::IsForbidChat",
+      "UENET::RoleForbid::RoleForbid",
+      "UENET::AnnounceForbidInfo::AnnounceForbidInfo",
+      "UENET::PSessionManager::Send",
+      "UENET::AnnounceForbidInfo::~AnnounceForbidInfo",
+      "UENET::RoleForbid::~RoleForbid",
+      "UENET::AnnounceForbidInfo::~AnnounceForbidInfo",
+      "UENET::RoleForbid::~RoleForbid",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::DispatchProtocol",
+      "UENET::RoleForbid::~RoleForbid",
+      "UENET::RoleForbid::~RoleForbid",
+      "UENET::RLockGuard::RLockGuard",
+      "UENET::GateServer::GetRoleInfo",
+      "UENET::PSessionManager::Send",
+      "UENET::RLockGuard::~RLockGuard",
+      "UENET::RLockGuard::~RLockGuard"
+    ]
+  },
+  "RoleList_Re": {
+    "size": 521,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidAccount",
+      "UENET::StatusAnnounce::StatusAnnounce",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::StatusAnnounce::~StatusAnnounce",
+      "UENET::StatusAnnounce::~StatusAnnounce",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::GateServer::SetAliveTime",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "S2CLineData": {
+    "size": 262,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::RecordS2CGameDataSend",
+      "UENET::GateServer::ForbidS2C",
+      "UENET::LineData::LineData",
+      "UENET::PSessionManager::Send",
+      "UENET::LineData::~LineData",
+      "UENET::LineData::~LineData"
+    ]
+  },
+  "AddFriend_Re": {
+    "size": 144,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "AuctionClose": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "CheckNewMail": {
+    "size": 88,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "CreateLeague": {
+    "size": 17,
+    "calls": []
+  },
+  "DebugCommand": {
+    "size": 159,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::DebugCommand::HandleGMDebugCmd"
+    ]
+  },
+  "DelFriend_Re": {
+    "size": 144,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "EnterWorldEx": {
+    "size": 17,
+    "calls": []
+  },
+  "FriendStatus": {
+    "size": 148,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetArenaInfo": {
+    "size": 141,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "GetBlackList": {
+    "size": 183,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetEnemyList": {
+    "size": 183,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetExtraInfo": {
+    "size": 325,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::GetExtraInfo_Re::GetExtraInfo_Re",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::GetExtraInfo_Re::~GetExtraInfo_Re",
+      "UENET::GetExtraInfo_Re::~GetExtraInfo_Re",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetIntimeTop": {
+    "size": 150,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LeagueDemise": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LeagueGet_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueInvite": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LeagueRename": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LeagueResign": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LineRegister": {
+    "size": 1217,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::LineServer::GetInstance",
+      "UENET::WLockGuard::WLockGuard",
+      "std::map<int, UENET::LineServer::LineInfoEx, std::less<int",
+      "std::map<int, UENET::LineServer::LineInfoEx, std::less<int",
+      "std::_Rb_tree_iterator<std::pair<int const, UENET::LineServer::LineInfoEx",
+      "UENET::Log::Log",
+      "UENET::PSessionManager::CloseSession",
+      "UENET::LineServer::GetDataDataVersion",
+      "UENET::LineServer::GetDataStructVersion",
+      "UENET::LineServer::GetTaskDataVersion",
+      "UENET::LineServer::GetTaskStructVersion",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::IsDebugging",
+      "UENET::Log::Log",
+      "UENET::PSessionManager::CloseSession",
+      "UENET::CharsetConverter::conv_charset_g2u",
+      "UENET::LineServer::LineInfoEx::LineInfoEx",
+      "std::pair<int, UENET::LineServer::LineInfoEx",
+      "std::pair<int const, UENET::LineServer::LineInfoEx",
+      "std::map<int, UENET::LineServer::LineInfoEx, std::less<int",
+      "std::pair<int const, UENET::LineServer::LineInfoEx",
+      "std::pair<int, UENET::LineServer::LineInfoEx",
+      "UENET::LineServer::LineInfoEx::~LineInfoEx",
+      "UENET::LineServer::GetLineServerID",
+      "UENET::PSessionManager::Send",
+      "std::pair<int const, UENET::LineServer::LineInfoEx",
+      "std::pair<int, UENET::LineServer::LineInfoEx",
+      "UENET::LineServer::LineInfoEx::~LineInfoEx",
+      "UENET::WLockGuard::~WLockGuard",
+      "UENET::WLockGuard::~WLockGuard"
+    ]
+  },
+  "PlayerLogout": {
+    "size": 231,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::RoleLogout",
+      "UENET::PSessionManager::Send",
+      "UENET::GateServer::SetReadyCloseTime",
+      "UENET::PSessionManager::SetIgnore"
+    ]
+  },
+  "RemoteNotify": {
+    "size": 17,
+    "calls": []
+  },
+  "S2CBroadcast": {
+    "size": 17,
+    "calls": []
+  },
+  "S2CMulticast": {
+    "size": 356,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::RpcDataVector<UENET::Player",
+      "UENET::GateServer::RecordS2CGameDataSend",
+      "UENET::RpcDataVector<UENET::Player",
+      "UENET::RpcDataVector<UENET::Player",
+      "UENET::LineData::LineData",
+      "UENET::PSessionManager::Send",
+      "UENET::LineData::~LineData",
+      "UENET::LineData::~LineData",
+      "UENET::RpcDataVector<UENET::Player"
+    ]
+  },
+  "TeamAbdicate": {
+    "size": 124,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "TeamApply_Re": {
+    "size": 115,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "TeamLeave_Re": {
+    "size": 126,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "TokenRefresh": {
+    "size": 281,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidSid",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "VDataEndSync": {
+    "size": 17,
+    "calls": []
+  },
+  "AuctionBid_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "AuctionGet_Re": {
+    "size": 108,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "AuctionNotify": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "AuctionReOpen": {
+    "size": 17,
+    "calls": []
+  },
+  "ChatBroadCast": {
+    "size": 403,
+    "calls": [
+      "UENET::ChatMessage::ChatMessage",
+      "UENET::GateServer::GetInstance",
+      "UENET::RLockGuard::RLockGuard",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "UENET::ChatBroadCast::DispatchData::DispatchData",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "UENET::ChatBroadCast::DispatchData std::for_each<std::_Rb_tree_iterator<std::pair<long const, UENET::RoleData",
+      "UENET::ChatBroadCast::DispatchData::~DispatchData",
+      "UENET::ChatBroadCast::DispatchData::~DispatchData",
+      "UENET::ChatBroadCast::DispatchData::~DispatchData",
+      "UENET::RLockGuard::~RLockGuard",
+      "UENET::ChatMessage::~ChatMessage",
+      "UENET::RLockGuard::~RLockGuard",
+      "UENET::ChatMessage::~ChatMessage"
+    ]
+  },
+  "ChatMultiCast": {
+    "size": 280,
+    "calls": [
+      "UENET::RpcDataVector<UENET::Player",
+      "UENET::ChatMessage::ChatMessage",
+      "UENET::ChatMultiCast::DispatchData::DispatchData",
+      "UENET::RpcDataVector<UENET::Player",
+      "UENET::RpcDataVector<UENET::Player",
+      "UENET::ChatMessage::~ChatMessage",
+      "UENET::ChatMessage::~ChatMessage"
+    ]
+  },
+  "CommonCommand": {
+    "size": 17,
+    "calls": []
+  },
+  "ConfigGate_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "CreateRole_Re": {
+    "size": 116,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidSid",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "DelTempFriend": {
+    "size": 344,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::DelTempFriend_Re::DelTempFriend_Re",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::DelTempFriend_Re::~DelTempFriend_Re",
+      "UENET::DelTempFriend_Re::~DelTempFriend_Re",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "DeleteMail_Re": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "DeleteRole_Re": {
+    "size": 124,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "DismissLeague": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GIndoorBuy_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "GetFriends_Re": {
+    "size": 96,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetGameConfig": {
+    "size": 115,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "GetMessage_Re": {
+    "size": 94,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetNewMessage": {
+    "size": 115,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "GetSpreadInfo": {
+    "size": 166,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "HelpSacrifice": {
+    "size": 106,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "LeagueUpgrade": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "PlayerOffline": {
+    "size": 17,
+    "calls": []
+  },
+  "PlayerReLogin": {
+    "size": 17,
+    "calls": []
+  },
+  "PublicChat_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "RenameRole_Re": {
+    "size": 109,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::IsRoleOnGame",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "SelectRole_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "SetGameConfig": {
+    "size": 114,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "SyncHouseInfo": {
+    "size": 17,
+    "calls": []
+  },
+  "TeamInvite_Re": {
+    "size": 104,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "AddToBlackList": {
+    "size": 325,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::AddToBlackList_Re::AddToBlackList_Re",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::AddToBlackList_Re::~AddToBlackList_Re",
+      "UENET::AddToBlackList_Re::~AddToBlackList_Re",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "AuctionGetItem": {
+    "size": 17,
+    "calls": []
+  },
+  "AuctionList_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "AuctionOpen_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "ChatSingleCast": {
+    "size": 221,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::ChatMessage::ChatMessage",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::ChatMessage::~ChatMessage",
+      "UENET::ChatMessage::~ChatMessage"
+    ]
+  },
+  "CommonDataSync": {
+    "size": 17,
+    "calls": []
+  },
+  "CommonResponse": {
+    "size": 2203,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidSid",
+      "UENET::GateServer::GetSessionInfo",
+      "sprintf@plt",
+      "isprint@plt",
+      "isprint@plt",
+      "isspace@plt",
+      "isprint@plt",
+      "isspace@plt",
+      "std::set<unsigned int, std::less<unsigned int",
+      "UENET::GateServer::IsListening",
+      "std::set<unsigned int, std::less<unsigned int",
+      "UENET::GateServer::ExceedHalfloginLimit",
+      "std::set<unsigned int, std::less<unsigned int",
+      "UENET::Log::Trace",
+      "UENET::GateServer::StopListen",
+      "UENET::CommonAuthReq::CommonAuthReq",
+      "UENET::Rpc::Call",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::SessionError",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::CommonAuthReq::~CommonAuthReq",
+      "UENET::CommonAuthReq::~CommonAuthReq"
+    ]
+  },
+  "GHelpSacrifice": {
+    "size": 17,
+    "calls": []
+  },
+  "GetAllCampInfo": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetCampInfo_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetExpFromMail": {
+    "size": 17,
+    "calls": []
+  },
+  "GetMailList_Re": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::RpcData::RpcData",
+      "UENET::MailHeader::MailHeader",
+      "UENET::RpcDataVector<UENET::RoleItem",
+      "UENET::MailHeader::~MailHeader",
+      "UENET::RpcData::~RpcData"
+    ]
+  },
+  "GetTempFriends": {
+    "size": 150,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "HomeAuction_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "KeyReestablish": {
+    "size": 908,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::TriggerListen",
+      "UENET::GateServer::ValidSid",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "UENET::GateServer::ExceedAccountLimit",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "UENET::Log::Log",
+      "UENET::PSessionManager::CloseSession",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::PlayerIdentityMatchReq::PlayerIdentityMatchReq",
+      "UENET::Rpc::Call",
+      "UENET::PlayerIdentityMatchReq::~PlayerIdentityMatchReq",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::PlayerIdentityMatchReq::~PlayerIdentityMatchReq",
+      "UENET::PSessionManager::CloseSession",
+      "UENET::PSessionManager::ChangeState"
+    ]
+  },
+  "KickoutAccount": {
+    "size": 713,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::RLockGuard::RLockGuard",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::PSessionManager::CloseSession",
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidAccount",
+      "UENET::GateServer::SessionError",
+      "UENET::GateServer::SessionError",
+      "UENET::GateServer::SessionError",
+      "UENET::GateServer::SessionError",
+      "UENET::GateServer::SessionError",
+      "UENET::GateServer::SessionError",
+      "UENET::RLockGuard::~RLockGuard",
+      "UENET::RLockGuard::~RLockGuard"
+    ]
+  },
+  "LeagueExpel_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "OnlineAnnounce": {
+    "size": 561,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidAccount",
+      "UENET::Log::Trace",
+      "UENET::StatusAnnounce::StatusAnnounce",
+      "UENET::PSessionManager::Send",
+      "UENET::StatusAnnounce::~StatusAnnounce",
+      "UENET::StatusAnnounce::~StatusAnnounce",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "PlatformCancel": {
+    "size": 148,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "PlayerChangeCS": {
+    "size": 17,
+    "calls": []
+  },
+  "PlayerLogin_Re": {
+    "size": 531,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::SelectRole_Re::SelectRole_Re",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::PSessionManager::SetIgnore",
+      "UENET::GateServer::RoleLogin",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::SelectRole_Re::~SelectRole_Re",
+      "UENET::SelectRole_Re::~SelectRole_Re"
+    ]
+  },
+  "QueryNewNotify": {
+    "size": 115,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "ReceiveFlowers": {
+    "size": 17,
+    "calls": []
+  },
+  "SendFlowers_Re": {
+    "size": 94,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "SetOfflineTime": {
+    "size": 17,
+    "calls": []
+  },
+  "StatusAnnounce": {
+    "size": 17,
+    "calls": []
+  },
+  "SyncLeagueName": {
+    "size": 156,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "UENET::GateServer::GetInstance",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "std::_Rb_tree_iterator<std::pair<long const, UENET::RoleData",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "std::_Rb_tree_iterator<std::pair<long const, UENET::RoleData",
+      "std::_Rb_tree_iterator<std::pair<long const, UENET::RoleData"
+    ]
+  },
+  "SyncSocialInfo": {
+    "size": 17,
+    "calls": []
+  },
+  "TeamJoinMember": {
+    "size": 102,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "TeamLineNotify": {
+    "size": 106,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "TeamListNotify": {
+    "size": 132,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "UndoDeleteRole": {
+    "size": 140,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "UseGiftCard_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "WithdrawLeague": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "AgreeJoinLeague": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "AnnounceNewMail": {
+    "size": 98,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "ApplyJoinLeague": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "AuctionClose_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "ClientLogReport": {
+    "size": 315,
+    "calls": [
+      "UENET::Log::Trace",
+      "std::string::c_str",
+      "UENET::Log::Log"
+    ]
+  },
+  "CreateLeague_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GHomeMaidGet_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "GetArenaInfo_Re": {
+    "size": 227,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetBlackList_Re": {
+    "size": 104,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetCampRoleRank": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetEnemyList_Re": {
+    "size": 96,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetExtraInfo_Re": {
+    "size": 104,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetIntimeTop_Re": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetRoleBindInfo": {
+    "size": 142,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::DispatchProtocol"
+    ]
+  },
+  "HomeAccessQuery": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LeagueAddMember": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueBroadcast": {
+    "size": 17,
+    "calls": []
+  },
+  "LeagueDemise_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueInvite_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueRename_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueResign_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "MarryInfoNotify": {
+    "size": 17,
+    "calls": []
+  },
+  "PlayerEnterCamp": {
+    "size": 17,
+    "calls": []
+  },
+  "PlayerHeartBeat": {
+    "size": 239,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::Log::Trace",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::FindLine",
+      "UENET::PlayerStatusSync::PlayerStatusSync",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::PlayerStatusSync::~PlayerStatusSync",
+      "UENET::PlayerStatusSync::~PlayerStatusSync"
+    ]
+  },
+  "PreserveMail_Re": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "TeamAbdicate_Re": {
+    "size": 116,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "WorldChatReport": {
+    "size": 325,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::WorldChatReport_Re::WorldChatReport_Re",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::WorldChatReport_Re::~WorldChatReport_Re",
+      "UENET::WorldChatReport_Re::~WorldChatReport_Re",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "AllCampScoreSync": {
+    "size": 17,
+    "calls": []
+  },
+  "AuctionReOpen_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "DelFromBlackList": {
+    "size": 332,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::DelFromBlackList_Re::DelFromBlackList_Re",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::DelFromBlackList_Re::~DelFromBlackList_Re",
+      "UENET::DelFromBlackList_Re::~DelFromBlackList_Re",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "DelTempFriend_Re": {
+    "size": 144,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "DisconnectPlayer": {
+    "size": 237,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::RLockGuard::RLockGuard",
+      "UENET::GateServer::GetRoleInfo",
+      "UENET::PSessionManager::CloseSession",
+      "UENET::Log::Trace",
+      "UENET::RLockGuard::~RLockGuard",
+      "UENET::RLockGuard::~RLockGuard"
+    ]
+  },
+  "DismissLeague_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GHouseInfoGet_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "GIndoorUpdate_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "GMShutDownServer": {
+    "size": 199,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "UENET::GateServer::GetInstance",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "std::_Rb_tree_iterator<std::pair<long const, UENET::RoleData",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "std::_Rb_tree_iterator<std::pair<long const, UENET::RoleData",
+      "std::_Rb_tree_iterator<std::pair<long const, UENET::RoleData",
+      "UENET::Log::FormatLog",
+      "int_handler"
+    ]
+  },
+  "GetGameConfig_Re": {
+    "size": 94,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetMailAndFriend": {
+    "size": 115,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "GetMailAttach_Re": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetNewMessage_Re": {
+    "size": 94,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetPvpTopSpec_Re": {
+    "size": 94,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetSpreadInfo_Re": {
+    "size": 92,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HelpSacrifice_Re": {
+    "size": 115,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HomeAccessUpdate": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "InstanceEnter_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "Integral2Partner": {
+    "size": 17,
+    "calls": []
+  },
+  "JoinLeagueResult": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueAuditApply": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LeagueCommission": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LeagueSyncMember": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueUpgrade_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "NotifyNewMessage": {
+    "size": 128,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "PlatformRegister": {
+    "size": 180,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "PlayerChangeLine": {
+    "size": 17,
+    "calls": []
+  },
+  "PlayerStatusSync": {
+    "size": 17,
+    "calls": []
+  },
+  "RefreshRedPacket": {
+    "size": 17,
+    "calls": []
+  },
+  "RemoveEngagement": {
+    "size": 183,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "SetGameConfig_Re": {
+    "size": 127,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "TeamInstanceInfo": {
+    "size": 17,
+    "calls": []
+  },
+  "TeamMemberNotify": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "UnlockAuctionBar": {
+    "size": 17,
+    "calls": []
+  },
+  "ActivityChgNotify": {
+    "size": 17,
+    "calls": []
+  },
+  "AddFriendResponse": {
+    "size": 419,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::AddFriend_Re::AddFriend_Re",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::AddFriend_Re::~AddFriend_Re",
+      "UENET::AddFriend_Re::~AddFriend_Re",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "AddToBlackList_Re": {
+    "size": 104,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "AnnounceClusterid": {
+    "size": 17,
+    "calls": []
+  },
+  "AuctionGetItem_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "BindSpreadCode_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "BroadcastProtocol": {
+    "size": 747,
+    "calls": [
+      "UENET::CompactUINT::CompactUINT",
+      "UENET::CompactUINT::~CompactUINT",
+      "UENET::CompactUINT::~CompactUINT",
+      "UENET::Protocol::Create",
+      "UENET::GateServer::GetInstance",
+      "UENET::RLockGuard::RLockGuard",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "UENET::BroadcastProtocol::DispatchData::DispatchData",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "UENET::BroadcastProtocol::DispatchData std::for_each<std::_Rb_tree_iterator<std::pair<long const, UENET::RoleData",
+      "UENET::BroadcastProtocol::DispatchData::~DispatchData",
+      "UENET::BroadcastProtocol::DispatchData::~DispatchData",
+      "UENET::BroadcastProtocol::DispatchData::~DispatchData",
+      "UENET::RLockGuard::~RLockGuard",
+      "UENET::RLockGuard::~RLockGuard",
+      "UENET::Log::Log"
+    ]
+  },
+  "ChaosMazeEnter_Re": {
+    "size": 17,
+    "calls": [
+      "std::pair<bool, unsigned long",
+      "std::pair<bool, int"
+    ]
+  },
+  "ChargeAwardNotify": {
+    "size": 187,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GMSwitchWorldCtrl": {
+    "size": 17,
+    "calls": []
+  },
+  "GetAllCampInfo_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetLeagueActivity": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetPlayerBaseInfo": {
+    "size": 147,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "GetPlayerIDByName": {
+    "size": 87,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "GetRandomRoleName": {
+    "size": 185,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetTempFriends_Re": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HomeMaintainQuery": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "InstanceCreate_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "JoinCampToCentral": {
+    "size": 17,
+    "calls": []
+  },
+  "MultiSendProtocol": {
+    "size": 716,
+    "calls": [
+      "UENET::RpcDataVector<UENET::Player",
+      "UENET::CompactUINT::CompactUINT",
+      "UENET::CompactUINT::~CompactUINT",
+      "UENET::CompactUINT::~CompactUINT",
+      "UENET::Protocol::Create",
+      "UENET::RpcDataVector<UENET::Player",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::RpcDataVector<UENET::Player",
+      "UENET::Log::Log"
+    ]
+  },
+  "PayActivityNotify": {
+    "size": 17,
+    "calls": []
+  },
+  "PlatformCancel_Re": {
+    "size": 143,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "PlayerSendMail_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "QueryNewNotify_Re": {
+    "size": 94,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "SetLeagueActivity": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "SyncFurnitureInfo": {
+    "size": 17,
+    "calls": []
+  },
+  "SyncSelectWedding": {
+    "size": 17,
+    "calls": []
+  },
+  "TeamInstanceReset": {
+    "size": 98,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "TeamMessageNotify": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "UndoDeleteRole_Re": {
+    "size": 199,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::Log::Log",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidSid",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "UndoDismissLeague": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "WithdrawLeague_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "AgreeJoinLeague_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "AnnounceForbidInfo": {
+    "size": 104,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::PSessionManager::CloseSession"
+    ]
+  },
+  "ApplyJoinLeague_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "BlockPlayerMail_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GNormalHouseBuy_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "GTeamInstanceReset": {
+    "size": 17,
+    "calls": []
+  },
+  "GetCampRoleRank_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetChargeAwardInfo": {
+    "size": 186,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "GetClusterRoleList": {
+    "size": 352,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::RpcDataVector<UENET::AccountClusterInfo",
+      "UENET::Log::Log",
+      "UENET::GetClusterRoleList_Re::GetClusterRoleList_Re",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::GetClusterRoleList_Re::~GetClusterRoleList_Re",
+      "UENET::GetClusterRoleList_Re::~GetClusterRoleList_Re",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetEngagedResponse": {
+    "size": 134,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetLeagueApplyList": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetLeagueBriefInfo": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetLineShopOrderID": {
+    "size": 717,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::LineShopOrderIDReq::LineShopOrderIDReq",
+      "UENET::Rpc::Call",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GetLineShopOrderID_Re::GetLineShopOrderID_Re",
+      "UENET::PSessionManager::Send",
+      "UENET::GetLineShopOrderID_Re::~GetLineShopOrderID_Re",
+      "UENET::GetLineShopOrderID_Re::~GetLineShopOrderID_Re",
+      "UENET::LineShopOrderIDReq::~LineShopOrderIDReq",
+      "UENET::LineShopOrderIDReq::~LineShopOrderIDReq"
+    ]
+  },
+  "GetMarriedResponse": {
+    "size": 134,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetPlayerBriefInfo": {
+    "size": 147,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "GetPvpladderRecord": {
+    "size": 150,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetRoleBindInfo_Re": {
+    "size": 161,
+    "calls": [
+      "UENET::RpcDataVector<UENET::RoleBindDetail",
+      "UENET::RpcDataVector<UENET::RoleBindDetail",
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetWeddingIndex_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "LeagueImpeachApply": {
+    "size": 173,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LeagueModifyRights": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "NewApplyJoinLeague": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "NormalHouseListGet": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "NotifyLeagueInvite": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "OfflineObservation": {
+    "size": 17,
+    "calls": []
+  },
+  "PlatformTeamInvite": {
+    "size": 155,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "PlayerBindTryAward": {
+    "size": 17,
+    "calls": []
+  },
+  "PlayerEnterCamp_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "PlayerStatusNotify": {
+    "size": 159,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ForbidSessionChat"
+    ]
+  },
+  "SyncRenameRoleInfo": {
+    "size": 17,
+    "calls": []
+  },
+  "SyncSendFlowerInfo": {
+    "size": 17,
+    "calls": []
+  },
+  "TeamInstanceNotify": {
+    "size": 125,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "TeamNotifyAddVital": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "WorldChatReport_Re": {
+    "size": 128,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "AuctionOpenSelfShop": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "DelFromBlackList_Re": {
+    "size": 96,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GMSetLineServerAttr": {
+    "size": 17,
+    "calls": []
+  },
+  "GetAllMailAttach_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetLeagueMemberInfo": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetLeagueWarMapList": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetMailAndFriend_Re": {
+    "size": 94,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HomeAccessUpdate_Re": {
+    "size": 68,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HomeFurnitureBuy_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "HomeFurniturePut_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "InitCentralCampInfo": {
+    "size": 17,
+    "calls": []
+  },
+  "InviteAccountFriend": {
+    "size": 217,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LeagueAuditApply_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueCommission_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "NotifyLeagueKickout": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "PlatformRegister_Re": {
+    "size": 189,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "PlayerChangeLine_Re": {
+    "size": 513,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidUclientSid",
+      "UENET::WLockGuard::WLockGuard",
+      "UENET::GateServer::GetRoleInfo",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::PSessionManager::SetIgnore",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::GateServer::SetAliveTime",
+      "UENET::PSessionManager::SetIgnore",
+      "UENET::PSessionManager::Send",
+      "UENET::WLockGuard::~WLockGuard",
+      "UENET::WLockGuard::~WLockGuard"
+    ]
+  },
+  "QueryRedPacketBrief": {
+    "size": 109,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "RemoveEngagement_Re": {
+    "size": 126,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "UnlockAuctionBar_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "AcceptChargeAward_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "ClearCampRewardState": {
+    "size": 17,
+    "calls": []
+  },
+  "EnterReturnServer_Re": {
+    "size": 547,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidAccount",
+      "UENET::StatusAnnounce::StatusAnnounce",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::StatusAnnounce::~StatusAnnounce",
+      "UENET::StatusAnnounce::~StatusAnnounce",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::GateServer::SetAliveTime",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "FormMarriageRelation": {
+    "size": 17,
+    "calls": []
+  },
+  "FunctionSwitchNotify": {
+    "size": 17,
+    "calls": []
+  },
+  "GMSetUrgencyGameData": {
+    "size": 17,
+    "calls": []
+  },
+  "GetAccountInviteInfo": {
+    "size": 207,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetAllMapOwnerLeague": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetAuctionMailAttach": {
+    "size": 17,
+    "calls": []
+  },
+  "GetLeagueActivityCfg": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetLeagueActivity_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetPlayerBaseInfoCRC": {
+    "size": 17,
+    "calls": []
+  },
+  "GetPlayerBaseInfo_Re": {
+    "size": 100,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetPlayerIDByName_Re": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetRandomRoleName_Re": {
+    "size": 89,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HomeMaintainQuery_Re": {
+    "size": 67,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueRefuseAllApply": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LeagueSyncReputation": {
+    "size": 17,
+    "calls": []
+  },
+  "ModifyLeagueAnnounce": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "PlatformRegisterInfo": {
+    "size": 115,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "PlayerBindPartner_Re": {
+    "size": 139,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::GetRoleInfo",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "PlayerChangeWorld_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "PvpLadderEventNotify": {
+    "size": 17,
+    "calls": []
+  },
+  "QueryRedPacketDetail": {
+    "size": 105,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "SetAutoJoinLeagueCfg": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "SetLeagueActivity_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "SyncCreateLeagueInfo": {
+    "size": 17,
+    "calls": []
+  },
+  "SyncRenameLeagueInfo": {
+    "size": 17,
+    "calls": []
+  },
+  "TeamInstanceReset_Re": {
+    "size": 97,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "TeamMemberInfoNotify": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "UndoDismissLeague_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetClusterRoleList_Re": {
+    "size": 120,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetLeagueApplyList_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetLeagueBriefInfo_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetLineShopOrderID_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "GetPlayerBriefInfo_Re": {
+    "size": 100,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetPvpladderRecord_Re": {
+    "size": 94,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HomeAnnouncementQuery": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "HomeGetVisitorMessage": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "HomeSetVisitorMessage": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LeagueImpeachApply_Re": {
+    "size": 144,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueModifyCasteName": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LeagueModifyRights_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueSyncTaskCounter": {
+    "size": 17,
+    "calls": []
+  },
+  "NormalHouseListGet_Re": {
+    "size": 67,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "NotifyCachedEquipInfo": {
+    "size": 17,
+    "calls": []
+  },
+  "PlatformTeamInvite_Re": {
+    "size": 175,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "PlayerBindAwardNotify": {
+    "size": 17,
+    "calls": []
+  },
+  "PlayerOnlineNumNotify": {
+    "size": 17,
+    "calls": []
+  },
+  "SyncWeddingInvitation": {
+    "size": 17,
+    "calls": []
+  },
+  "TopTableRefreshNotify": {
+    "size": 17,
+    "calls": []
+  },
+  "AuctionListWithFilters": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "AuctionOpenSelfShop_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GMSetActivityAlgorithm": {
+    "size": 17,
+    "calls": []
+  },
+  "GPlatformRegisterJudge": {
+    "size": 17,
+    "calls": []
+  },
+  "GetLeagueBasicInfoList": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "GetLeagueMemberInfo_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetLeagueWarMapList_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HomeAnnouncementUpdate": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "HomeWorldOpenCountDown": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "InviteAccountFriend_Re": {
+    "size": 167,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueReputationNotify": {
+    "size": 17,
+    "calls": []
+  },
+  "PlayerSendRedPacket_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "QueryRedPacketBrief_Re": {
+    "size": 125,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::GetRoleInfo",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "SyncCoupleInfoToClient": {
+    "size": 126,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "AnnounceServerAttribute": {
+    "size": 96,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SetServerAttr"
+    ]
+  },
+  "GetAccountInviteInfo_Re": {
+    "size": 120,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetAllMapOwnerLeague_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetAuctionMailAttach_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetLeagueActivityCfg_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetPlayerBaseInfoCRC_Re": {
+    "size": 100,
+    "calls": [
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HomeFurnitureUpgrade_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "HomeOpenWorldListGet_Re": {
+    "size": 67,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueRefuseAllApply_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueTaskCounterNotify": {
+    "size": 17,
+    "calls": []
+  },
+  "ModifyLeagueAnnounce_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "PlatformRegisterInfo_Re": {
+    "size": 138,
+    "calls": [
+      "UENET::RpcDataVector<UENET::RegisterInfo",
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "QueryRedPacketDetail_Re": {
+    "size": 125,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::GetRoleInfo",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "SetAutoJoinLeagueCfg_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HomeAnnouncementQuery_Re": {
+    "size": 67,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HomeGetVisitorMessage_Re": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "LeagueModifyCasteName_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "AuctionListWithFilters_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "GetLeagueBasicInfoList_Re": {
+    "size": 99,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HomeAnnouncementUpdate_Re": {
+    "size": 67,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "HomeWorldOpenCountDown_Re": {
+    "size": 68,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "PlayerReceiveRedPacket_Re": {
+    "size": 17,
+    "calls": []
+  },
+  "AddPvpladderChallengeCount": {
+    "size": 17,
+    "calls": []
+  },
+  "GPlatformRandRegisterJudge": {
+    "size": 17,
+    "calls": []
+  },
+  "GHomeMaintainMoneyChange_Re": {
+    "size": 17,
+    "calls": [
+      "UENET::RpcData::RpcData",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "std::set<int, std::less<int",
+      "UENET::RpcData::~RpcData"
+    ]
+  },
+  "GMSetFightValueActThreshold": {
+    "size": 17,
+    "calls": []
+  },
+  "TeamNotifyResetInstanceTimes": {
+    "size": 65,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "PlatformTeamInviteRejectNotify": {
+    "size": 156,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "PlatformTeamInviteStatusNotify": {
+    "size": 190,
+    "calls": [
+      "UENET::RpcDataVector<UENET::PlatformMemberInfo",
+      "UENET::RpcDataVector<UENET::PlatformMemberInfo",
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "Rpc": {
+    "size": 415,
+    "calls": [
+      "UENET::Rpc::IsRequest",
+      "UENET::Rpc::ClrRequest",
+      "UENET::PSessionManager::Send",
+      "UENET::WLockGuard::WLockGuard",
+      "std::map<unsigned int, UENET::Rpc*, std::less<unsigned int",
+      "std::map<unsigned int, UENET::Rpc*, std::less<unsigned int",
+      "std::_Rb_tree_iterator<std::pair<unsigned int const, UENET::Rpc*",
+      "std::_Rb_tree_iterator<std::pair<unsigned int const, UENET::Rpc*",
+      "std::map<unsigned int, UENET::Rpc*, std::less<unsigned int",
+      "UENET::WLockGuard::~WLockGuard",
+      "UENET::WLockGuard::~WLockGuard"
+    ]
+  },
+  "Divorce": {
+    "size": 183,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "ReLogin": {
+    "size": 435,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::CheckLineLimit",
+      "UENET::GateServer::SendErrorInfo",
+      "UENET::GateServer::SendErrorInfo",
+      "UENET::GateServer::SendErrorInfo",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::LineServer::GetLineServerID",
+      "UENET::PlayerReLogin::PlayerReLogin",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::PSessionManager::SetIgnore",
+      "UENET::GateServer::SessionError",
+      "UENET::PlayerReLogin::~PlayerReLogin",
+      "UENET::PlayerReLogin::~PlayerReLogin"
+    ]
+  },
+  "CampSync": {
+    "size": 17,
+    "calls": []
+  },
+  "DelEnemy": {
+    "size": 332,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::DelEnemy_Re::DelEnemy_Re",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::DelEnemy_Re::~DelEnemy_Re",
+      "UENET::DelEnemy_Re::~DelEnemy_Re",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "JoinCamp": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "LineData": {
+    "size": 296,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SetAliveTime",
+      "UENET::GateServer::GetSessionInfo",
+      "UENET::GateServer::ForbidC2S",
+      "UENET::C2SLineData::C2SLineData",
+      "UENET::LineServer::GetInstance",
+      "UENET::LineServer::DispatchProtocol",
+      "UENET::C2SLineData::~C2SLineData",
+      "UENET::C2SLineData::~C2SLineData"
+    ]
+  },
+  "LineList": {
+    "size": 17,
+    "calls": []
+  },
+  "ProxyRpc": {
+    "size": 986,
+    "calls": [
+      "UENET::Rpc::IsRequest",
+      "UENET::Rpc::ClrRequest",
+      "UENET::Rpc::SetRequest",
+      "UENET::Rpc::ClrRequest",
+      "UENET::WLockGuard::WLockGuard",
+      "std::map<unsigned int, UENET::ProxyRpc*, std::less<unsigned int",
+      "std::map<unsigned int, UENET::ProxyRpc*, std::less<unsigned int",
+      "std::_Rb_tree_iterator<std::pair<unsigned int const, UENET::ProxyRpc*",
+      "std::_Rb_tree_iterator<std::pair<unsigned int const, UENET::ProxyRpc*",
+      "std::_Rb_tree_iterator<std::pair<unsigned int const, UENET::ProxyRpc*",
+      "std::pair<unsigned int, UENET::ProxyRpc*",
+      "std::pair<unsigned int const, UENET::ProxyRpc*",
+      "std::map<unsigned int, UENET::ProxyRpc*, std::less<unsigned int",
+      "UENET::WLockGuard::~WLockGuard",
+      "UENET::WLockGuard::~WLockGuard",
+      "UENET::WLockGuard::WLockGuard",
+      "std::map<unsigned int, UENET::ProxyRpc*, std::less<unsigned int",
+      "std::map<unsigned int, UENET::ProxyRpc*, std::less<unsigned int",
+      "std::_Rb_tree_iterator<std::pair<unsigned int const, UENET::ProxyRpc*",
+      "std::_Rb_tree_iterator<std::pair<unsigned int const, UENET::ProxyRpc*",
+      "std::map<unsigned int, UENET::ProxyRpc*, std::less<unsigned int",
+      "UENET::WLockGuard::~WLockGuard",
+      "UENET::WLockGuard::~WLockGuard",
+      "UENET::ProxyRpc::SendToSponsor"
+    ]
+  },
+  "Response": {
+    "size": 1088,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidSid",
+      "UENET::WLockGuard::WLockGuard",
+      "UENET::GateServer::GetSessionInfo",
+      "sprintf@plt",
+      "UENET::MatrixPasswdReq::MatrixPasswdReq",
+      "UENET::Rpc::Call",
+      "UENET::MatrixPasswdReq::~MatrixPasswdReq",
+      "std::set<unsigned int, std::less<unsigned int",
+      "UENET::MatrixPasswdReq::~MatrixPasswdReq",
+      "UENET::GateServer::IsListening",
+      "std::set<unsigned int, std::less<unsigned int",
+      "UENET::GateServer::ExceedHalfloginLimit",
+      "std::set<unsigned int, std::less<unsigned int",
+      "UENET::Log::Trace",
+      "UENET::GateServer::StopListen",
+      "UENET::WLockGuard::~WLockGuard",
+      "UENET::WLockGuard::~WLockGuard",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::SessionError",
+      "UENET::PSessionManager::ChangeState"
+    ]
+  },
+  "RoleList": {
+    "size": 365,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidAccount",
+      "UENET::Log::Trace",
+      "UENET::PSessionManager::CloseSession",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::PSessionManager::ChangeState",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "StatInfo": {
+    "size": 17,
+    "calls": []
+  },
+  "AddFriend": {
+    "size": 453,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::AddFriend_Re::AddFriend_Re",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::AddFriend_Re::~AddFriend_Re",
+      "UENET::AddFriend_Re::~AddFriend_Re",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "Challenge": {
+    "size": 17,
+    "calls": []
+  },
+  "DelFriend": {
+    "size": 340,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError",
+      "UENET::DelFriend_Re::DelFriend_Re",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send",
+      "UENET::DelFriend_Re::~DelFriend_Re",
+      "UENET::DelFriend_Re::~DelFriend_Re",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "ErrorInfo": {
+    "size": 17,
+    "calls": []
+  },
+  "KeepAlive": {
+    "size": 62,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SetAliveTime"
+    ]
+  },
+  "LeagueGet": {
+    "size": 82,
+    "calls": [
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol",
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::SessionError"
+    ]
+  },
+  "QueueInfo": {
+    "size": 165,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::GateServer::ValidAccount",
+      "UENET::GateServer::GetInstance",
+      "UENET::PSessionManager::Send"
+    ]
+  },
+  "RemoteLog": {
+    "size": 17,
+    "calls": [
+      "std::string::length",
+      "std::string::c_str"
+    ]
+  },
+  "TeamApply": {
+    "size": 106,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "TeamLeave": {
+    "size": 134,
+    "calls": [
+      "UENET::Log::Trace",
+      "UENET::GateServer::ValidRole",
+      "UENET::CtrlClient::GetInstance",
+      "UENET::CtrlClient::SendProtocol"
+    ]
+  },
+  "WorldChat": {
+    "size": 278,
+    "calls": [
+      "UENET::GateServer::GetInstance",
+      "UENET::RLockGuard::RLockGuard",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "UENET::WorldChat::DispatchData::DispatchData",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "std::map<long, UENET::RoleData, std::less<long",
+      "UENET::WorldChat::DispatchData std::for_each<std::_Rb_tree_iterator<std::pair<long const, UENET::RoleData",
+      "UENET::WorldChat::DispatchData::~DispatchData",
+      "UENET::WorldChat::DispatchData::~DispatchData",
+      "UENET::WorldChat::DispatchData::~DispatchData",
+      "UENET::RLockGuard::~RLockGuard",
+      "UENET::RLockGuard::~RLockGuard"
+    ]
+  }
+}

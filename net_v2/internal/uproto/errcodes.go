@@ -1,0 +1,97 @@
+package uproto
+
+import (
+	"encoding/binary"
+	"unicode/utf16"
+
+	"samnet/internal/gnet"
+)
+
+// Verified error and status constants from DWARF debug info of `db`.
+const (
+	ErrSuccess                  int32 = 0
+	ErrGeneral                  int32 = -1
+	ErrImpossible               int32 = -2
+	ErrTimeout                  int32 = 1
+	ErrCommunication            int32 = 2
+	ErrDBGetRoleInfo            int32 = 20
+	ErrCreateRole               int32 = 30
+	ErrDeleteRole               int32 = 31
+	ErrUndoDelRole              int32 = 32
+	ErrRoleList                 int32 = 35
+	ErrRoleForbid               int32 = 36
+	ErrInvalidRole              int32 = 38
+	ErrRoleDupliName            int32 = 40
+	ErrDeleteRoleLeagueChairman int32 = 41
+	ErrDBDecode                 int32 = 50
+	ErrDBNotFound               int32 = 51
+	ErrDBNullKey                int32 = 52
+	ErrDBDuplicateRecord        int32 = 53
+	ErrDBNoSpace                int32 = 54
+	ErrDBVerifyFailed           int32 = 55
+	ErrDBUnknown                int32 = 56
+	ErrDBAgain                  int32 = 57
+	ErrDBDisconnect             int32 = 58
+	ErrDBOverwrite              int32 = 59
+	ErrDataNotFind              int32 = 60
+
+	BaseStatusDefault  uint8 = 1
+	BaseStatusDeleting uint8 = 2
+	BaseStatusDeleted  uint8 = 4
+	BaseStatusFrozen   uint8 = 32
+)
+
+// DefaultRoleTable maps (prof-1)*2 + gender -> template roleid in base/detail/bag/task.
+var DefaultRoleTable = [12]int64{
+	16, 32, // prof 1 (male=16, female=32)
+	17, -1, // prof 2
+	18, 34, // prof 3
+	-1, 35, // prof 4
+	20, 36, // prof 5
+	-1, 37, // prof 6
+}
+
+func KeyI32(v int32) []byte {
+	var b [4]byte
+	binary.BigEndian.PutUint32(b[:], uint32(v))
+	return b[:]
+}
+
+func KeyI64(v int64) []byte {
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], uint64(v))
+	return b[:]
+}
+
+func KeyPairI32(hi, lo int32) []byte {
+	var b [8]byte
+	binary.BigEndian.PutUint32(b[0:4], uint32(hi))
+	binary.BigEndian.PutUint32(b[4:8], uint32(lo))
+	return b[:]
+}
+
+func KeyOctets(raw []byte) []byte {
+	w := gnet.NewWriter(len(raw) + 5)
+	w.Octets(raw)
+	return w.Bytes()
+}
+
+func DecodeUTF16LE(b []byte) string {
+	if len(b) < 2 {
+		return ""
+	}
+	u16 := make([]uint16, len(b)/2)
+	for i := range u16 {
+		u16[i] = binary.LittleEndian.Uint16(b[i*2 : i*2+2])
+	}
+	return string(utf16.Decode(u16))
+}
+
+func EncodeUTF16LE(s string) []byte {
+	u16 := utf16.Encode([]rune(s))
+	b := make([]byte, len(u16)*2)
+	for i, c := range u16 {
+		binary.LittleEndian.PutUint16(b[i*2:i*2+2], c)
+	}
+	return b
+}

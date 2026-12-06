@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAM DB Admin — Керування базою та серверами</title>
+<style>
+  :root {
+    --bg: #0f131a;
+    --panel: #171d27;
+    --panel2: #1d2532;
+    --border: #2a3446;
+    --text: #e6edf7;
+    --muted: #8ea0b8;
+    --accent: #3b82f6;
+    --accent2: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45;
+  }
+  header {
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    padding: 12px 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .brand { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 10px; }
+  .pill { padding: 3px 9px; border-radius: 999px; font-size: 12px; background: #133522; color: #4ade80; border: 1px solid #166534; }
+  .pill.warn { background: #3b2809; color: #fbbf24; border-color: #92400e; }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; }
+  nav button {
+    background: transparent; color: var(--muted); border: 1px solid transparent; padding: 7px 14px;
+    border-radius: 6px; cursor: pointer; font-weight: 500;
+  }
+  nav button.active { background: var(--accent); color: #fff; }
+  nav button:hover:not(.active) { background: var(--panel2); color: var(--text); }
+  main { max-width: 1320px; margin: 18px auto; padding: 0 18px 40px; }
+  section { display: none; }
+  section.active { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+  }
+  .card h3 { margin: 0 0 10px; font-size: 14px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .stat-val { font-size: 24px; font-weight: 700; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .cols2 { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 16px; }
+  @media (max-width: 960px) { .cols2 { grid-template-columns: 1fr; } }
+  input, select, textarea {
+    background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+    padding: 7px 10px; border-radius: 6px; font-size: 13px;
+  }
+  input[type="text"], input[type="number"], select, textarea { width: 100%; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field { margin-bottom: 10px; flex: 1; min-width: 180px; }
+  .btn {
+    background: var(--accent); color: #fff; border: none; padding: 8px 14px; border-radius: 6px;
+    cursor: pointer; font-weight: 600; font-size: 13px;
+  }
+  .btn.sec { background: var(--panel2); border: 1px solid var(--border); color: var(--text); }
+  .btn.ok { background: #16a34a; }
+  .btn.warn { background: #d97706; }
+  .btn.danger { background: #dc2626; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  tr:hover td { background: rgba(59,130,246,.07); }
+  tr.selected td { background: rgba(59,130,246,.18); }
+  pre {
+    background: #0a0d12; border: 1px solid var(--border); padding: 12px; border-radius: 8px;
+    overflow: auto; max-height: 360px; font-size: 12px; color: #cbd5e1;
+  }
+  .toast {
+    position: fixed; right: 18px; bottom: 18px; background: #1e293b; border: 1px solid var(--accent);
+    color: #fff; padding: 10px 16px; border-radius: 8px; display: none; z-index: 99; max-width: 440px;
+  }
+  .toast.err { border-color: var(--danger); background: #3b1219; }
+  .checks { display: flex; flex-wrap: wrap; gap: 10px; }
+  .checks label { display: flex; align-items: center; gap: 5px; margin: 0; color: var(--text); cursor: pointer; }
+  .checks input { width: auto; }
+  .muted { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span>SAM DB v2 Admin</span>
+    <span id="hdrBadge" class="pill">Перевірка...</span>
+  </div>
+  <nav id="tabs">
+    <button data-tab="dash" class="active">Дашборд</button>
+    <button data-tab="roles">Персонажі</button>
+    <button data-tab="leagues">Гільдії</button>
+    <button data-tab="transfer">Перенесення персонажів</button>
+    <button data-tab="merge">Об'єднання серверів</button>
+  </nav>
+</header>
+
+<main>
+  <!-- 1. DASHBOARD -->
+  <section id="tab-dash" class="active">
+    <div class="grid">
+      <div class="card"><h3>Активні сесії</h3><div class="stat-val" id="stSessions">-</div><div class="muted" id="stMeta">-</div></div>
+      <div class="card"><h3>Персонажів (base)</h3><div class="stat-val" id="stRoles">-</div><div class="muted" id="stAccs">-</div></div>
+      <div class="card"><h3>Розмір БД</h3><div class="stat-val" id="stSize">-</div><div class="muted" id="stDBPath">-</div></div>
+      <div class="card"><h3>Аптайм / Помилки</h3><div class="stat-val" id="stUptime">-</div><div class="muted" id="stUnk">-</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="row" style="justify-content:space-between">
+        <h3 style="margin:0">Керування SQLite та Бекапи</h3>
+        <div class="row" style="margin:0">
+          <button class="btn ok" onclick="doBackup()">Створити бекап зараз</button>
+          <button class="btn sec" onclick="doCheckpoint()">WAL Checkpoint</button>
+          <button class="btn sec" onclick="doRebuildIdx()">Оновити індекси</button>
+          <button class="btn sec" onclick="loadDash()">Оновити</button>
+        </div>
+      </div>
+      <div id="backupsList" class="muted" style="margin-top:8px">Завантаження бекапів...</div>
+    </div>
+
+    <div class="cols2">
+      <div class="card">
+        <h3>RPC / Протоколи</h3>
+        <div style="max-height:380px;overflow:auto">
+          <table><thead><tr><th>ID</th><th>Назва</th><th>Виклики</th><th>Помилки</th><th>Avg µs</th><th>Max µs</th></tr></thead><tbody id="tblProtos"></tbody></table>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Таблиці (31)</h3>
+        <div style="max-height:380px;overflow:auto">
+          <table><thead><tr><th>Таблиця</th><th>Записів</th></tr></thead><tbody id="tblCounts"></tbody></table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. ROLES & ACCOUNTS -->
+  <section id="tab-roles">
+    <div class="card" style="margin-bottom:14px">
+      <div class="row">
+        <input id="roleQuery" type="text" placeholder="Пошук за ніком, account_id або role_id..." style="max-width:340px" onkeydown="if(event.key==='Enter')searchRoles()">
+        <button class="btn" onclick="searchRoles()">Шукати</button>
+        <span class="muted" id="roleCount"></span>
+      </div>
+    </div>
+    <div class="cols2">
+      <div class="card">
+        <h3>Список персонажів</h3>
+        <div style="max-height:540px;overflow:auto">
+          <table>
+            <thead><tr><th>Role ID</th><th>Ім'я</th><th>Акаунт</th><th>Рівень</th><th>Проф</th><th>Статус</th></tr></thead>
+            <tbody id="tblRoles"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card" id="roleDetailCard">
+        <h3>Інспектор персонажа</h3>
+        <div id="roleDetailBody" class="muted">Оберіть персонажа зі списку ліворуч.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. LEAGUES -->
+  <section id="tab-leagues">
+    <div class="card" style="margin-bottom:14px">
+      <div class="row">
+        <input id="leagueQuery" type="text" placeholder="Пошук гільдії за назвою або ID..." style="max-width:320px" onkeydown="if(event.key==='Enter')loadLeagues()">
+        <button class="btn" onclick="loadLeagues()">Шукати</button>
+      </div>
+    </div>
+    <div class="cols2">
+      <div class="card">
+        <h3>Гільдії (Ліги)</h3>
+        <table><thead><tr><th>ID</th><th>Назва</th><th>Рівень</th><th>Учасників</th><th>Голова</th></tr></thead><tbody id="tblLeagues"></tbody></table>
+      </div>
+      <div class="card">
+        <h3>Деталі гільдії</h3>
+        <div id="leagueDetail" class="muted">Оберіть гільдію.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. TRANSFER -->
+  <section id="tab-transfer">
+    <div class="card" style="margin-bottom:16px">
+      <h3>Перенесення персонажів між серверами / БД</h3>
+      <div class="row">
+        <div class="field"><label>Вихідна БД (звідки)</label><select id="trSrcDB" onchange="loadTransferRoles()"></select></div>
+        <div class="field"><label>Цільова БД (куди)</label><select id="trDstDB"></select></div>
+        <div class="field"><label>Цільовий Account ID (опціонально)</label><input id="trDstAcc" type="text" placeholder="Порожньо = зберегти поточний акаунт"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>Конфлікт ніків</label>
+          <select id="trNamePolicy"><option value="suffix">Додати суфікс</option><option value="fail">Помилка при конфлікті</option></select>
+        </div>
+        <div class="field"><label>Суфікс імені</label><input id="trSuffix" type="text" value="_T"></div>
+        <div class="field"><label>Політика Role ID</label>
+          <select id="trIDPolicy"><option value="preserve_if_free">Зберегти ID якщо вільний</option><option value="always_realloc">Завжди новий ID</option></select>
+        </div>
+      </div>
+      <div class="row checks">
+        <label><input id="trClearLeague" type="checkbox" checked> Очистити гільдію</label>
+        <label><input id="trClearSpouse" type="checkbox" checked> Очистити шлюб</label>
+        <label><input id="trDeleteSrc" type="checkbox"> Перемістити (видалити з джерела)</label>
+        <label><input id="trAutoBackup" type="checkbox" checked> Авто-бекап перед записом</label>
+      </div>
+    </div>
+
+    <div class="cols2">
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h3 style="margin:0">Персонажі у вихідній БД</h3>
+          <input id="trRoleSearch" type="text" placeholder="Фільтр ніку/акаунта..." style="max-width:210px" onkeydown="if(event.key==='Enter')loadTransferRoles()">
+        </div>
+        <div style="max-height:360px;overflow:auto">
+          <table><thead><tr><th></th><th>ID</th><th>Нік</th><th>Акаунт</th><th>Рівень</th></tr></thead><tbody id="tblTrRoles"></tbody></table>
+        </div>
+      </div>
+      <div class="card">
+        <h3>План та виконання перенесення</h3>
+        <div class="row">
+          <button class="btn" onclick="runTransfer(true)">Попередній перегляд (Dry-Run)</button>
+          <button class="btn warn" onclick="runTransfer(false)">Виконати перенесення</button>
+        </div>
+        <pre id="trOut">Оберіть БД, відмітьте персонажів і натисніть «Попередній перегляд (Dry-Run)».</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. MERGE -->
+  <section id="tab-merge">
+    <div class="card" style="margin-bottom:16px">
+      <h3>Об'єднання серверів в одну базу даних (S1 + S2 → Merged DB)</h3>
+      <p class="muted">Вихідні бази не змінюються. Усі колізії RoleID, LeagueID та імен автоматично розв'язуються та перезаписуються в усіх 31 таблиці.</p>
+      <div class="row">
+        <div class="field"><label>Основна БД (Primary)</label><select id="mgPrimaryDB"></select></div>
+        <div class="field"><label>Додаткова БД (Secondary)</label><select id="mgSecondaryDB"></select></div>
+        <div class="field"><label>Тег суфіксу Secondary</label><input id="mgTag" type="text" value="S2"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>Політика конфлікту ніків</label>
+          <select id="mgNamePolicy">
+            <option value="suffix">Додати тег сервера (_S2)</option>
+            <option value="keep_higher_level">Залишити нік вищому рівню</option>
+          </select>
+        </div>
+        <div class="field"><label>Якщо на акаунті &gt; 8 персонажів</label>
+          <select id="mgOverflow">
+            <option value="keep_top_8">Залишити топ-8 за рівнем</option>
+            <option value="keep_all">Залишити всіх</option>
+          </select>
+        </div>
+        <div class="field"><label>Шлях вихідної об'єднаної БД</label><input id="mgOutputDB" type="text" value="/data/db_v2_test/merged.db"></div>
+      </div>
+      <div class="row">
+        <label style="margin:0;color:var(--muted)">Скинути світові таблиці (взяти порожніми):</label>
+        <div class="checks" id="mgResetBoxes"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" onclick="runMerge(true)">Аналіз об'єднання (Dry-Run)</button>
+        <button class="btn danger" onclick="runMerge(false)">Об'єднати сервери</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Звіт об'єднання</h3>
+      <pre id="mgOut">Налаштуйте БД вище та запустіть «Аналіз об'єднання (Dry-Run)».</pre>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const RESET_TABLES = ["house","homeinstance","auction","intimetop","tower","camp","centralcamp","redpacket","activitymirror"];
+let selectedRoleID = 0;
+
+function toast(msg, err=false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast' + (err ? ' err' : '');
+  el.style.display = 'block';
+  setTimeout(() => el.style.display = 'none', 4500);
+}
+
+async function api(url, opts={}) {
+  const r = await fetch(url, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || data.ok === false && data.error) {
+    throw new Error(data.error || ('HTTP ' + r.status));
+  }
+  return data;
+}
+
+document.getElementById('tabs').addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  const t = e.target.dataset.tab;
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b === e.target));
+  document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === 'tab-' + t));
+  if (t === 'dash') loadDash();
+  if (t === 'roles') searchRoles();
+  if (t === 'leagues') loadLeagues();
+  if (t === 'transfer' || t === 'merge') loadDBs();
+});
+
+function initResetBoxes() {
+  const c = document.getElementById('mgResetBoxes');
+  c.innerHTML = RESET_TABLES.map(t => `<label><input type="checkbox" value="${t}" checked> ${t}</label>`).join('');
+}
+
+async function loadDash() {
+  try {
+    const st = await api('/stats');
+    document.getElementById('hdrBadge').textContent = `ONLINE · ${st.active_sessions} сесій`;
+    document.getElementById('stSessions').textContent = st.active_sessions + ' / ' + st.total_sessions;
+    document.getElementById('stMeta').textContent = `cluster=${st.cluster_id} local=${st.local_id} game=${st.game_id}`;
+    const tc = st.table_counts || {};
+    document.getElementById('stRoles').textContent = Math.max(0, (tc.base || 0) - 1);
+    document.getElementById('stAccs').textContent = `Акаунтів: ${tc.account || 0}, Гільдій: ${tc.league || 0}`;
+    document.getElementById('stSize').textContent = st.db_size_bytes ? (st.db_size_bytes / 1048576).toFixed(2) + ' MB' : '-';
+    document.getElementById('stDBPath').textContent = st.db_path || '-';
+    document.getElementById('stUptime').textContent = st.uptime_s + 's';
+    const unkCnt = st.unknown_ids ? Object.keys(st.unknown_ids).length : 0;
+    document.getElementById('stUnk').textContent = `Невідомих ID: ${unkCnt}`;
+
+    const protos = st.protocols || [];
+    document.getElementById('tblProtos').innerHTML = protos.map(p =>
+      `<tr><td>${p.type_id}</td><td>${esc(p.name)}</td><td>${p.count}</td><td style="color:${p.errors?'#f87171':'#4ade80'}">${p.errors}</td><td>${p.avg_lat_us}</td><td>${p.max_lat_us}</td></tr>`
+    ).join('');
+
+    const keys = Object.keys(tc).sort();
+    document.getElementById('tblCounts').innerHTML = keys.map(k => `<tr><td>${k}</td><td>${tc[k]}</td></tr>`).join('');
+
+    const b = await api('/api/backups');
+    const files = b.files || [];
+    document.getElementById('backupsList').innerHTML = files.length
+      ? files.slice(0, 10).map(f => `<div>• <a style="color:#60a5fa" href="/api/backups/download?name=${encodeURIComponent(f.name)}">${esc(f.name)}</a> (${(f.size_bytes/1048576).toFixed(2)} MB, ${f.mod_time})</div>`).join('')
+      : 'Бекапів поки немає у ' + esc(b.dir || '');
+  } catch (e) {
+    document.getElementById('hdrBadge').textContent = 'ПОМИЛКА';
+    document.getElementById('hdrBadge').classList.add('warn');
+    toast(e.message, true);
+  }
+}
+
+async function doBackup() {
+  try { const r = await api('/api/backup', {method:'POST'}); toast('Бекап створено: ' + r.name); loadDash(); }
+  catch (e) { toast(e.message, true); }
+}
+async function doCheckpoint() {
+  try { await api('/api/checkpoint', {method:'POST'}); toast('WAL checkpoint виконано'); loadDash(); }
+  catch (e) { toast(e.message, true); }
+}
+async function doRebuildIdx() {
+  try { const r = await api('/api/rebuild-indexes', {method:'POST'}); toast(`Індекси оновлено: ${r.stats.roles} ролей, ${r.stats.accounts} акаунтів`); }
+  catch (e) { toast(e.message, true); }
+}
+
+async function searchRoles() {
+  try {
+    const q = document.getElementById('roleQuery').value;
+    const d = await api('/api/roles?limit=100&q=' + encodeURIComponent(q));
+    document.getElementById('roleCount').textContent = `Знайдено: ${d.total}`;
+    const items = d.items || [];
+    document.getElementById('tblRoles').innerHTML = items.map(r =>
+      `<tr class="${r.role_id===selectedRoleID?'selected':''}" style="cursor:pointer" onclick="inspectRole(${r.role_id})">
+        <td>${r.role_id}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.account_id)}</td><td>${r.level}</td><td>${r.prof}</td><td>${r.status}</td>
+      </tr>`
+    ).join('');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function inspectRole(id) {
+  selectedRoleID = id;
+  try {
+    const r = await api('/api/roles/' + id);
+    document.getElementById('roleDetailBody').innerHTML = `
+      <div class="row"><b>${esc(r.name)}</b> (ID: ${r.role_id}) · Акаунт: <code>${esc(r.account_id)}</code></div>
+      <div class="muted" style="margin-bottom:10px">Рівень: ${r.level} · Професія: ${r.prof} · БМ: ${r.fight_value} · Гільдія: ${r.league_id} · Позиція: world ${r.world_tid}</div>
+      <div class="card" style="background:var(--panel2);margin-bottom:10px">
+        <div>Золото (money): <b>${r.money}</b> · BindCash: <b>${r.bind_cash}</b> · Account CashAdd/Misc: <b>${r.account_cash.cash_add} / ${r.account_cash.cash_misc}</b></div>
+        <div class="muted">Інвентар: норм ${r.bag_counts.normal}, екіп ${r.bag_counts.equip}, вдягнуто ${r.bag_counts.equipment} · Друзів: ${r.friends_count} · Пошт: ${r.mails_count}</div>
+      </div>
+      <div class="card" style="background:var(--panel2);margin-bottom:10px">
+        <h3>Надіслати ігрову пошту</h3>
+        <div class="row">
+          <div class="field"><label>Тема</label><input id="mailTitle" type="text" value="Подарунок від адміністрації"></div>
+          <div class="field"><label>Золото (money)</label><input id="mailMoney" type="number" value="0"></div>
+          <div class="field"><label>Кристали (cash)</label><input id="mailCash" type="number" value="0"></div>
+        </div>
+        <div class="field"><label>Текст листа</label><input id="mailBody" type="text" value="Дякуємо за гру на нашому сервері!"></div>
+        <button class="btn ok" onclick="sendRoleMail(${r.role_id})">Надіслати пошту</button>
+      </div>
+      <div class="card" style="background:var(--panel2);margin-bottom:10px">
+        <h3>Валюта та Модерація</h3>
+        <div class="row">
+          <div class="field"><label>Зміна золота (+/-)</label><input id="curMoney" type="number" value="0"></div>
+          <div class="field"><label>Зміна BindCash (+/-)</label><input id="curBind" type="number" value="0"></div>
+          <div class="field"><label>Зміна CashMisc (+/-)</label><input id="curCash" type="number" value="0"></div>
+          <button class="btn" onclick="applyCurrency(${r.role_id})">Застосувати</button>
+        </div>
+        <div class="row">
+          <input id="renameVal" type="text" placeholder="Нове ім'я..." style="max-width:200px">
+          <button class="btn sec" onclick="renameRole(${r.role_id})">Перейменувати</button>
+          <button class="btn danger" onclick="forbidRole(${r.role_id}, true)">Бан 24г</button>
+          <button class="btn ok" onclick="forbidRole(${r.role_id}, false)">Розбан</button>
+        </div>
+      </div>
+    `;
+  } catch (e) { toast(e.message, true); }
+}
+
+async function sendRoleMail(id) {
+  try {
+    const r = await api(`/api/roles/${id}/mail`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        title: document.getElementById('mailTitle').value,
+        body: document.getElementById('mailBody').value,
+        money: Number(document.getElementById('mailMoney').value || 0),
+        cash: Number(document.getElementById('mailCash').value || 0),
+      })
+    });
+    toast(`Лист #${r.mail_id} надіслано гравцю ${id}`);
+    inspectRole(id);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function applyCurrency(id) {
+  try {
+    await api(`/api/roles/${id}/currency`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        money_delta: Number(document.getElementById('curMoney').value || 0),
+        bind_cash_delta: Number(document.getElementById('curBind').value || 0),
+        cash_misc_delta: Number(document.getElementById('curCash').value || 0),
+      })
+    });
+    toast('Валюту оновлено');
+    inspectRole(id);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function renameRole(id) {
+  try {
+    const newName = document.getElementById('renameVal').value;
+    await api(`/api/roles/${id}/rename`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({new_name:newName})});
+    toast('Персонажа перейменовано');
+    searchRoles(); inspectRole(id);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function forbidRole(id, ban) {
+  try {
+    await api(`/api/roles/${id}/${ban?'forbid':'unforbid'}`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({reason:'Admin action', seconds:86400})
+    });
+    toast(ban ? 'Бан застосовано' : 'Бан знято');
+    inspectRole(id);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function loadLeagues() {
+  try {
+    const q = document.getElementById('leagueQuery').value;
+    const d = await api('/api/leagues?q=' + encodeURIComponent(q));
+    document.getElementById('tblLeagues').innerHTML = (d.items||[]).map(l =>
+      `<tr style="cursor:pointer" onclick="inspectLeague(${l.league_id})"><td>${l.league_id}</td><td><b>${esc(l.name)}</b></td><td>${l.level}</td><td>${l.member_count}</td><td>${l.chairman_id}</td></tr>`
+    ).join('');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function inspectLeague(id) {
+  try {
+    const l = await api('/api/leagues/' + id);
+    document.getElementById('leagueDetail').innerHTML = `
+      <div><b>${esc(l.name)}</b> (ID ${l.league_id}, Lv.${l.level})</div>
+      <div class="muted" style="margin:6px 0">${esc(l.announce||'Без оголошення')}</div>
+      <table><thead><tr><th>RoleID</th><th>Нік</th><th>Lv</th><th>Ранг</th><th>Внесок</th></tr></thead>
+      <tbody>${(l.members||[]).map(m=>`<tr><td>${m.role_id}</td><td>${esc(m.name)}</td><td>${m.level}</td><td>${m.caste}</td><td>${m.contribution}</td></tr>`).join('')}</tbody></table>
+    `;
+  } catch (e) { toast(e.message, true); }
+}
+
+async function loadDBs() {
+  try {
+    const d = await api('/api/dbs');
+    const opts = (d.dbs||[]).map(db => `<option value="${esc(db.path)}">${esc(db.name)}${db.active?' (LIVE)':''} — ${(db.size_bytes/1048576).toFixed(2)} MB</option>`).join('');
+    ['trSrcDB','trDstDB','mgPrimaryDB','mgSecondaryDB'].forEach(id => {
+      const el = document.getElementById(id);
+      const prev = el.value;
+      el.innerHTML = opts;
+      if (prev) el.value = prev;
+    });
+    const dbs = d.dbs || [];
+    if (dbs.length > 1 && document.getElementById('trDstDB').selectedIndex === 0) document.getElementById('trDstDB').selectedIndex = 1;
+    if (dbs.length > 1 && document.getElementById('mgSecondaryDB').selectedIndex === 0) document.getElementById('mgSecondaryDB').selectedIndex = 1;
+    loadTransferRoles();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function loadTransferRoles() {
+  const db = document.getElementById('trSrcDB').value;
+  if (!db) return;
+  try {
+    const q = document.getElementById('trRoleSearch').value;
+    const d = await api(`/api/roles?limit=150&db=${encodeURIComponent(db)}&q=${encodeURIComponent(q)}`);
+    document.getElementById('tblTrRoles').innerHTML = (d.items||[]).map(r =>
+      `<tr><td><input type="checkbox" class="trRoleChk" value="${r.role_id}" style="width:auto"></td><td>${r.role_id}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.account_id)}</td><td>${r.level}</td></tr>`
+    ).join('');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function runTransfer(dryRun) {
+  const roleIDs = Array.from(document.querySelectorAll('.trRoleChk:checked')).map(c => Number(c.value));
+  if (!roleIDs.length) { toast('Оберіть хоча б одного персонажа', true); return; }
+  if (!dryRun && !confirm(`Виконати перенесення ${roleIDs.length} персонажів?`)) return;
+  try {
+    const payload = {
+      src_db_path: document.getElementById('trSrcDB').value,
+      dst_db_path: document.getElementById('trDstDB').value,
+      role_ids: roleIDs,
+      target_account_id: document.getElementById('trDstAcc').value.trim(),
+      name_conflict_policy: document.getElementById('trNamePolicy').value,
+      name_suffix: document.getElementById('trSuffix').value || '_T',
+      role_id_policy: document.getElementById('trIDPolicy').value,
+      clear_league: document.getElementById('trClearLeague').checked,
+      clear_spouse: document.getElementById('trClearSpouse').checked,
+      delete_from_source: document.getElementById('trDeleteSrc').checked,
+      auto_backup: document.getElementById('trAutoBackup').checked,
+    };
+    const rep = await api(dryRun ? '/api/transfer/preview' : '/api/transfer/execute', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    document.getElementById('trOut').textContent = JSON.stringify(rep, null, 2);
+    toast(dryRun ? 'Dry-Run аналіз готовий' : 'Перенесення завершено!');
+  } catch (e) { toast(e.message, true); }
+}
+
+async function runMerge(dryRun) {
+  const resetTables = Array.from(document.querySelectorAll('#mgResetBoxes input:checked')).map(c => c.value);
+  if (!dryRun && !confirm('Створити об\'єднану базу даних за вказаним шляхом?')) return;
+  try {
+    const payload = {
+      primary_db_path: document.getElementById('mgPrimaryDB').value,
+      secondary_db_paths: [document.getElementById('mgSecondaryDB').value],
+      secondary_tags: [document.getElementById('mgTag').value || 'S2'],
+      output_db_path: document.getElementById('mgOutputDB').value,
+      name_conflict_policy: document.getElementById('mgNamePolicy').value,
+      account_overflow_policy: document.getElementById('mgOverflow').value,
+      reset_world_tables: resetTables,
+      keep_primary_commondata: true,
+    };
+    const rep = await api(dryRun ? '/api/merge/preview' : '/api/merge/execute', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    document.getElementById('mgOut').textContent = JSON.stringify(rep, null, 2);
+    toast(dryRun ? 'Аналіз об\'єднання готовий' : 'Сервери успішно об\'єднано!');
+  } catch (e) { toast(e.message, true); }
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+initResetBoxes();
+loadDash();
+</script>
+</body>
+</html>
