@@ -654,10 +654,12 @@ func (h *Handler) onDBGetAuctionMailAttach(_ gnetsrv.Session, _ uint32, body []b
 		}
 		m := mb.SysMails[mailIdx]
 
-		if len(m.AttachObjs) > 0 && !insertMailItemsIntoBag(&req.Vdata.Bag, &res.Vdata.Bag, m.AttachObjs) {
-			res.Retcode = uint32(errMailBagFull)
-			res.Vdata = emptyDeltaVdata(&req.Vdata)
-			return nil
+		if len(m.AttachObjs) > 0 {
+			if inserted, fullLoc := insertMailItemsIntoBag(&req.Vdata.Bag, &res.Vdata.Bag, m.AttachObjs); !inserted {
+				res.Retcode = uint32(mailBagFullRetcode(fullLoc))
+				res.Vdata = emptyDeltaVdata(&req.Vdata)
+				return nil
+			}
 		}
 
 		req.Vdata.Bag.Money += m.AttachMoney

@@ -22,10 +22,17 @@ const (
 	mailAttrAttachRep      uint8 = 0x40
 	mailAttrAttachAll      uint8 = 0x7e
 
-	errMailBagFull    int32 = 0x37  // 55: single-mail claim bag full
-	errMailAllBagFull int32 = 0x132 // 306: bulk claim failed due to full bag
-	errMailAllPartial int32 = 0x133 // 307: bulk claim partial success, stopped on full bag
+	errMailBagFullNormal  int32 = 0x133 // 307: normal bag full
+	errMailBagFullEquip   int32 = 0x134 // 308: equip bag full
+	errMailBagFullServant int32 = 0x135 // 309: servant bag full
 )
+
+func mailBagFullRetcode(loc int32) int32 {
+	if loc >= 0 && loc <= 2 {
+		return errMailBagFullNormal + loc
+	}
+	return errMailBagFullNormal
+}
 
 func (h *Handler) registerMail() {
 	h.rpcHandlers[uproto.TypeDBSendMail] = h.onDBSendMail
@@ -279,11 +286,12 @@ type slotDeltaKey struct {
 
 // insertMailItemsIntoBag inserts attached items atomically into fullBag (stacking
 // matching items up to MaxCount, then allocating free slots in [0, capacity)).
-// On success, fullBag is updated and deltaBag receives only newly placed/modified
-// slots for VDataEndSync. On bag-full, neither bag is modified and false is returned.
-func insertMailItemsIntoBag(fullBag, deltaBag *uproto.RoleBag, items []uproto.RoleItem) bool {
+// On success, fullBag is updated, deltaBag receives only newly placed/modified
+// slots for VDataEndSync, and (true, -1) is returned. On bag-full, neither bag
+// is modified and (false, failedLocation) is returned.
+func insertMailItemsIntoBag(fullBag, deltaBag *uproto.RoleBag, items []uproto.RoleItem) (bool, int32) {
 	if len(items) == 0 {
-		return true
+		return true, -1
 	}
 	workNormal := cloneRoleItems(fullBag.NormalBackpack)
 	workEquip := cloneRoleItems(fullBag.EquipBackpack)
@@ -322,7 +330,7 @@ func insertMailItemsIntoBag(fullBag, deltaBag *uproto.RoleBag, items []uproto.Ro
 			continue
 		}
 		if capacity <= 0 {
-			return false
+			return false, rawItem.Location
 		}
 		slotIdx := make([]int, capacity)
 		for i := range slotIdx {
@@ -344,7 +352,9 @@ func insertMailItemsIntoBag(fullBag, deltaBag *uproto.RoleBag, items []uproto.Ro
 		}
 		maxStack := rawItem.MaxCount
 		if maxStack <= 0 {
-			maxStack = 1
+			// When template stack limit is unknown (MaxCount == 0), place the item in a single slot
+			// like legacy DBGetMailAttach::DoRequest so GS MakeItemEntry applies its data_base pile_limit.
+			maxStack = rawItem.TotalCount
 		}
 
 		// Legacy FetchMailAttach scans slots [0..capacity): stacks into compatible occupied
@@ -408,7 +418,7 @@ func insertMailItemsIntoBag(fullBag, deltaBag *uproto.RoleBag, items []uproto.Ro
 		}
 
 		if remTotal > 0 {
-			return false
+			return false, rawItem.Location
 		}
 	}
 
@@ -422,7 +432,7 @@ func insertMailItemsIntoBag(fullBag, deltaBag *uproto.RoleBag, items []uproto.Ro
 			upsertDeltaItem(deltaList, deltas[k])
 		}
 	}
-	return true
+	return true, -1
 }
 
 func applyVitalRoleData(tx *store.Tx, roleID int64, v *uproto.VitalRoleData) error {
@@ -646,10 +656,12 @@ func (h *Handler) onDBGetMailAttach(_ gnetsrv.Session, _ uint32, body []byte) ([
 		if m == nil {
 			return nil
 		}
-		if len(m.AttachObjs) > 0 && !insertMailItemsIntoBag(&req.Vdata.Bag, &res.Vdata.Bag, m.AttachObjs) {
-			res.Retcode = errMailBagFull
-			res.Vdata = emptyDeltaVdata(&req.Vdata)
-			return nil
+		if len(m.AttachObjs) > 0 {
+			if inserted, fullLoc := insertMailItemsIntoBag(&req.Vdata.Bag, &res.Vdata.Bag, m.AttachObjs); !inserted {
+				res.Retcode = mailBagFullRetcode(fullLoc)
+				res.Vdata = emptyDeltaVdata(&req.Vdata)
+				return nil
+			}
 		}
 
 		req.Vdata.Bag.Money += m.AttachMoney
@@ -744,6 +756,7 @@ func (h *Handler) onDBGetAllMailAttach(_ gnetsrv.Session, _ uint32, body []byte)
 		}
 		var totalCash int64
 		var bagFull bool
+		var fullLoc int32
 		claimTime := int64(h.Now())
 		claimSlice := func(mails []uproto.Mail, isSys bool) {
 			for i := range mails {
@@ -751,9 +764,14 @@ func (h *Handler) onDBGetAllMailAttach(_ gnetsrv.Session, _ uint32, body []byte)
 				if !mailHasAttachments(m) {
 					continue
 				}
-				if len(m.AttachObjs) > 0 && !insertMailItemsIntoBag(&req.Vdata.Bag, &res.Vdata.Bag, m.AttachObjs) {
-					bagFull = true
-					continue
+				if len(m.AttachObjs) > 0 {
+					if inserted, loc := insertMailItemsIntoBag(&req.Vdata.Bag, &res.Vdata.Bag, m.AttachObjs); !inserted {
+						if !bagFull {
+							bagFull = true
+							fullLoc = loc
+						}
+						continue
+					}
 				}
 				req.Vdata.Bag.Money += m.AttachMoney
 				req.Vdata.Bag.BindCash = addBindCashClamped(req.Vdata.Bag.BindCash, m.AttachBindCash)
@@ -787,11 +805,7 @@ func (h *Handler) onDBGetAllMailAttach(_ gnetsrv.Session, _ uint32, body []byte)
 		}
 		creditMailCashAndFillVdata(tx, req.Vdata.Accountid, totalCash, &res.Vdata)
 		if bagFull {
-			if len(res.MailIds) > 0 {
-				res.Retcode = errMailAllPartial
-			} else {
-				res.Retcode = errMailAllBagFull
-			}
+			res.Retcode = mailBagFullRetcode(fullLoc)
 		}
 		return nil
 	})

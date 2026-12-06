@@ -150,8 +150,8 @@ func TestDBGetMailAttachBagFullAtomicRollback(t *testing.T) {
 	}
 	var res uproto.DBGetMailAttachRes
 	_ = decodeMsg(rawRes, &res)
-	if res.Retcode != errMailBagFull {
-		t.Fatalf("expected bag full (%d), got %d", errMailBagFull, res.Retcode)
+	if res.Retcode != errMailBagFullNormal {
+		t.Fatalf("expected bag full (%d), got %d", errMailBagFullNormal, res.Retcode)
 	}
 	if res.Vdata.Bag.Money != 1000 || len(res.Vdata.Bag.NormalBackpack) != 0 {
 		t.Fatalf("expected untouched delta on bag full, got %+v", res.Vdata.Bag)
@@ -163,6 +163,59 @@ func TestDBGetMailAttachBagFullAtomicRollback(t *testing.T) {
 	})
 	if len(savedMB.SysMails[0].AttachObjs) != 1 || savedMB.SysMails[0].AttachMoney != 200 {
 		t.Fatalf("mail attachments must remain intact when bag is full: %+v", savedMB.SysMails[0])
+	}
+
+	// Equip bag full -> errMailBagFullEquip (0x134 = 308)
+	equipMailID, _ := DeliverSystemMail(st, 100001, "Admin", "FullEquip", "No room", 0, 0, 0, []uproto.RoleItem{
+		{Id: 9102, Location: 1, TotalCount: 1, MaxCount: 1},
+	})
+	rawEquipRes, err := h.HandleRPC(sess, uproto.TypeDBGetMailAttach, 12, encodeMsg(&uproto.DBGetMailAttachReq{
+		MailId: uproto.MailID{Roleid: 100001, MailId: equipMailID},
+		Vdata: uproto.VitalRoleData{
+			Accountid: []byte("acc_mail"),
+			Bag: uproto.RoleBag{
+				NormalCapacity: 10,
+				EquipCapacity:  1,
+				EquipBackpack: []uproto.RoleItem{
+					{Id: 7778, Location: 1, Pos: 0, TotalCount: 1, MaxCount: 1},
+				},
+			},
+		},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var equipRes uproto.DBGetMailAttachRes
+	_ = decodeMsg(rawEquipRes, &equipRes)
+	if equipRes.Retcode != errMailBagFullEquip {
+		t.Fatalf("expected equip bag full (%d), got %d", errMailBagFullEquip, equipRes.Retcode)
+	}
+
+	// Servant bag full -> errMailBagFullServant (0x135 = 309)
+	servMailID, _ := DeliverSystemMail(st, 100001, "Admin", "FullServant", "No room", 0, 0, 0, []uproto.RoleItem{
+		{Id: 9103, Location: 2, TotalCount: 1, MaxCount: 1},
+	})
+	rawServRes, err := h.HandleRPC(sess, uproto.TypeDBGetMailAttach, 13, encodeMsg(&uproto.DBGetMailAttachReq{
+		MailId: uproto.MailID{Roleid: 100001, MailId: servMailID},
+		Vdata: uproto.VitalRoleData{
+			Accountid: []byte("acc_mail"),
+			Bag: uproto.RoleBag{
+				NormalCapacity:  10,
+				EquipCapacity:   10,
+				ServantCapacity: 1,
+				ServantBackpack: []uproto.RoleItem{
+					{Id: 7779, Location: 2, Pos: 0, TotalCount: 1, MaxCount: 1},
+				},
+			},
+		},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var servRes uproto.DBGetMailAttachRes
+	_ = decodeMsg(rawServRes, &servRes)
+	if servRes.Retcode != errMailBagFullServant {
+		t.Fatalf("expected servant bag full (%d), got %d", errMailBagFullServant, servRes.Retcode)
 	}
 }
 
@@ -195,8 +248,8 @@ func TestDBGetAllMailAttachDedupDeltaAndPartialBagFull(t *testing.T) {
 	}
 	var res uproto.DBGetAllMailAttachRes
 	_ = decodeMsg(rawRes, &res)
-	if res.Retcode != errMailAllPartial {
-		t.Fatalf("expected partial retcode %d, got %d", errMailAllPartial, res.Retcode)
+	if res.Retcode != errMailBagFullNormal {
+		t.Fatalf("expected partial retcode %d, got %d", errMailBagFullNormal, res.Retcode)
 	}
 	if len(res.MailIds) != 2 || res.MailIds[0] != m1 || res.MailIds[1] != m2 {
 		t.Fatalf("expected claimed [%d, %d], got %v", m1, m2, res.MailIds)
@@ -303,5 +356,43 @@ func TestMailHeaderReceiverTimestampLifecycle(t *testing.T) {
 	_ = decodeMsg(attBytes, &attRes)
 	if attRes.Retcode != uproto.ErrSuccess || attRes.NewReceiver < 1_000_000_000 {
 		t.Fatalf("expected valid NewReceiver timestamp, got %+v", attRes)
+	}
+}
+
+func TestDBGetMailAttachZeroMaxCountUsesSingleSlot(t *testing.T) {
+	st, h, sess := openMailTestHandler(t)
+
+	mailID, err := DeliverSystemMail(st, 100001, "GM", "Medal", "Legacy MaxCount=0", 0, 0, 0, []uproto.RoleItem{
+		{Id: 3791, Location: 1, Pos: 0, TotalCount: 99, MaxCount: 0, Proctype: 0x20000010},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawRes, err := h.HandleRPC(sess, uproto.TypeDBGetMailAttach, 30, encodeMsg(&uproto.DBGetMailAttachReq{
+		MailId: uproto.MailID{Roleid: 100001, MailId: mailID},
+		Vdata: uproto.VitalRoleData{
+			Accountid: []byte("acc_mail"),
+			Bag: uproto.RoleBag{
+				NormalCapacity: 10,
+				EquipCapacity:  2,
+			},
+		},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res uproto.DBGetMailAttachRes
+	if err := decodeMsg(rawRes, &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Retcode != uproto.ErrSuccess {
+		t.Fatalf("expected ErrSuccess, got %d", res.Retcode)
+	}
+	if len(res.Vdata.Bag.EquipBackpack) != 1 ||
+		res.Vdata.Bag.EquipBackpack[0].Id != 3791 ||
+		res.Vdata.Bag.EquipBackpack[0].TotalCount != 99 ||
+		res.Vdata.Bag.EquipBackpack[0].Pos != 0 {
+		t.Fatalf("expected single equip slot with TotalCount=99, got %+v", res.Vdata.Bag.EquipBackpack)
 	}
 }

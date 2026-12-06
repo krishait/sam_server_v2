@@ -53,8 +53,9 @@ func (f *fakeIWEBLive) IWEBSettings() (string, string, string, int32, int32) {
 	return f.listen, f.baseData, "", 2, 520038
 }
 
-// writeTestDataBase writes a data_base.bytes with item 5001 (type 62, stack 999)
-// and equipment 7 (type 51, stack 1).
+// writeTestDataBase writes a data_base.bytes with item 5001 (type 62, stack 999),
+// equipment 7 (type 51, stack 1), taskdice 5002 (type 59, stack 20), mount equip 5003 (type 99, stack 5),
+// equipsoul 3021 (type 129, stack 50), medal 3791 (type 150, stack 9999), and servant equip 4230 (type 156, stack 10).
 func writeTestDataBase(t *testing.T, path string) {
 	t.Helper()
 	rec := func(id uint32, size, pileOff int, pile uint32) []byte {
@@ -69,15 +70,25 @@ func writeTestDataBase(t *testing.T, path string) {
 	}
 	var out bytes.Buffer
 	_ = binary.Write(&out, binary.LittleEndian, [2]uint32{1, 229089})
-	for dt := 1; dt <= 62; dt++ {
+	for dt := 1; dt <= 156; dt++ {
 		var id uint32
 		var blob []byte
 		size := 4
 		switch dt {
 		case 51:
 			id, size, blob = 7, 272, rec(7, 272, 0xf0, 1)
+		case 59:
+			id, size, blob = 5002, 460, rec(5002, 460, 0x1ac, 20)
 		case 62:
 			id, size, blob = 5001, 56, rec(5001, 56, 0x18, 999)
+		case 99:
+			id, size, blob = 5003, 112, rec(5003, 112, 0x50, 5)
+		case 129:
+			id, size, blob = 3021, 132, rec(3021, 132, 0x64, 50)
+		case 150:
+			id, size, blob = 3791, 108, rec(3791, 108, 0x4c, 9999)
+		case 156:
+			id, size, blob = 4230, 112, rec(4230, 112, 0x50, 10)
 		}
 		if blob == nil {
 			_ = binary.Write(&out, binary.LittleEndian, []int32{0, int32(size)})
@@ -194,6 +205,36 @@ func TestIWEBMailToPlayer(t *testing.T) {
 	// Item without resources (Iweb.php::mailItem); equipment goes to bag 1.
 	k.cmd("MailToPlayer", "title", "t", "context", "c", "playerid", "65538", "itemid", "7", "itemnum", "1")
 	mustHave(t, k.read(), `return="true"`)
+
+	// Essence types 59, 99, 129, 150, 156 must resolve Location and PileMax properly.
+	checks := []struct {
+		id      string
+		qty     string
+		wantID  int32
+		wantLoc int32
+		wantMax int32
+	}{
+		{"3791", "99", 3791, 1, 9999}, // DT 150 MEDAL_ESSENCE
+		{"3021", "10", 3021, 1, 50},   // DT 129 EQUIPSOUL_ESSENCE
+		{"4230", "3", 4230, 2, 10},    // DT 156 SERVANT_EQUIP_ESSENCE
+		{"5002", "5", 5002, 0, 20},    // DT 59 TASKDICE_ESSENCE
+		{"5003", "2", 5003, 0, 5},     // DT 99 MOUNT_EQUIP_ESSENCE
+	}
+	for _, tc := range checks {
+		mustHave(t, k.cmd("MailToPlayer", "title", "t", "context", "c", "playerid", "65538", "itemid", tc.id, "itemnum", tc.qty), `return="true"`)
+		mustHave(t, k.read(), `return="true"`)
+		var latestMB uproto.MailBox
+		_ = st.ReadTx(func(tx *store.Tx) error {
+			raw, _, _ := tx.Get("mailbox", uproto.KeyI64(65538))
+			return decodeMsg(raw, &latestMB)
+		})
+		last := latestMB.SysMails[len(latestMB.SysMails)-1]
+		if len(last.AttachObjs) != 1 || last.AttachObjs[0].Id != tc.wantID ||
+			last.AttachObjs[0].Location != tc.wantLoc || last.AttachObjs[0].MaxCount != tc.wantMax {
+			t.Fatalf("item %s attachment mismatch: got %+v (want id=%d loc=%d max=%d)",
+				tc.id, last.AttachObjs, tc.wantID, tc.wantLoc, tc.wantMax)
+		}
+	}
 
 	// Unknown item: refused at once, nothing stored.
 	mustHave(t, k.cmd("MailToPlayer", "title", "t", "context", "c", "playerid", "65538", "itemid", "999999", "itemnum", "1"),

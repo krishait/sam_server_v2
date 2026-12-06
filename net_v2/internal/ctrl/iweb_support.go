@@ -29,13 +29,31 @@ type ItemInfo struct {
 type ItemTable map[int32]ItemInfo
 
 // Data types of data_base.bytes, numbered like the sections of the file
-// (helper::getlocation and IWEBManager::get_item_pile_limit in the old ctrl).
+// (helper::getlocation and itemdataman::get_item_pile_limit in the legacy binaries).
 var (
 	itemLocation = map[int]int32{51: 1, 60: 1, 76: 1, 129: 1, 150: 1, 75: 2, 156: 2}
-	// Byte offset of the stack size inside the record of each item type.
-	itemPileOffset = map[int]int{51: 0xf0, 60: 0xe0, 62: 0x18, 63: 0x60, 75: 0x1c, 76: 0x1c, 77: 0x1c}
+	// Byte offset of pile_num_max inside the record of each item essence type.
+	itemPileOffset = map[int]int{
+		51:  0xf0,
+		56:  0x20,
+		57:  0x318,
+		58:  0x6c,
+		59:  0x1ac,
+		60:  0xe0,
+		61:  0x1c,
+		62:  0x18,
+		63:  0x60,
+		75:  0x1c,
+		76:  0x1c,
+		77:  0x1c,
+		99:  0x50,
+		129: 0x64,
+		137: 0x94,
+		150: 0x4c,
+		156: 0x50,
+	}
 	// Item types are looked up first, so a config record with the same id does not win.
-	itemTypesFirst = []int{51, 60, 62, 63, 75, 76, 77, 129, 150, 156}
+	itemTypesFirst = []int{51, 60, 62, 63, 75, 76, 77, 129, 150, 156, 56, 57, 58, 59, 61, 99, 137}
 )
 
 // LoadItemTable reads data_base.bytes: 8 byte header, then one section per data
