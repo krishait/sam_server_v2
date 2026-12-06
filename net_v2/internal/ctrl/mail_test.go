@@ -1,6 +1,7 @@
 package ctrl
 
 import (
+	"bytes"
 	"testing"
 
 	"samnet/internal/gnet"
@@ -155,5 +156,109 @@ func TestMailAttachAndClaimAllSendVDataEndSync(t *testing.T) {
 
 	if u := ds.ctrl.Stats()["unknown_ids"].(map[uint32]uint64); len(u) != 0 {
 		t.Fatalf("expected zero unknown_ids, got %v", u)
+	}
+}
+
+func TestPlayerSendMailUsesSenderNameNotReceiverName(t *testing.T) {
+	ds := startDualClusterStack(t, 2, false, "")
+	ic := []byte("0123456789abcdef")
+	oc := []byte("fedcba9876543210")
+
+	const aliceID = int64(4097)
+	const bobID = int64(8193)
+	seedCrossTestPlayer(t, ds.st, []byte("uid_alice"), aliceID, "Alice", 2)
+	seedCrossTestPlayer(t, ds.st, []byte("uid_bob"), bobID, "Bob", 2)
+	loginTestPlayer(t, ds, []byte("uid_alice"), aliceID, 2001, ic, oc)
+	loginTestPlayer(t, ds, []byte("uid_bob"), bobID, 2002, ic, oc)
+
+	// 1. Alice sends mail to Bob; client places recipient name in msg.Title and leaves SenderName empty.
+	_ = ds.line.pc.SendProto(uproto.TypePlayerSendMail, &uproto.PlayerSendMail{
+		Roleid:       aliceID,
+		UclientSid:   2001,
+		Receiver:     bobID,
+		Title:        uproto.EncodeUTF16LE("Bob"),
+		Context:      uproto.EncodeUTF16LE("hello bob"),
+		ReceiverName: uproto.EncodeUTF16LE("Bob"),
+		SenderName:   nil,
+	})
+
+	syncFr := waitCrossProto(t, ds.line, uproto.TypeVDataEndSync)
+	var syncMsg uproto.VDataEndSync
+	if err := syncMsg.Decode(gnet.NewReader(syncFr.payload)); err != nil {
+		t.Fatal(err)
+	}
+	if syncMsg.Retcode != uproto.ErrSuccess || syncMsg.Roleid != aliceID {
+		t.Fatalf("unexpected VDataEndSync: %+v", syncMsg)
+	}
+
+	reFr := waitCrossProto(t, ds.gate, uproto.TypePlayerSendMailRe)
+	var reMsg uproto.PlayerSendMailRe
+	if err := reMsg.Decode(gnet.NewReader(reFr.payload)); err != nil {
+		t.Fatal(err)
+	}
+	if reMsg.Retcode != uproto.ErrSuccess || reMsg.Receiver != bobID {
+		t.Fatalf("unexpected PlayerSendMailRe: %+v", reMsg)
+	}
+
+	// Wait for AnnounceNewMail on Bob's gate, then query GetMailList & GetMail as Bob.
+	annFr := waitCrossProto(t, ds.gate, uproto.TypeAnnounceNewMail)
+	var ann uproto.AnnounceNewMail
+	if err := ann.Decode(gnet.NewReader(annFr.payload)); err != nil || ann.Roleid != bobID || len(ann.MailIDs) != 1 {
+		t.Fatalf("unexpected AnnounceNewMail: err=%v msg=%+v", err, ann)
+	}
+
+	_ = ds.gate.pc.SendProto(uproto.TypeGetMailList, &uproto.GetMailList{
+		Roleid:     bobID,
+		UclientSid: 2002,
+	})
+	mlFr := waitCrossProto(t, ds.gate, uproto.TypeGetMailListRe)
+	var mlRe uproto.GetMailListRe
+	if err := mlRe.Decode(gnet.NewReader(mlFr.payload)); err != nil || len(mlRe.MailList) != 1 {
+		t.Fatalf("unexpected GetMailListRe: err=%v msg=%+v", err, mlRe)
+	}
+	aliceName := uproto.EncodeUTF16LE("Alice")
+	hdr := mlRe.MailList[0]
+	if hdr.Sender != aliceID || hdr.Receiver != bobID ||
+		!bytes.Equal(hdr.SenderName, aliceName) || !bytes.Equal(hdr.Title, aliceName) {
+		t.Fatalf("sender/receiver name mismatch in MailHeader: sender=%d recv=%d title=%x senderName=%x want=%x",
+			hdr.Sender, hdr.Receiver, hdr.Title, hdr.SenderName, aliceName)
+	}
+
+	_ = ds.gate.pc.SendProto(uproto.TypeGetMail, &uproto.GetMail{
+		Roleid:     bobID,
+		UclientSid: 2002,
+		MailID:     hdr.Id,
+	})
+	gmFr := waitCrossProto(t, ds.gate, uproto.TypeGetMailRe)
+	var gmRe uproto.GetMailRe
+	if err := gmRe.Decode(gnet.NewReader(gmFr.payload)); err != nil || gmRe.Retcode != uproto.ErrSuccess {
+		t.Fatalf("unexpected GetMailRe: err=%v msg=%+v", err, gmRe)
+	}
+	if !bytes.Equal(gmRe.Mail.Context, uproto.EncodeUTF16LE("hello bob")) ||
+		!bytes.Equal(gmRe.Mail.Header.SenderName, aliceName) ||
+		!bytes.Equal(gmRe.Mail.Header.Title, aliceName) {
+		t.Fatalf("unexpected GetMailRe content/names: %+v", gmRe.Mail)
+	}
+
+	// 2. Alice cannot send mail to self -> must return 0x12f and release VDataEndSync.
+	_ = ds.line.pc.SendProto(uproto.TypePlayerSendMail, &uproto.PlayerSendMail{
+		Roleid:       aliceID,
+		UclientSid:   2001,
+		Receiver:     aliceID,
+		Title:        aliceName,
+		Context:      uproto.EncodeUTF16LE("self"),
+		ReceiverName: aliceName,
+	})
+	selfSyncFr := waitCrossProto(t, ds.line, uproto.TypeVDataEndSync)
+	var selfSync uproto.VDataEndSync
+	_ = selfSync.Decode(gnet.NewReader(selfSyncFr.payload))
+	if selfSync.Retcode != 0x12f {
+		t.Fatalf("expected 0x12f VDataEndSync for self mail, got %d", selfSync.Retcode)
+	}
+	selfReFr := waitCrossProto(t, ds.gate, uproto.TypePlayerSendMailRe)
+	var selfRe uproto.PlayerSendMailRe
+	_ = selfRe.Decode(gnet.NewReader(selfReFr.payload))
+	if selfRe.Retcode != 0x12f {
+		t.Fatalf("expected 0x12f PlayerSendMailRe for self mail, got %d", selfRe.Retcode)
 	}
 }

@@ -475,6 +475,19 @@ func (h *Handler) onDBSendMail(_ gnetsrv.Session, _ uint32, body []byte) ([]byte
 		}
 
 		m := req.Mail
+		if m.Header.SenderType == 0 && m.Header.Sender > 0 && (len(m.Header.SenderName) == 0 || len(m.Header.Title) == 0) {
+			if sRaw, ok, _ := tx.Get("base", uproto.KeyI64(m.Header.Sender)); ok {
+				var sb uproto.RoleBase
+				if decodeMsg(sRaw, &sb) == nil && len(sb.Name) > 0 {
+					if len(m.Header.SenderName) == 0 {
+						m.Header.SenderName = sb.Name
+					}
+					if len(m.Header.Title) == 0 {
+						m.Header.Title = sb.Name
+					}
+				}
+			}
+		}
 		if m.Header.SendTime == 0 {
 			m.Header.SendTime = now
 		}

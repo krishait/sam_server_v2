@@ -1,6 +1,7 @@
 package ctrl
 
 import (
+	"bytes"
 	"time"
 
 	"samnet/internal/uproto"
@@ -337,16 +338,49 @@ func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, fromLine bool, body []by
 	if len(msg.Vdata) > 0 {
 		_ = decodeProto(msg.Vdata, &vd)
 	}
+	senderName := msg.SenderName
+	if online, ok := po.srv.roles.GetOnline(msg.Roleid); ok && len(online.Name) > 0 {
+		senderName = online.Name
+	} else if c, ok := po.srv.roles.GetCached(msg.Roleid); ok && len(c.Info.Name) > 0 {
+		senderName = c.Info.Name
+	}
+
+	const errMailSendSelf int32 = 0x12f // 303: cannot send mail to self
+	if (msg.Receiver > 0 && msg.Receiver == msg.Roleid) ||
+		(len(senderName) > 0 && len(msg.ReceiverName) > 0 && bytes.Equal(senderName, msg.ReceiverName)) {
+		re := &uproto.PlayerSendMailRe{
+			Retcode:      errMailSendSelf,
+			Roleid:       msg.Roleid,
+			UclientSid:   msg.UclientSid,
+			Receiver:     msg.Receiver,
+			AttachObjNum: msg.AttachObjNum,
+			AttachObjPos: msg.AttachObjPos,
+		}
+		if fromLine {
+			po.sendVDataEndSync(p, msg.Roleid, errMailSendSelf, uproto.VitalRoleData{})
+			po.sendGateOnly(msg.Roleid, uproto.TypePlayerSendMailRe, re)
+		} else {
+			po.replyGate(p, msg.Roleid, uproto.TypePlayerSendMailRe, re)
+		}
+		return
+	}
+
+	// Legacy PlayerSendMail::MakeMail stores the sender's character name in both
+	// Header.Title and Header.SenderName (client sends recipient name in msg.Title).
+	headerTitle := msg.Title
+	if len(senderName) > 0 {
+		headerTitle = senderName
+	}
 	dbReq := &uproto.DBSendMailReq{
 		Mail: uproto.Mail{
 			Header: uproto.MailHeader{
 				Sender:     msg.Roleid,
 				SenderType: 0,
 				Receiver:   msg.Receiver,
-				Title:      msg.Title,
+				Title:      headerTitle,
 				SendTime:   int32(time.Now().Unix()),
 				Attribute:  0x01,
-				SenderName: msg.SenderName,
+				SenderName: senderName,
 			},
 			Context: msg.Context,
 		},
