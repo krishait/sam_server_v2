@@ -351,9 +351,20 @@ func (s *Server) handlePlayerChangeWorld(p *PeerConn, curLineID int32, body []by
 		return
 	}
 
+	reason := int32(changeLineReasonWorld)
 	var uclientSID uint32
+	var fromWorld int32
+	var fromPos uproto.UCoordinate
 	if online, ok := s.roles.GetOnline(msg.Roleid); ok {
 		uclientSID = online.UclientSid
+		if online.OldPos.valid {
+			fromWorld = online.OldPos.worldTid
+			fromPos = uproto.UCoordinate{X: online.OldPos.x, Y: online.OldPos.y, Z: online.OldPos.z}
+		}
+	}
+	if s.chaosMaze != nil && s.chaosMaze.IsChaosMaze(msg.WorldTid) {
+		reason = changeLineReasonChaosMaze
+		s.chaosMaze.PlayerEnter(msg.Roleid, msg.WorldTid, curLineID, fromWorld, fromPos)
 	}
 	_ = p.SendProto(uproto.TypePlayerChangeLine, &uproto.PlayerChangeLine{
 		Roleid:     msg.Roleid,
@@ -361,13 +372,17 @@ func (s *Server) handlePlayerChangeWorld(p *PeerConn, curLineID int32, body []by
 		LineID:     targetLine,
 		WorldPos:   msg.WorldPos,
 		WorldTid:   msg.WorldTid,
-		Reason:     changeLineReasonWorld,
+		Reason:     reason,
 	})
 }
 
 // changeLineReasonWorld is the PlayerChangeLine / PlayerLogin login_type for a
 // general-world change: GS do_login case 4 uses the given world and position.
-const changeLineReasonWorld = 4
+const (
+	changeLineReasonWorld          = 4
+	changeLineReasonChaosMazeLeave = 31
+	changeLineReasonChaosMaze      = 33
+)
 
 // teamLineCounter returns a per-line team member counter for ChooseLine, or nil
 // when the role has no team.

@@ -44,6 +44,8 @@ type Server struct {
 	cross      *CrossManager
 	platform   *PlatformManager
 	camp       *CampManager
+	arena      *ArenaManager
+	chaosMaze  *ChaosMazeManager
 	teams      *TeamManager
 	social     *SocialManager
 	auctions   *AuctionManager
@@ -97,6 +99,8 @@ func NewServer(cfg Config, auth *AuthChecker) *Server {
 	s.cross = newCrossManager(s)
 	s.platform = newPlatformManager(s)
 	s.camp = newCampManager(s)
+	s.arena = newArenaManager(s)
+	s.chaosMaze = newChaosMazeManager(s)
 	s.teams = newTeamManager(s)
 	s.social = newSocialManager(s)
 	s.auctions = newAuctionManager(s)
@@ -518,6 +522,14 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 		uproto.TypeGetAuctionMailAttach,
 		uproto.TypeUnlockAuctionBar:
 		s.forwardRoleFrameToLine(typeID, payload)
+	case uproto.TypeGetArenaInfo:
+		s.arena.HandleGetArenaInfo(p, payload)
+	case uproto.TypeJoinCamp:
+		go s.camp.HandleJoinCamp(p, payload)
+	case uproto.TypeGetAllCampInfo:
+		s.camp.HandleGetAllCampInfo(p, payload)
+	case uproto.TypeGetCampRoleRank:
+		s.camp.HandleGetCampRoleRank(p, payload)
 	default:
 		s.recordUnknown("gate", typeID, len(payload))
 	}
@@ -633,10 +645,29 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 		go s.camp.HandleJoinCampToCentral(p, payload)
 	case uproto.TypePlayerEnterCamp:
 		s.camp.HandlePlayerEnterCamp(p, payload)
-	case uproto.TypeChaosMazeRegister,
-		uproto.TypeSyncArenaData,
-		uproto.TypeGGetCampInfo,
-		uproto.TypeLoadExchange:
+	case uproto.TypeSyncArenaData:
+		s.arena.HandleSyncArenaData(payload)
+	case uproto.TypeChaosMazeRegister:
+		s.chaosMaze.HandleRegister(payload)
+	case uproto.TypeChaosMazeLeave:
+		s.chaosMaze.HandleLeave(p, payload)
+	case uproto.TypeSyncChaosMazeStatus:
+		s.chaosMaze.HandleSyncStatus(payload)
+	case uproto.TypeChaosMazeEnterRe:
+		s.chaosMaze.HandleEnterRe(payload)
+	case uproto.TypeGAddCampRes:
+		go s.camp.HandleGAddCampRes(payload)
+	case uproto.TypeGGetCampInfo:
+		s.camp.HandleGGetCampInfo(p, payload)
+	case uproto.TypeGSyncCampInfo:
+		s.camp.HandleGSyncCampInfo(payload)
+	case uproto.TypeNotifyCampStatus:
+		s.camp.HandleNotifyCampStatus(payload)
+	case uproto.TypeClearCampRewardState:
+		s.camp.HandleClearCampRewardState(payload)
+	case uproto.TypeGGetAllCampScore:
+		s.camp.HandleGGetAllCampScore(p, payload)
+	case uproto.TypeLoadExchange:
 		return
 	case uproto.TypeWorldRegister:
 		s.handleWorldRegister(payload)
@@ -792,7 +823,10 @@ func (s *Server) onDBConnect(p *PeerConn) {
 	if s.redPackets != nil {
 		go s.redPackets.LoadFromDB()
 	}
-	if s.cfg.CentralCS && s.camp != nil {
+	if s.arena != nil {
+		go s.arena.LoadFromDB()
+	}
+	if s.camp != nil {
 		go s.camp.LoadFromDB()
 	}
 }
@@ -814,7 +848,9 @@ func (s *Server) onDBFrame(_ *PeerConn, typeID uint32, payload []byte) {
 		}
 	case uproto.TypeDBUpdateIntimeTop:
 		if s.tops != nil {
-			s.tops.HandleDBUpdateIntimeTop(payload)
+			if cp, ok := s.tops.HandleDBUpdateIntimeTopWithTable(payload); ok && s.arena != nil {
+				s.arena.UpdateTopTable(cp)
+			}
 		}
 	default:
 		s.recordUnknown("db", typeID, len(payload))
@@ -1155,25 +1191,40 @@ func (s *Server) Stats() map[string]any {
 	if s.redPackets != nil {
 		redPacketsCount = s.redPackets.Count()
 	}
-	var couplesCount int
+	var couplesCount, arenaTracked, chaosLayers, campsLoaded int
+	var chaosStatus int32
 	if s.couples != nil {
 		couplesCount = s.couples.Count()
 	}
+	if s.arena != nil {
+		arenaTracked = s.arena.TrackedRoles()
+	}
+	if s.chaosMaze != nil {
+		chaosLayers = s.chaosMaze.LayerCount()
+		chaosStatus = s.chaosMaze.Status()
+	}
+	if s.camp != nil {
+		campsLoaded = s.camp.CampsLoaded()
+	}
 
 	return map[string]any{
-		"cluster_id":         s.cfg.ClusterID,
-		"game_id":            s.cfg.GameID,
-		"central_mode":       s.cfg.CentralCS,
-		"central_connected":  centralConn,
-		"can_cross":          s.CanCross(),
-		"central_cluster_id": s.centralClusterID.Load(),
-		"connected_clusters": connectedClusters,
-		"platform_queues":    platQueues,
-		"teams_count":        teamsCount,
-		"auctions_count":     auctionsCount,
-		"redpackets_count":   redPacketsCount,
-		"couples_count":      couplesCount,
-		"gates_connected":    s.gates.Count(),
+		"cluster_id":          s.cfg.ClusterID,
+		"game_id":             s.cfg.GameID,
+		"central_mode":        s.cfg.CentralCS,
+		"central_connected":   centralConn,
+		"can_cross":           s.CanCross(),
+		"central_cluster_id":  s.centralClusterID.Load(),
+		"connected_clusters":  connectedClusters,
+		"platform_queues":     platQueues,
+		"teams_count":         teamsCount,
+		"auctions_count":      auctionsCount,
+		"redpackets_count":    redPacketsCount,
+		"couples_count":       couplesCount,
+		"arena_tracked_roles": arenaTracked,
+		"chaos_maze_layers":   chaosLayers,
+		"chaos_maze_status":   chaosStatus,
+		"camps_loaded":        campsLoaded,
+		"gates_connected":     s.gates.Count(),
 		"lines_connected":    s.lines.Count(),
 		"line_ids":           s.lines.LineIDs(),
 		"db_connected":       s.db.Connected(),

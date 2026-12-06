@@ -96,6 +96,11 @@ const (
 	ErrRedPacketEmpty           int32 = 1118 // 0x45e
 	ErrRedPacketAlreadyReceived int32 = 1119 // 0x45f
 
+	// Camp / Faction errors
+	ErrCampNoPermission  int32 = 0xe2  // 226
+	ErrCampNotInLeague   int32 = 0x212 // 530
+	ErrCampAlreadyJoined int32 = 0x213 // 531
+
 	BaseStatusDefault  uint8 = 1
 	BaseStatusDeleting uint8 = 2
 	BaseStatusDeleted  uint8 = 4

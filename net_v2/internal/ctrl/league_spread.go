@@ -236,6 +236,36 @@ func (lm *LeagueManager) LeagueIDForRole(roleID int64) int64 {
 	return lid
 }
 
+// SetCampID updates the cached CampId of leagueID and returns a deep copy.
+func (lm *LeagueManager) SetCampID(leagueID int64, campID uint8) (uproto.LeagueInfo, bool) {
+	lm.mu.Lock()
+	li, ok := lm.byID[leagueID]
+	if !ok {
+		lm.mu.Unlock()
+		return uproto.LeagueInfo{}, false
+	}
+	li.CampId = campID
+	lm.byID[leagueID] = li
+	lm.mu.Unlock()
+	return cloneLeagueInfo(li), true
+}
+
+// PersistCampID updates the league's CampId in DB via DBImmUpdateLeague and updates the cache.
+func (lm *LeagueManager) PersistCampID(s *Server, roleID, leagueID int64, uclientSID uint32, campID uint8) uint32 {
+	li, ok := lm.Get(leagueID)
+	if !ok {
+		return uint32(uproto.ErrCampNotInLeague)
+	}
+	li.CampId = campID
+	if s != nil && s.db != nil {
+		if rc := s.persistLeagueImmUpdate(roleID, uclientSID, li, 0, nil); rc != uint32(uproto.ErrSuccess) {
+			return rc
+		}
+	}
+	lm.SetCampID(leagueID, campID)
+	return uint32(uproto.ErrSuccess)
+}
+
 // BuildForClient constructs the per-client LeagueGet_Re payload matching C++ League::GetLeagueInfo.
 func (lm *LeagueManager) BuildForClient(leagueID, roleID int64, isOnline func(int64) bool) (uproto.LeagueInfo, bool) {
 	lm.mu.RLock()

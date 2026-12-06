@@ -558,9 +558,14 @@ func (m *IntimeTopManager) HandleDBUpdateTopInfo(s *Server, body []byte) {
 
 // HandleDBUpdateIntimeTop handles protocol 854 pushed by DB/query snapshots.
 func (m *IntimeTopManager) HandleDBUpdateIntimeTop(body []byte) {
+	_, _ = m.HandleDBUpdateIntimeTopWithTable(body)
+}
+
+// HandleDBUpdateIntimeTopWithTable decodes protocol 854, updates internal caches, and returns the resolved table.
+func (m *IntimeTopManager) HandleDBUpdateIntimeTopWithTable(body []byte) (uproto.TopTable, bool) {
 	var msg uproto.DBUpdateIntimeTop
 	if decodeProto(body, &msg) != nil {
-		return
+		return uproto.TopTable{}, false
 	}
 	cp := cloneTopTable(&msg.Table)
 	switch {
@@ -581,6 +586,7 @@ func (m *IntimeTopManager) HandleDBUpdateIntimeTop(body []byte) {
 		}
 	}
 	m.mu.Unlock()
+	return cp, true
 }
 
 // UpdateRoleMeta updates display metadata (name/prof/gender/vip) across all personal tables.

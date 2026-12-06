@@ -2,13 +2,25 @@ package ctrl
 
 import (
 	"bytes"
+	"fmt"
 	"log"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"samnet/internal/gnet"
 	"samnet/internal/uproto"
+)
+
+// Platform matchmaking type indices matching legacy PlatformHolder[0..5].
+const (
+	PlatformTypeTeam      int32 = 0
+	PlatformTypeArena     int32 = 1
+	PlatformTypeBattle    int32 = 2
+	PlatformTypeChaosWar  int32 = 3
+	PlatformTypeBlood     int32 = 4
+	PlatformTypeEachBirth int32 = 5
 )
 
 type queueKey struct {
@@ -40,6 +52,7 @@ type PlatformManager struct {
 
 	mu           sync.Mutex
 	matchSize    int
+	matchSizes   map[int32]int
 	pendingJudge map[int32]*pendingJudge
 	queues       map[queueKey][]uproto.PlatformMemberInfo
 	roleRegs     map[int64][]queueKey
@@ -51,6 +64,7 @@ func newPlatformManager(srv *Server) *PlatformManager {
 	pm := &PlatformManager{
 		srv:          srv,
 		matchSize:    2,
+		matchSizes:   make(map[int32]int),
 		pendingJudge: make(map[int32]*pendingJudge),
 		queues:       make(map[queueKey][]uproto.PlatformMemberInfo),
 		roleRegs:     make(map[int64][]queueKey),
@@ -67,6 +81,17 @@ func (m *PlatformManager) SetMatchSize(n int) {
 	}
 	m.mu.Lock()
 	m.matchSize = n
+	clear(m.matchSizes)
+	m.mu.Unlock()
+}
+
+// SetPlatformMatchSize overrides the match threshold for a specific platform type (0..5).
+func (m *PlatformManager) SetPlatformMatchSize(platformType int32, n int) {
+	if n < 1 {
+		n = 1
+	}
+	m.mu.Lock()
+	m.matchSizes[platformType] = n
 	m.mu.Unlock()
 }
 
@@ -472,6 +497,9 @@ func (m *PlatformManager) tryMatch(qk queueKey) {
 	m.mu.Lock()
 	list := m.queues[qk]
 	need := m.matchSize
+	if custom, ok := m.matchSizes[qk.PlatformType]; ok && custom > 0 {
+		need = custom
+	}
 	if need < 1 {
 		need = 1
 	}
@@ -912,24 +940,100 @@ func (m *PlatformManager) HandleTeamCancelRe(body []byte) {
 	m.mu.Unlock()
 }
 
-// --- CampManager (1125..1133 Cross-Server Camp State) ---
+// --- CampManager (1101..1133 Local & Cross-Server Camp State) ---
+
+const campEpoch int64 = 1494799200
+
+var defaultCampIDs = [...]uint8{1, 2}
+
+type campBattleState struct {
+	Status int32
+	LineID int32
+	InstID int32
+}
+
+type campPendingJoin struct {
+	RoleID     int64
+	UclientSID uint32
+	LeagueID   int64
+	CampID     uint8
+}
 
 type CampManager struct {
 	srv *Server
 
-	mu    sync.RWMutex
-	camps map[uint8]uproto.CentralCampInfo
+	mu             sync.RWMutex
+	camps          map[uint8]uproto.CentralCampInfo
+	localCamps     map[uint8]uproto.CampInfo
+	leagueCamp     map[int64]uint8
+	roleCamp       map[int64]uint8
+	roleScores     map[int64]int32
+	pendingJoin    map[int64]campPendingJoin
+	battleStates   map[int32]campBattleState
+	clearedRewards map[int64]int64
+	loaded         bool
 }
 
 func newCampManager(srv *Server) *CampManager {
-	return &CampManager{
-		srv:   srv,
-		camps: make(map[uint8]uproto.CentralCampInfo),
+	cm := &CampManager{
+		srv:            srv,
+		camps:          make(map[uint8]uproto.CentralCampInfo),
+		localCamps:     make(map[uint8]uproto.CampInfo),
+		leagueCamp:     make(map[int64]uint8),
+		roleCamp:       make(map[int64]uint8),
+		roleScores:     make(map[int64]int32),
+		pendingJoin:    make(map[int64]campPendingJoin),
+		battleStates:   make(map[int32]campBattleState),
+		clearedRewards: make(map[int64]int64),
+	}
+	cm.mu.Lock()
+	cm.ensureDefaultCampsLocked()
+	cm.mu.Unlock()
+	return cm
+}
+
+func (c *CampManager) ensureDefaultCampsLocked() {
+	nowSec := int32(time.Now().Unix())
+	for _, cid := range defaultCampIDs {
+		if _, ok := c.localCamps[cid]; !ok {
+			c.localCamps[cid] = uproto.CampInfo{CampId: cid, UpdateTime: nowSec}
+		}
 	}
 }
 
+func cloneCampInfo(src uproto.CampInfo) uproto.CampInfo {
+	cp := src
+	cp.Leagues = append([]int64(nil), src.Leagues...)
+	cp.Roles = append([]int64(nil), src.Roles...)
+	return cp
+}
+
+// LoadFromDB loads local camp records via DBGetAllCampInfo (1102) and, on CentralCS,
+// central camp records via DBGetAllCentralCampInfo (1124).
 func (c *CampManager) LoadFromDB() {
-	if !c.srv.cfg.CentralCS || c.srv.db == nil {
+	if c == nil || c.srv == nil || c.srv.db == nil {
+		return
+	}
+	if resBytes, err := c.srv.db.CallRPCSync(uproto.TypeDBGetAllCampInfo, &uproto.DBGetAllCampInfoReq{}, 10*time.Second); err == nil {
+		var res uproto.DBGetAllCampInfoRes
+		if decodeProto(resBytes, &res) == nil && res.Retcode == 0 {
+			c.mu.Lock()
+			for _, info := range res.CampInfos {
+				c.localCamps[info.CampId] = cloneCampInfo(info)
+				for _, lid := range info.Leagues {
+					c.leagueCamp[lid] = info.CampId
+				}
+				for _, rid := range info.Roles {
+					c.roleCamp[rid] = info.CampId
+				}
+			}
+			c.ensureDefaultCampsLocked()
+			c.loaded = true
+			c.mu.Unlock()
+		}
+	}
+
+	if !c.srv.cfg.CentralCS {
 		return
 	}
 	resBytes, err := c.srv.db.CallRPCSync(uproto.TypeDBGetAllCentralCampInfo, &uproto.DBGetAllCentralCampInfoReq{}, 10*time.Second)
@@ -942,9 +1046,50 @@ func (c *CampManager) LoadFromDB() {
 	}
 	c.mu.Lock()
 	for _, info := range res.CampInfos {
-		c.camps[info.CampId] = info
+		c.mirrorCentralInfoLocked(info)
 	}
+	c.ensureDefaultCampsLocked()
+	c.loaded = true
 	c.mu.Unlock()
+}
+
+// CampsLoaded returns the number of loaded camps tracked in memory.
+func (c *CampManager) CampsLoaded() int {
+	c.mu.RLock()
+	n := len(c.localCamps)
+	if len(c.camps) > n {
+		n = len(c.camps)
+	}
+	c.mu.RUnlock()
+	return n
+}
+
+// EndWeek returns the 1-based camp season week index relative to the legacy camp epoch.
+func (c *CampManager) EndWeek() int32 {
+	now := time.Now().Unix()
+	if now <= campEpoch {
+		return 1
+	}
+	return int32((now-campEpoch)/(7*86400)) + 1
+}
+
+// CampScores returns current camp scores sorted by CampID.
+func (c *CampManager) CampScores() []uproto.CampScoreInfo {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := make([]uproto.CampScoreInfo, 0, len(c.localCamps))
+	for _, ci := range c.localCamps {
+		out = append(out, uproto.CampScoreInfo{
+			CampID:     ci.CampId,
+			CampScore:  ci.CampScore,
+			WoodScore:  ci.WoodScore,
+			MineScore:  ci.MineScore,
+			FruitScore: ci.FruitScore,
+			Boom:       ci.Boom,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CampID < out[j].CampID })
+	return out
 }
 
 func (c *CampManager) snapshotInfos() []uproto.CentralCampInfo {
@@ -954,7 +1099,21 @@ func (c *CampManager) snapshotInfos() []uproto.CentralCampInfo {
 		out = append(out, info)
 	}
 	c.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].CampId < out[j].CampId })
 	return out
+}
+
+func (c *CampManager) mirrorCentralInfoLocked(info uproto.CentralCampInfo) {
+	c.camps[info.CampId] = info
+	local := c.localCamps[info.CampId]
+	local.CampId = info.CampId
+	local.CampScore = info.CampScore
+	local.WoodScore = info.WoodScore
+	local.MineScore = info.MineScore
+	local.FruitScore = info.FruitScore
+	local.Boom = info.Boom
+	local.UpdateTime = info.UpdateTime
+	c.localCamps[info.CampId] = local
 }
 
 func (c *CampManager) HandleInitCentralCampInfo(p *PeerConn, body []byte) {
@@ -981,8 +1140,9 @@ func (c *CampManager) HandleInitCentralCampInfoRe(body []byte) {
 		clear(c.camps)
 	}
 	for _, info := range msg.CampInfos {
-		c.camps[info.CampId] = info
+		c.mirrorCentralInfoLocked(info)
 	}
+	c.ensureDefaultCampsLocked()
 	c.mu.Unlock()
 	if msg.NeedClearDB != 0 && c.srv.db != nil {
 		_, _ = c.srv.db.CallRPCSync(uproto.TypeDBClearCentralCampInfo, &uproto.DBClearCentralCampInfoReq{}, 5*time.Second)
@@ -996,9 +1156,323 @@ func (c *CampManager) HandleSyncCentralCampInfo(body []byte) {
 	}
 	c.mu.Lock()
 	for _, info := range msg.CampInfos {
-		c.camps[info.CampId] = info
+		c.mirrorCentralInfoLocked(info)
 	}
 	c.mu.Unlock()
+}
+
+// GetCampID resolves roleID's current camp (1 or 2, or 0 if unaffiliated).
+func (c *CampManager) GetCampID(roleID int64) uint8 {
+	if roleID <= 0 {
+		return 0
+	}
+	if c.srv != nil && c.srv.leagues != nil {
+		if lid := c.srv.leagues.LeagueIDForRole(roleID); lid > 0 {
+			if li, ok := c.srv.leagues.Get(lid); ok && li.CampId > 0 {
+				return li.CampId
+			}
+			c.mu.RLock()
+			cid := c.leagueCamp[lid]
+			c.mu.RUnlock()
+			if cid > 0 {
+				return cid
+			}
+		}
+	}
+	c.mu.RLock()
+	cid := c.roleCamp[roleID]
+	c.mu.RUnlock()
+	return cid
+}
+
+// DoCampSync pushes CampSync (1106) to roleID's current GS line if online.
+func (c *CampManager) DoCampSync(roleID int64) {
+	if c == nil || c.srv == nil || c.srv.roles == nil || c.srv.lines == nil || roleID <= 0 {
+		return
+	}
+	online, ok := c.srv.roles.GetOnline(roleID)
+	if !ok || online.LineID <= 0 {
+		return
+	}
+	_ = c.srv.lines.SendProtoToLine(online.LineID, uproto.TypeCampSync, &uproto.CampSync{
+		Roleid:    roleID,
+		CampID:    c.GetCampID(roleID),
+		NeedClear: false,
+	})
+}
+
+func (c *CampManager) sendToPlayerGateOrPeer(p *PeerConn, roleID int64, typeID uint32, msg gnetEncoder) {
+	if c.srv != nil && c.srv.roles != nil && c.srv.gates != nil {
+		if online, ok := c.srv.roles.GetOnline(roleID); ok && online.GateSID != 0 {
+			_ = c.srv.gates.SendProtoToGate(online.GateSID, typeID, msg)
+			return
+		}
+	}
+	if p != nil {
+		_ = p.SendProto(typeID, msg)
+	}
+}
+
+// HandleGSyncCampInfo handles GS GSyncCampInfo (1113) by pushing CampSync back to GS.
+func (c *CampManager) HandleGSyncCampInfo(body []byte) {
+	var msg uproto.GSyncCampInfo
+	if decodeProto(body, &msg) != nil {
+		return
+	}
+	c.DoCampSync(msg.Roleid)
+}
+
+// HandleGetAllCampInfo handles Gate GetAllCampInfo (1107) -> GetAllCampInfo_Re (1108).
+func (c *CampManager) HandleGetAllCampInfo(p *PeerConn, body []byte) {
+	var msg uproto.GetAllCampInfo
+	if decodeProto(body, &msg) != nil {
+		return
+	}
+	usid := msg.UclientSid
+	if usid == 0 && c.srv != nil && c.srv.roles != nil {
+		if online, ok := c.srv.roles.GetOnline(msg.Roleid); ok {
+			usid = online.UclientSid
+		}
+	}
+	scores := c.CampScores()
+	var b1, b2 uint32
+	for _, sc := range scores {
+		switch sc.CampID {
+		case 1:
+			b1 = sc.Boom
+		case 2:
+			b2 = sc.Boom
+		}
+	}
+	norm1, norm2 := uint32(50), uint32(50)
+	if total := b1 + b2; total > 0 {
+		norm1 = (b1 * 100) / total
+		norm2 = 100 - norm1
+	}
+	c.sendToPlayerGateOrPeer(p, msg.Roleid, uproto.TypeGetAllCampInfoRe, &uproto.GetAllCampInfoRe{
+		Roleid:     msg.Roleid,
+		UclientSid: usid,
+		CampBoomInfos: []uproto.CampBoomInfo{
+			{CampID: 1, Boom: norm1},
+			{CampID: 2, Boom: norm2},
+		},
+	})
+}
+
+// HandleGGetCampInfo handles GS GGetCampInfo (1110) -> GetCampInfo_Re (1101) to client gate.
+func (c *CampManager) HandleGGetCampInfo(p *PeerConn, body []byte) {
+	var msg uproto.GGetCampInfo
+	if decodeProto(body, &msg) != nil {
+		return
+	}
+	var usid uint32
+	if c.srv != nil && c.srv.roles != nil {
+		if online, ok := c.srv.roles.GetOnline(msg.Roleid); ok {
+			usid = online.UclientSid
+		}
+	}
+	rewardLevel := uint8(0)
+	if c.GetCampID(msg.Roleid) != 0 {
+		rewardLevel = 1
+	}
+	c.sendToPlayerGateOrPeer(p, msg.Roleid, uproto.TypeGetCampInfoRe, &uproto.GetCampInfoRe{
+		Roleid:     msg.Roleid,
+		UclientSid: usid,
+		CampScores: c.CampScores(),
+		CampRewards: uproto.CampRewards{
+			RewardLevel:  rewardLevel,
+			RewardsState: msg.RewardsState,
+		},
+		EndWeek: c.EndWeek(),
+	})
+}
+
+func hasCampJoinPermission(li uproto.LeagueInfo, roleID int64) bool {
+	if li.ChairmanId == roleID {
+		return true
+	}
+	for _, m := range li.Members {
+		if m.Roleid == roleID && m.Caste >= leagueCasteVice {
+			return true
+		}
+	}
+	return false
+}
+
+// HandleJoinCamp handles Gate JoinCamp (1103) -> JoinCamp_Re (1104).
+func (c *CampManager) HandleJoinCamp(p *PeerConn, body []byte) {
+	var msg uproto.JoinCamp
+	if decodeProto(body, &msg) != nil {
+		return
+	}
+	online, ok := c.srv.roles.GetOnline(msg.Roleid)
+	if !ok {
+		return
+	}
+	usid := msg.UclientSid
+	if usid == 0 {
+		usid = online.UclientSid
+	}
+	sendErr := func(rc uint32) {
+		c.sendToPlayerGateOrPeer(p, msg.Roleid, uproto.TypeJoinCampRe, &uproto.JoinCampRe{
+			Retcode:    rc,
+			Roleid:     msg.Roleid,
+			UclientSid: usid,
+			CampScores: c.CampScores(),
+		})
+	}
+	if msg.CampID != 1 && msg.CampID != 2 {
+		sendErr(^uint32(0))
+		return
+	}
+	if c.srv.leagues == nil {
+		sendErr(uint32(uproto.ErrCampNotInLeague))
+		return
+	}
+	lid := c.srv.leagues.LeagueIDForRole(msg.Roleid)
+	if lid <= 0 {
+		sendErr(uint32(uproto.ErrCampNotInLeague))
+		return
+	}
+	li, ok := c.srv.leagues.Get(lid)
+	if !ok {
+		sendErr(uint32(uproto.ErrCampNotInLeague))
+		return
+	}
+	if !hasCampJoinPermission(li, msg.Roleid) {
+		sendErr(uint32(uproto.ErrCampNoPermission))
+		return
+	}
+	c.mu.RLock()
+	cachedCamp := c.leagueCamp[lid]
+	c.mu.RUnlock()
+	if li.CampId != 0 || cachedCamp != 0 {
+		sendErr(uint32(uproto.ErrCampAlreadyJoined))
+		return
+	}
+
+	if !c.srv.cfg.CentralCS && c.srv.CanCross() && c.srv.central != nil {
+		c.mu.Lock()
+		c.pendingJoin[msg.Roleid] = campPendingJoin{
+			RoleID:     msg.Roleid,
+			UclientSID: usid,
+			LeagueID:   lid,
+			CampID:     msg.CampID,
+		}
+		c.mu.Unlock()
+		_ = c.srv.central.SendProto(uproto.TypeJoinCampToCentral, &uproto.JoinCampToCentral{
+			Roleid:    msg.Roleid,
+			ClusterID: c.srv.cfg.ClusterID,
+			CampID:    msg.CampID,
+			Boom:      int32(len(li.Members)),
+			LeagueID:  lid,
+		})
+		return
+	}
+
+	c.completeLeagueJoin(p, msg.Roleid, usid, li, msg.CampID, nil)
+}
+
+func containsI64(slice []int64, target int64) bool {
+	for _, v := range slice {
+		if v == target {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *CampManager) completeLeagueJoin(p *PeerConn, roleID int64, usid uint32, li uproto.LeagueInfo, campID uint8, syncedScores []uproto.CampScoreInfo) {
+	if rc := c.srv.leagues.PersistCampID(c.srv, roleID, li.LeagueId, usid, campID); rc != uint32(uproto.ErrSuccess) {
+		c.sendToPlayerGateOrPeer(p, roleID, uproto.TypeJoinCampRe, &uproto.JoinCampRe{
+			Retcode:    rc,
+			Roleid:     roleID,
+			UclientSid: usid,
+			CampScores: c.CampScores(),
+		})
+		return
+	}
+
+	nowSec := int32(time.Now().Unix())
+	c.mu.Lock()
+	c.leagueCamp[li.LeagueId] = campID
+	local := c.localCamps[campID]
+	local.CampId = campID
+	if !containsI64(local.Leagues, li.LeagueId) {
+		local.Leagues = append(local.Leagues, li.LeagueId)
+	}
+	for _, m := range li.Members {
+		c.roleCamp[m.Roleid] = campID
+		if !containsI64(local.Roles, m.Roleid) {
+			local.Roles = append(local.Roles, m.Roleid)
+		}
+	}
+	if len(syncedScores) > 0 {
+		for _, sc := range syncedScores {
+			ci := c.camps[sc.CampID]
+			ci.CampId = sc.CampID
+			ci.CampScore = sc.CampScore
+			ci.WoodScore = sc.WoodScore
+			ci.MineScore = sc.MineScore
+			ci.FruitScore = sc.FruitScore
+			ci.Boom = sc.Boom
+			ci.UpdateTime = nowSec
+			c.camps[sc.CampID] = ci
+
+			loc := c.localCamps[sc.CampID]
+			loc.CampId = sc.CampID
+			loc.CampScore = sc.CampScore
+			loc.WoodScore = sc.WoodScore
+			loc.MineScore = sc.MineScore
+			loc.FruitScore = sc.FruitScore
+			loc.Boom = sc.Boom
+			loc.UpdateTime = nowSec
+			c.localCamps[sc.CampID] = loc
+		}
+		local = c.localCamps[campID]
+	} else {
+		local.CampScore++
+		local.Boom += uint32(len(li.Members))
+		local.UpdateTime = nowSec
+		c.localCamps[campID] = local
+		if c.srv.cfg.CentralCS {
+			ci := c.camps[campID]
+			ci.CampId = campID
+			ci.CampScore = local.CampScore
+			ci.Boom = local.Boom
+			ci.UpdateTime = nowSec
+			c.camps[campID] = ci
+		}
+	}
+	localCopy := cloneCampInfo(local)
+	centralCopy := c.camps[campID]
+	c.mu.Unlock()
+
+	if c.srv.db != nil {
+		_, _ = c.srv.db.CallRPCSync(uproto.TypeDBImmUpdateCamp, &uproto.DBImmUpdateCampReq{
+			Roleid:     roleID,
+			UclientSid: usid,
+			CampInfo:   localCopy,
+		}, 5*time.Second)
+		if c.srv.cfg.CentralCS {
+			_, _ = c.srv.db.CallRPCSync(uproto.TypeDBImmUpdateCentralCamp, &uproto.DBImmUpdateCentralCampReq{Info: centralCopy}, 5*time.Second)
+		}
+	}
+
+	for _, m := range li.Members {
+		c.DoCampSync(m.Roleid)
+	}
+	scores := c.CampScores()
+	if c.srv.lines != nil {
+		c.srv.lines.BroadcastProto(uproto.TypeAllCampScoreSync, &uproto.AllCampScoreSync{CampScores: scores}, 0)
+	}
+	c.sendToPlayerGateOrPeer(p, roleID, uproto.TypeJoinCampRe, &uproto.JoinCampRe{
+		Retcode:    uint32(uproto.ErrSuccess),
+		Roleid:     roleID,
+		UclientSid: usid,
+		CampScores: scores,
+		Rewards:    uproto.CampRewards{RewardLevel: 1},
+	})
 }
 
 func (c *CampManager) HandleJoinCampToCentral(p *PeerConn, body []byte) {
@@ -1031,7 +1505,7 @@ func (c *CampManager) HandleJoinCampToCentral(p *PeerConn, body []byte) {
 	}
 	info.CampScore++
 	info.UpdateTime = nowSec
-	c.camps[msg.CampID] = info
+	c.mirrorCentralInfoLocked(info)
 	all := make([]uproto.CentralCampInfo, 0, len(c.camps))
 	scores := make([]uproto.CampScoreInfo, 0, len(c.camps))
 	for _, ci := range c.camps {
@@ -1046,6 +1520,7 @@ func (c *CampManager) HandleJoinCampToCentral(p *PeerConn, body []byte) {
 		})
 	}
 	c.mu.Unlock()
+	sort.Slice(scores, func(i, j int) bool { return scores[i].CampID < scores[j].CampID })
 
 	if c.srv.db != nil {
 		_, _ = c.srv.db.CallRPCSync(uproto.TypeDBImmUpdateCentralCamp, &uproto.DBImmUpdateCentralCampReq{Info: info}, 5*time.Second)
@@ -1070,11 +1545,223 @@ func (c *CampManager) HandleJoinCampToCentralRe(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	c.mu.Lock()
+	pending, hasPending := c.pendingJoin[msg.Roleid]
+	if hasPending {
+		delete(c.pendingJoin, msg.Roleid)
+	}
+	c.mu.Unlock()
+
 	if online, ok := c.srv.roles.GetOnline(msg.Roleid); ok && online.LineID > 0 {
 		_ = c.srv.lines.SendProtoToLine(online.LineID, uproto.TypeJoinCampToCentralRe, &msg)
+	} else {
+		c.srv.lines.BroadcastProto(uproto.TypeJoinCampToCentralRe, &msg, 0)
+	}
+
+	if hasPending {
+		if msg.Retcode != 0 {
+			c.sendToPlayerGateOrPeer(nil, pending.RoleID, uproto.TypeJoinCampRe, &uproto.JoinCampRe{
+				Retcode:    ^uint32(0),
+				Roleid:     pending.RoleID,
+				UclientSid: pending.UclientSID,
+				CampScores: c.CampScores(),
+			})
+			return
+		}
+		if li, ok := c.srv.leagues.Get(pending.LeagueID); ok {
+			c.completeLeagueJoin(nil, pending.RoleID, pending.UclientSID, li, pending.CampID, msg.CampScores)
+		}
+	}
+}
+
+// HandleGAddCampRes processes GS resource/score increments (1109), persists to DB, and syncs all lines.
+func (c *CampManager) HandleGAddCampRes(body []byte) {
+	var msg uproto.GAddCampRes
+	if decodeProto(body, &msg) != nil || msg.ResNum <= 0 {
 		return
 	}
-	c.srv.lines.BroadcastProto(uproto.TypeJoinCampToCentralRe, &msg, 0)
+	campID := msg.CampID
+	if campID == 0 {
+		campID = c.GetCampID(msg.Roleid)
+	}
+	if campID != 1 && campID != 2 {
+		return
+	}
+	add := uint32(msg.ResNum)
+	nowSec := int32(time.Now().Unix())
+
+	c.mu.Lock()
+	local := c.localCamps[campID]
+	local.CampId = campID
+	switch msg.ResType {
+	case 1:
+		local.CampScore += add
+	case 2:
+		local.WoodScore += add
+	case 3:
+		local.MineScore += add
+	case 4:
+		local.FruitScore += add
+	default:
+		local.CampScore += add
+	}
+	local.UpdateTime = nowSec
+	c.localCamps[campID] = local
+	if msg.Roleid > 0 {
+		c.roleScores[msg.Roleid] += msg.ResNum
+	}
+	var centralCopy uproto.CentralCampInfo
+	updateCentral := c.srv.cfg.CentralCS
+	if _, exists := c.camps[campID]; exists || updateCentral {
+		ci := c.camps[campID]
+		ci.CampId = campID
+		ci.CampScore = local.CampScore
+		ci.WoodScore = local.WoodScore
+		ci.MineScore = local.MineScore
+		ci.FruitScore = local.FruitScore
+		ci.Boom = local.Boom
+		ci.UpdateTime = nowSec
+		c.camps[campID] = ci
+		centralCopy = ci
+	}
+	localCopy := cloneCampInfo(local)
+	c.mu.Unlock()
+
+	if c.srv.db != nil {
+		_, _ = c.srv.db.CallRPCSync(uproto.TypeDBImmUpdateCamp, &uproto.DBImmUpdateCampReq{
+			Roleid:   msg.Roleid,
+			CampInfo: localCopy,
+		}, 5*time.Second)
+		if updateCentral {
+			_, _ = c.srv.db.CallRPCSync(uproto.TypeDBImmUpdateCentralCamp, &uproto.DBImmUpdateCentralCampReq{Info: centralCopy}, 5*time.Second)
+		}
+	}
+
+	scores := c.CampScores()
+	if c.srv.lines != nil {
+		c.srv.lines.BroadcastProto(uproto.TypeAllCampScoreSync, &uproto.AllCampScoreSync{CampScores: scores}, 0)
+	}
+	if updateCentral && c.srv.centralHub != nil {
+		c.srv.centralHub.BroadcastClusters(uproto.TypeSyncCentralCampInfo, &uproto.SyncCentralCampInfo{CampInfos: c.snapshotInfos()})
+	}
+}
+
+// HandleGGetAllCampScore answers GS GGetAllCampScore (1122) with AllCampScoreSync (1123).
+func (c *CampManager) HandleGGetAllCampScore(p *PeerConn, body []byte) {
+	var msg uproto.GGetAllCampScore
+	if decodeProto(body, &msg) != nil {
+		return
+	}
+	syncMsg := &uproto.AllCampScoreSync{CampScores: c.CampScores()}
+	if p != nil {
+		_ = p.SendProto(uproto.TypeAllCampScoreSync, syncMsg)
+		return
+	}
+	if c.srv.lines != nil {
+		c.srv.lines.BroadcastProto(uproto.TypeAllCampScoreSync, syncMsg, 0)
+	}
+}
+
+// HandleNotifyCampStatus tracks active battleground line/instance status (1119).
+func (c *CampManager) HandleNotifyCampStatus(body []byte) {
+	var msg uproto.NotifyCampStatus
+	if decodeProto(body, &msg) != nil {
+		return
+	}
+	c.mu.Lock()
+	c.battleStates[msg.LineID] = campBattleState{
+		Status: msg.Status,
+		LineID: msg.LineID,
+		InstID: msg.InstID,
+	}
+	c.mu.Unlock()
+}
+
+// HandleGetCampRoleRank answers Gate GetCampRoleRank (1115) with GetCampRoleRank_Re (1116).
+func (c *CampManager) HandleGetCampRoleRank(p *PeerConn, body []byte) {
+	var msg uproto.GetCampRoleRank
+	if decodeProto(body, &msg) != nil {
+		return
+	}
+	usid := msg.UclientSid
+	if usid == 0 && c.srv != nil && c.srv.roles != nil {
+		if online, ok := c.srv.roles.GetOnline(msg.Roleid); ok {
+			usid = online.UclientSid
+		}
+	}
+
+	type scoreEntry struct {
+		roleID int64
+		score  int32
+	}
+	c.mu.RLock()
+	entries := make([]scoreEntry, 0, len(c.roleScores))
+	for rid, sc := range c.roleScores {
+		entries = append(entries, scoreEntry{roleID: rid, score: sc})
+	}
+	myScore := c.roleScores[msg.Roleid]
+	c.mu.RUnlock()
+
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].score != entries[j].score {
+			return entries[i].score > entries[j].score
+		}
+		return entries[i].roleID < entries[j].roleID
+	})
+
+	const maxRanks = 50
+	ranks := make([]uproto.CampRoleRank, 0, min(len(entries), maxRanks))
+	var myRank uint8
+	for i, e := range entries {
+		rankNum := uint8(i + 1)
+		if e.roleID == msg.Roleid && i < 255 {
+			myRank = rankNum
+		}
+		if i >= maxRanks {
+			continue
+		}
+		var name []byte
+		var prof, gender uint8
+		if c.srv != nil && c.srv.roles != nil {
+			if online, ok := c.srv.roles.GetOnline(e.roleID); ok {
+				name = append([]byte(nil), online.Name...)
+				prof = online.Prof
+				gender = online.Gender
+			}
+		}
+		if len(name) == 0 {
+			name = []byte(fmt.Sprintf("Role_%d", e.roleID))
+		}
+		ranks = append(ranks, uproto.CampRoleRank{
+			Rank:   rankNum,
+			CampID: c.GetCampID(e.roleID),
+			Prof:   prof,
+			Gender: gender,
+			Name:   name,
+			Score:  e.score,
+		})
+	}
+
+	c.sendToPlayerGateOrPeer(p, msg.Roleid, uproto.TypeGetCampRoleRankRe, &uproto.GetCampRoleRankRe{
+		Roleid:     msg.Roleid,
+		UclientSid: usid,
+		RoleRanks:  ranks,
+		MyRank: uproto.CampMyRank{
+			Rank:  myRank,
+			Score: myScore,
+		},
+	})
+}
+
+// HandleClearCampRewardState handles GS ClearCampRewardState (1121).
+func (c *CampManager) HandleClearCampRewardState(body []byte) {
+	var msg uproto.ClearCampRewardState
+	if decodeProto(body, &msg) != nil || msg.Roleid <= 0 {
+		return
+	}
+	c.mu.Lock()
+	c.clearedRewards[msg.Roleid] = time.Now().Unix()
+	c.mu.Unlock()
 }
 
 func (c *CampManager) HandlePlayerEnterCamp(p *PeerConn, body []byte) {

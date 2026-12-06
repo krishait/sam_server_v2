@@ -1392,6 +1392,9 @@ func (s *Server) handlePlayerLoginRe(_ *PeerConn, lineID int32, body []byte) {
 		}
 		s.lines.AddPlayer(useLine, 1)
 		s.broadcastOnlineNum()
+		if s.camp != nil {
+			s.camp.DoCampSync(msg.Roleid)
+		}
 	}
 
 	if gateSID != 0 {
@@ -1463,6 +1466,9 @@ func (s *Server) finalizeRoleOfflineCore(online *OnlineRole, reason int32, markP
 	}
 	if s.platform != nil {
 		s.platform.OnPlayerLogout(online.RoleID, aid)
+	}
+	if s.chaosMaze != nil {
+		s.chaosMaze.OnPlayerLogout(online.RoleID)
 	}
 	if s.cfg.CentralCS && s.cross != nil {
 		s.cross.OnCrossDisconnect(online.RoleID, aid)
@@ -1876,6 +1882,9 @@ func (s *Server) onLineDisconnectedCleanup(lineID int32) {
 	}
 	if s.insts != nil {
 		s.insts.RemoveLine(lineID)
+	}
+	if s.chaosMaze != nil {
+		s.chaosMaze.RemoveLine(lineID)
 	}
 	if s.teams != nil {
 		s.teams.OnLineDisconnect(lineID)
