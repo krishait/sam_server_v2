@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 
+	"samnet/internal/gslog"
 	"samnet/internal/uproto"
 )
 
@@ -28,6 +29,14 @@ func NewManager(cfgs []InstanceConfig) (*Manager, error) {
 		m.servers = append(m.servers, srv)
 	}
 	return m, nil
+}
+
+// SetRecorder enables the gs command journal on every instance (nil = off).
+// Call before players connect.
+func (m *Manager) SetRecorder(rec *gslog.Recorder) {
+	for _, s := range m.servers {
+		s.rec = rec
+	}
 }
 
 // Close shuts down all managed GateServer instances.

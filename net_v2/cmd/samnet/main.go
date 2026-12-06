@@ -18,6 +18,7 @@ import (
 	"samnet/internal/ctrl"
 	"samnet/internal/gate"
 	"samnet/internal/gnetsrv"
+	"samnet/internal/gslog"
 	"samnet/internal/handler"
 	"samnet/internal/migrate"
 	"samnet/internal/query"
@@ -49,6 +50,7 @@ func main() {
 	adminPass := flag.String("admin-pass", "", "optional admin UI password")
 	dataDir := flag.String("data-dir", "", "directory scanned for server DBs in transfer/merge UI")
 	logPath := flag.String("log", "", "override log file path")
+	gslogPath := flag.String("gslog", "", "enable the gs command journal at this SQLite path (gslog: section in YAML)")
 	flag.Parse()
 
 	visited := make(map[string]bool)
@@ -297,6 +299,22 @@ func main() {
 		log.Printf("samnet[gate] ready: instances=%d ids=%v", len(gateCfgs), cfg.GateIDs)
 	}
 
+	var gsRec *gslog.Recorder
+	if *gslogPath != "" {
+		cfg.GSLog.Enabled = true
+		cfg.GSLog.Path = *gslogPath
+	}
+	if gateMgr != nil && cfg.GSLog.Enabled {
+		rec, rerr := gslog.Open(cfg.GSLog)
+		if rerr != nil {
+			log.Printf("samnet[gslog] disabled: %v", rerr)
+		} else {
+			gsRec = rec
+			gateMgr.SetRecorder(rec)
+			log.Printf("samnet[gslog] recording gs commands to %s (keep %d days, s2c=%v)", rec.Stats()["path"], rec.Stats()["keep_days"], cfg.GSLog.S2C)
+		}
+	}
+
 	var httpSrv *http.Server
 	if cfg.AdminListen != "" {
 		adm := admin.New(cfg, st, dbSrv)
@@ -314,6 +332,9 @@ func main() {
 		}
 		if gateMgr != nil {
 			adm.SetExtraStats("gate", gateMgr.Stats)
+		}
+		if gsRec != nil {
+			adm.SetGSLog(gsRec)
 		}
 		httpSrv = &http.Server{
 			Addr:              cfg.AdminListen,
@@ -335,6 +356,9 @@ func main() {
 
 	if gateMgr != nil {
 		gateMgr.Close()
+	}
+	if gsRec != nil {
+		gsRec.Close()
 	}
 	if ctrlSrv != nil {
 		ctrlSrv.Close()

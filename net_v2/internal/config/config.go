@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"samnet/internal/gslog"
 )
 
 type Config struct {
@@ -37,6 +39,9 @@ type Config struct {
 
 	CtrlConf    string `yaml:"ctrl_conf"`
 	CtrlExtConf string `yaml:"ctrlext_conf"`
+
+	// GSLog is the journal of player<->gs commands seen by the gate.
+	GSLog gslog.Config `yaml:"gslog"`
 }
 
 func Default() Config {

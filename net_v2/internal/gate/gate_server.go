@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"samnet/internal/gnet"
+	"samnet/internal/gslog"
 	"samnet/internal/uproto"
 )
 
@@ -110,6 +111,9 @@ type GateServer struct {
 	statsMu  sync.Mutex
 	counts   map[uint32]uint64
 	unknowns map[uint32]uint64
+
+	// rec journals gs commands (LineData); nil = off.
+	rec *gslog.Recorder
 }
 
 // NewGateServer wires together one GateServer, its CtrlClient, and its LineServer.

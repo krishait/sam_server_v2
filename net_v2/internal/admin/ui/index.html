@@ -96,6 +96,7 @@
     <button data-tab="leagues">Гільдії</button>
     <button data-tab="transfer">Перенесення персонажів</button>
     <button data-tab="merge">Об'єднання серверів</button>
+    <button data-tab="gslog">Команди gs</button>
   </nav>
 </header>
 
@@ -270,6 +271,43 @@
       <pre id="mgOut">Налаштуйте БД вище та запустіть «Аналіз об'єднання (Dry-Run)».</pre>
     </div>
   </section>
+
+  <!-- GS COMMAND JOURNAL -->
+  <section id="tab-gslog">
+    <div class="card" style="margin-bottom:16px">
+      <h3>Журнал команд гравець ↔ gs</h3>
+      <div class="row">
+        <input id="glRole" placeholder="RoleID" style="width:120px">
+        <select id="glDir"><option value="">обидва напрямки</option><option value="c2s">гравець → gs</option><option value="s2c">gs → гравець</option></select>
+        <input id="glCmd" placeholder="команди: 9, cast_skill" style="width:200px">
+        <input id="glText" placeholder="текст у полях" style="width:160px">
+        <input id="glFrom" type="datetime-local" title="з">
+        <input id="glTo" type="datetime-local" title="до">
+        <input id="glLimit" value="200" style="width:70px" title="скільки">
+        <button class="btn ok" onclick="glSearch()">Шукати</button>
+        <button class="btn sec" onclick="glMore()">Старіші</button>
+        <button class="btn sec" onclick="glTop()">Топ за годину</button>
+        <button class="btn sec" onclick="glWatch(1)">Записувати все для RoleID</button>
+        <button class="btn sec" onclick="glWatch(0)">Зняти</button>
+        <button class="btn sec" onclick="glExport()">Файл для бота</button>
+      </div>
+      <div id="glInfo" class="muted"></div>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <div style="max-height:620px;overflow:auto">
+        <table><thead><tr><th>Час</th><th>Gate</th><th></th><th>RoleID</th><th>Лінія</th><th>Команда</th><th>Байт</th><th>Поля</th></tr></thead><tbody id="tblGL"></tbody></table>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Розібрати байти вручну</h3>
+      <div class="row">
+        <select id="gdDir"><option value="c2s">гравець → gs</option><option value="s2c">gs → гравець</option></select>
+        <input id="gdHex" placeholder="hex, напр. 0900..." style="flex:1">
+        <button class="btn sec" onclick="glDecode()">Розібрати</button>
+      </div>
+      <pre id="gdOut" class="muted" style="white-space:pre-wrap"></pre>
+    </div>
+  </section>
 </main>
 
 <div id="toast" class="toast"></div>
@@ -304,6 +342,7 @@ document.getElementById('tabs').addEventListener('click', e => {
   if (t === 'roles') searchRoles();
   if (t === 'leagues') loadLeagues();
   if (t === 'transfer' || t === 'merge') loadDBs();
+  if (t === 'gslog') glTop();
 });
 
 function initResetBoxes() {
@@ -560,6 +599,85 @@ async function runMerge(dryRun) {
     });
     document.getElementById('mgOut').textContent = JSON.stringify(rep, null, 2);
     toast(dryRun ? 'Аналіз об\'єднання готовий' : 'Сервери успішно об\'єднано!');
+  } catch (e) { toast(e.message, true); }
+}
+
+
+let glLastID = 0;
+function glParams(before) {
+  const p = new URLSearchParams();
+  const v = id => document.getElementById(id).value.trim();
+  if (v('glRole')) p.set('role', v('glRole'));
+  if (v('glDir')) p.set('dir', v('glDir'));
+  if (v('glCmd')) p.set('cmd', v('glCmd'));
+  if (v('glText')) p.set('q', v('glText'));
+  if (v('glFrom')) p.set('from', v('glFrom'));
+  if (v('glTo')) p.set('to', v('glTo'));
+  p.set('limit', v('glLimit') || '200');
+  if (before) p.set('before', before);
+  return p;
+}
+function glFields(m) {
+  let s = m.fields ? JSON.stringify(m.fields) : '';
+  if (m.rest) s += (s ? ' ' : '') + 'rest=' + m.rest;
+  if (m.err) s += ' ⚠ ' + m.err;
+  return s;
+}
+function glRows(rows, append) {
+  const tb = document.getElementById('tblGL');
+  const html = rows.map(r => {
+    const m = r.msg || {};
+    const f = glFields(m);
+    const short = f.length > 160 ? f.slice(0, 160) + '…' : f;
+    const dir = r.dir === 'c2s' ? '→gs' : 'gs→';
+    const flag = r.flags & 1 ? ' <span class="pill">заблоковано</span>' : (r.flags & 2 ? ' <span class="pill">multicast</span>' : '');
+    return `<tr><td>${esc(r.time)}</td><td>${r.gate}</td><td>${dir}</td><td><a href="#" onclick="document.getElementById('glRole').value='${r.role}';glSearch();return false">${r.role}</a></td><td>${r.line||''}</td>`+
+      `<td>${r.cmd} ${esc(m.name||'?')}${flag}</td><td>${m.len}</td><td title="${esc(f)}" style="font-family:monospace;font-size:12px;cursor:pointer" onclick="this.textContent=this.title">${esc(short)}</td></tr>`;
+  }).join('');
+  if (append) tb.insertAdjacentHTML('beforeend', html); else tb.innerHTML = html;
+  if (rows.length) glLastID = rows[rows.length - 1].id;
+}
+async function glSearch() {
+  try {
+    const d = await api('/api/gslog?' + glParams());
+    glRows(d.rows || [], false);
+    document.getElementById('glInfo').textContent = `Знайдено ${(d.rows||[]).length} (нові зверху)`;
+  } catch (e) { toast(e.message, true); }
+}
+async function glMore() {
+  if (!glLastID) return glSearch();
+  try {
+    const d = await api('/api/gslog?' + glParams(glLastID));
+    glRows(d.rows || [], true);
+  } catch (e) { toast(e.message, true); }
+}
+async function glTop() {
+  try {
+    const role = document.getElementById('glRole').value.trim();
+    const d = await api('/api/gslog/top?minutes=60' + (role ? '&role=' + role : ''));
+    const tb = document.getElementById('tblGL');
+    tb.innerHTML = (d.top||[]).map(t => `<tr><td colspan="2">за 60 хв</td><td>${t.dir==='c2s'?'→gs':'gs→'}</td><td>${t.roles} перс.</td><td></td><td><a href="#" onclick="document.getElementById('glCmd').value='${t.cmd}';document.getElementById('glDir').value='${t.dir}';glSearch();return false">${t.cmd} ${esc(t.name||'?')}</a></td><td>${t.count}</td><td></td></tr>`).join('');
+    document.getElementById('glInfo').textContent = 'Записуються повністю: ' + ((d.watched||[]).join(', ') || 'нікого');
+  } catch (e) { toast(e.message, true); }
+}
+async function glWatch(on) {
+  const role = document.getElementById('glRole').value.trim();
+  if (!role) return toast('Вкажіть RoleID', true);
+  try {
+    const d = await api(`/api/gslog/watch?role=${role}&on=${on}`, {method: 'POST'});
+    document.getElementById('glInfo').textContent = 'Записуються повністю: ' + ((d.watched||[]).join(', ') || 'нікого');
+  } catch (e) { toast(e.message, true); }
+}
+function glExport() {
+  const p = glParams();
+  if (!p.get('role')) return toast('Вкажіть RoleID', true);
+  p.delete('dir'); p.delete('limit'); p.delete('q');
+  window.open('/api/gslog/export?' + p, '_blank');
+}
+async function glDecode() {
+  try {
+    const d = await api('/api/gsdecode?dir=' + document.getElementById('gdDir').value + '&hex=' + encodeURIComponent(document.getElementById('gdHex').value));
+    document.getElementById('gdOut').textContent = JSON.stringify(d.msg, null, 2);
   } catch (e) { toast(e.message, true); }
 }
 

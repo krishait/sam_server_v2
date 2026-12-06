@@ -16,4 +16,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $go build -trimpath -ldflags '-s -w' -o 'dist/samnet' './cmd/samnet'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+& $go build -trimpath -ldflags '-s -w' -o 'dist/gsbot' './cmd/gsbot'
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 Get-ChildItem 'dist' | Format-Table Name, Length

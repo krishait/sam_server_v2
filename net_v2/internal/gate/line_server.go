@@ -504,6 +504,7 @@ func (l *LineServer) handleLineProtocol(typeID uint32, payload []byte) {
 			return
 		}
 		if l.srv.ValidRole(uclientSID, roleID) {
+			l.srv.rec.S2C(l.gateID, roleID, uclientSID, data)
 			w := gnet.NewWriter(len(data) + 8)
 			(&uproto.LineData{Data: data}).Encode(w)
 			l.srv.SendToSession(uclientSID, uproto.TypeLineData, w.Bytes())
@@ -517,6 +518,13 @@ func (l *LineServer) handleLineProtocol(typeID uint32, payload []byte) {
 		w := gnet.NewWriter(len(m.Data) + 8)
 		(&uproto.LineData{Data: m.Data}).Encode(w)
 		ldBytes := w.Bytes()
+		if l.srv.rec != nil {
+			roles := make([]int64, len(m.Playerlist))
+			for i, p := range m.Playerlist {
+				roles[i] = p.Roleid
+			}
+			l.srv.rec.Multicast(l.gateID, roles, m.Data)
+		}
 		for _, p := range m.Playerlist {
 			l.srv.SendToSession(p.UclientSid, uproto.TypeLineData, ldBytes)
 		}

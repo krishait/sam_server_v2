@@ -20,6 +20,7 @@ import (
 	"samnet/internal/config"
 	"samnet/internal/gnet"
 	"samnet/internal/gnetsrv"
+	"samnet/internal/gslog"
 	"samnet/internal/handler"
 	"samnet/internal/migrate"
 	"samnet/internal/store"
@@ -36,6 +37,7 @@ type Admin struct {
 	startTime time.Time
 	mux       *http.ServeMux
 	extras    map[string]func() map[string]any
+	gslog     *gslog.Recorder
 }
 
 func New(cfg config.Config, st *store.Store, srv *gnetsrv.Server) *Admin {
@@ -88,6 +90,7 @@ func (a *Admin) authorized(r *http.Request) bool {
 func (a *Admin) routes() {
 	a.mux.HandleFunc("/", a.handleIndex)
 	a.mux.HandleFunc("/health", a.handleHealth)
+	a.gslogRoutes()
 	a.mux.HandleFunc("/stats", a.handleStats)
 	a.mux.HandleFunc("/backup", a.handleBackup)
 

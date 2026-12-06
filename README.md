@@ -5,6 +5,7 @@ Rewritten Go services for Sword and Magic (SAM): the network stack (`net_v2/`) r
 ## Structure
 
 - `net_v2/` — Unified `samnet` service (`cmd/dbproxy`, `internal/ctrl`, `internal/gate`, `internal/handler`, `internal/query`, `internal/store`, `internal/uproto`, `internal/gnet`).
+- `net_v2/docs/GS_TOOLS.md` — gs command spec (`internal/gsproto`), gs command journal in the gate (`internal/gslog`, admin tab), headless bot (`cmd/gsbot`).
 - `sdk_v2/` — `billing` (+ `billingctl`), `logd`, `hestia` (`cmd/*`, shared `internal/gnet`); see `sdk_v2/README.md`.
 
 ## Build & Test
