@@ -286,11 +286,35 @@ const (
 	TypeGetAccountInviteInfo   uint32 = 1706
 	TypeGetAccountInviteInfoRe uint32 = 1707
 	TypeGetSpreadInfo          uint32 = 2006
-	TypeGetSpreadInfoRe        uint32 = 2007
-	TypeSetOfflineTime         uint32 = 2222
-	TypeQueryRedPacketBrief    uint32 = 3007
-	TypeQueryRedPacketBriefRe  uint32 = 3008
-	TypeChaosMazeRegister      uint32 = 4001
+	TypeGetSpreadInfoRe            uint32 = 2007
+	TypeSetOfflineTime             uint32 = 2222
+	TypeGetEngagedRequest          uint32 = 871
+	TypeGetEngagedResponse         uint32 = 873
+	TypeMarryInfoNotify            uint32 = 876
+	TypeRemoveEngagement           uint32 = 877
+	TypeRemoveEngagementRe         uint32 = 878
+	TypeSelectWedding              uint32 = 880
+	TypeSyncCoupleInfoToClient     uint32 = 882
+	TypeGetMarriedRequest          uint32 = 883
+	TypeGetMarriedResponse         uint32 = 887
+	TypeDivorce                    uint32 = 888
+	TypeDivorceRe                  uint32 = 889
+	TypeWeddingInvitation          uint32 = 890
+	TypeGetWeddingIndex            uint32 = 892
+	TypeGetWeddingIndexRe          uint32 = 893
+	TypeSendCoupleModify           uint32 = 894
+	TypeSyncSelectWedding          uint32 = 897
+	TypeSyncWeddingInvitation      uint32 = 898
+	TypePlayerSendRedPacket        uint32 = 3001
+	TypePlayerSendRedPacketRe      uint32 = 3002
+	TypePlayerReceiveRedPacket     uint32 = 3004
+	TypePlayerReceiveRedPacketRe   uint32 = 3005
+	TypeQueryRedPacketBrief        uint32 = 3007
+	TypeQueryRedPacketBriefRe      uint32 = 3008
+	TypeQueryRedPacketDetail       uint32 = 3009
+	TypeQueryRedPacketDetailRe     uint32 = 3010
+	TypeRefreshRedPacket           uint32 = 3011
+	TypeChaosMazeRegister          uint32 = 4001
 )
 
 func init() {
@@ -579,8 +603,32 @@ func init() {
 		{ID: TypeGetSpreadInfo, Name: "GetSpreadInfo", Kind: "protocol"},
 		{ID: TypeGetSpreadInfoRe, Name: "GetSpreadInfo_Re", Kind: "protocol"},
 		{ID: TypeSetOfflineTime, Name: "SetOfflineTime", Kind: "protocol"},
+		{ID: TypeGetEngagedRequest, Name: "GetEngagedRequest", Kind: "protocol"},
+		{ID: TypeGetEngagedResponse, Name: "GetEngagedResponse", Kind: "protocol"},
+		{ID: TypeMarryInfoNotify, Name: "MarryInfoNotify", Kind: "protocol"},
+		{ID: TypeRemoveEngagement, Name: "RemoveEngagement", Kind: "protocol"},
+		{ID: TypeRemoveEngagementRe, Name: "RemoveEngagement_Re", Kind: "protocol"},
+		{ID: TypeSelectWedding, Name: "SelectWedding", Kind: "protocol"},
+		{ID: TypeSyncCoupleInfoToClient, Name: "SyncCoupleInfoToClient", Kind: "protocol"},
+		{ID: TypeGetMarriedRequest, Name: "GetMarriedRequest", Kind: "protocol"},
+		{ID: TypeGetMarriedResponse, Name: "GetMarriedResponse", Kind: "protocol"},
+		{ID: TypeDivorce, Name: "Divorce", Kind: "protocol"},
+		{ID: TypeDivorceRe, Name: "Divorce_Re", Kind: "protocol"},
+		{ID: TypeWeddingInvitation, Name: "WeddingInvitation", Kind: "protocol"},
+		{ID: TypeGetWeddingIndex, Name: "GetWeddingIndex", Kind: "protocol"},
+		{ID: TypeGetWeddingIndexRe, Name: "GetWeddingIndex_Re", Kind: "protocol"},
+		{ID: TypeSendCoupleModify, Name: "SendCoupleModify", Kind: "protocol"},
+		{ID: TypeSyncSelectWedding, Name: "SyncSelectWedding", Kind: "protocol"},
+		{ID: TypeSyncWeddingInvitation, Name: "SyncWeddingInvitation", Kind: "protocol"},
+		{ID: TypePlayerSendRedPacket, Name: "PlayerSendRedPacket", Kind: "protocol"},
+		{ID: TypePlayerSendRedPacketRe, Name: "PlayerSendRedPacket_Re", Kind: "protocol"},
+		{ID: TypePlayerReceiveRedPacket, Name: "PlayerReceiveRedPacket", Kind: "protocol"},
+		{ID: TypePlayerReceiveRedPacketRe, Name: "PlayerReceiveRedPacket_Re", Kind: "protocol"},
 		{ID: TypeQueryRedPacketBrief, Name: "QueryRedPacketBrief", Kind: "protocol"},
 		{ID: TypeQueryRedPacketBriefRe, Name: "QueryRedPacketBrief_Re", Kind: "protocol"},
+		{ID: TypeQueryRedPacketDetail, Name: "QueryRedPacketDetail", Kind: "protocol"},
+		{ID: TypeQueryRedPacketDetailRe, Name: "QueryRedPacketDetail_Re", Kind: "protocol"},
+		{ID: TypeRefreshRedPacket, Name: "RefreshRedPacket", Kind: "protocol"},
 		{ID: TypeChaosMazeRegister, Name: "ChaosMazeRegister", Kind: "protocol"},
 	}
 	for _, p := range ctrlProtos {
@@ -8171,5 +8219,621 @@ func (m *UnlockAuctionBarRe) Decode(r *gnet.Reader) error {
 	m.Roleid = r.I64()
 	m.UclientSid = r.U32()
 	m.AuctionBarUnlocked = r.U8()
+	return r.Err()
+}
+
+// --- Marriage / Couple Protocols (871..898) ---
+
+type GetEngagedRequest struct {
+	Requestor int64
+	Target    int64
+}
+
+func (m *GetEngagedRequest) Encode(w *gnet.Writer) {
+	w.I64(m.Requestor)
+	w.I64(m.Target)
+}
+
+func (m *GetEngagedRequest) Decode(r *gnet.Reader) error {
+	m.Requestor = r.I64()
+	m.Target = r.I64()
+	return r.Err()
+}
+
+type GetEngagedNotifyReq struct {
+	Requestor  int64
+	Target     int64
+	UclientSid uint32
+}
+
+func (m *GetEngagedNotifyReq) Encode(w *gnet.Writer) {
+	w.I64(m.Requestor)
+	w.I64(m.Target)
+	w.U32(m.UclientSid)
+}
+
+func (m *GetEngagedNotifyReq) Decode(r *gnet.Reader) error {
+	m.Requestor = r.I64()
+	m.Target = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetEngagedNotifyRes struct {
+	Retcode int32
+}
+
+func (m *GetEngagedNotifyRes) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+}
+
+func (m *GetEngagedNotifyRes) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	return r.Err()
+}
+
+type GetEngagedResponse struct {
+	Retcode    int32
+	Requestor  int64
+	Target     int64
+	UclientSid uint32
+}
+
+func (m *GetEngagedResponse) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Requestor)
+	w.I64(m.Target)
+	w.U32(m.UclientSid)
+}
+
+func (m *GetEngagedResponse) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Requestor = r.I64()
+	m.Target = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type MarryInfoNotify struct {
+	MarryId      int64
+	MarryStatus  int8
+	SpouseId     int64
+	Roleid       int64
+	Intimacy     int32
+	WeddingIndex int32
+}
+
+func (m *MarryInfoNotify) Encode(w *gnet.Writer) {
+	w.I64(m.MarryId)
+	w.I8(m.MarryStatus)
+	w.I64(m.SpouseId)
+	w.I64(m.Roleid)
+	w.I32(m.Intimacy)
+	w.I32(m.WeddingIndex)
+}
+
+func (m *MarryInfoNotify) Decode(r *gnet.Reader) error {
+	m.MarryId = r.I64()
+	m.MarryStatus = r.I8()
+	m.SpouseId = r.I64()
+	m.Roleid = r.I64()
+	m.Intimacy = r.I32()
+	m.WeddingIndex = r.I32()
+	return r.Err()
+}
+
+type RemoveEngagement struct {
+	Roleid     int64
+	Flag       int32
+	UclientSid uint32
+}
+
+func (m *RemoveEngagement) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.Flag)
+	w.U32(m.UclientSid)
+}
+
+func (m *RemoveEngagement) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Flag = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type RemoveEngagementRe struct {
+	Retcode    int32
+	Roleid     int64
+	UclientSid uint32
+}
+
+func (m *RemoveEngagementRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *RemoveEngagementRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type SelectWedding struct {
+	Roleid int64
+	Index  int32
+	Vdata  VitalRoleData
+}
+
+func (m *SelectWedding) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.Index)
+	m.Vdata.Encode(w)
+}
+
+func (m *SelectWedding) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Index = r.I32()
+	if err := m.Vdata.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type SyncCoupleInfoToClient struct {
+	Roleid     int64
+	Member     CoupleMember
+	UclientSid uint32
+	Handle     int32
+}
+
+func (m *SyncCoupleInfoToClient) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	m.Member.Encode(w)
+	w.U32(m.UclientSid)
+	w.I32(m.Handle)
+}
+
+func (m *SyncCoupleInfoToClient) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	if err := m.Member.Decode(r); err != nil {
+		return err
+	}
+	m.UclientSid = r.U32()
+	m.Handle = r.I32()
+	return r.Err()
+}
+
+type GetMarriedRequest struct {
+	Requestor int64
+	Target    int64
+}
+
+func (m *GetMarriedRequest) Encode(w *gnet.Writer) {
+	w.I64(m.Requestor)
+	w.I64(m.Target)
+}
+
+func (m *GetMarriedRequest) Decode(r *gnet.Reader) error {
+	m.Requestor = r.I64()
+	m.Target = r.I64()
+	return r.Err()
+}
+
+type GetMarriedNotifyReq struct {
+	Requestor  int64
+	Target     int64
+	UclientSid uint32
+}
+
+func (m *GetMarriedNotifyReq) Encode(w *gnet.Writer) {
+	w.I64(m.Requestor)
+	w.I64(m.Target)
+	w.U32(m.UclientSid)
+}
+
+func (m *GetMarriedNotifyReq) Decode(r *gnet.Reader) error {
+	m.Requestor = r.I64()
+	m.Target = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetMarriedNotifyRes struct {
+	Retcode int32
+}
+
+func (m *GetMarriedNotifyRes) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+}
+
+func (m *GetMarriedNotifyRes) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	return r.Err()
+}
+
+type GetMarriedResponse struct {
+	Retcode    int32
+	Requestor  int64
+	Target     int64
+	UclientSid uint32
+}
+
+func (m *GetMarriedResponse) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Requestor)
+	w.I64(m.Target)
+	w.U32(m.UclientSid)
+}
+
+func (m *GetMarriedResponse) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Requestor = r.I64()
+	m.Target = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type Divorce struct {
+	Roleid     int64
+	Flag       int32
+	UclientSid uint32
+}
+
+func (m *Divorce) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.Flag)
+	w.U32(m.UclientSid)
+}
+
+func (m *Divorce) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Flag = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type DivorceRe struct {
+	Retcode    int32
+	Roleid     int64
+	UclientSid uint32
+}
+
+func (m *DivorceRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *DivorceRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type WeddingInvitation struct {
+	Roleid       int64
+	UclientSid   uint32
+	Receiver     int64
+	Title        []byte
+	Context      []byte
+	Location     int32
+	AttachObjPos int32
+	AttachObjNum int32
+	ReceiverName []byte
+	SenderName   []byte
+	Time         int64
+	Vdata        []byte
+	Flag         uint32
+}
+
+func (m *WeddingInvitation) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.I64(m.Receiver)
+	w.Octets(m.Title)
+	w.Octets(m.Context)
+	w.I32(m.Location)
+	w.I32(m.AttachObjPos)
+	w.I32(m.AttachObjNum)
+	w.Octets(m.ReceiverName)
+	w.Octets(m.SenderName)
+	w.I64(m.Time)
+	w.Octets(m.Vdata)
+	w.U32(m.Flag)
+}
+
+func (m *WeddingInvitation) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	m.Receiver = r.I64()
+	m.Title = r.Octets()
+	m.Context = r.Octets()
+	m.Location = r.I32()
+	m.AttachObjPos = r.I32()
+	m.AttachObjNum = r.I32()
+	m.ReceiverName = r.Octets()
+	m.SenderName = r.Octets()
+	m.Time = r.I64()
+	m.Vdata = r.Octets()
+	m.Flag = r.U32()
+	return r.Err()
+}
+
+type GetWeddingIndex struct {
+	Roleid int64
+}
+
+func (m *GetWeddingIndex) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+}
+
+func (m *GetWeddingIndex) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	return r.Err()
+}
+
+type GetWeddingIndexRe struct {
+	WeddingIndex int32
+	Roleid       int64
+}
+
+func (m *GetWeddingIndexRe) Encode(w *gnet.Writer) {
+	w.I32(m.WeddingIndex)
+	w.I64(m.Roleid)
+}
+
+func (m *GetWeddingIndexRe) Decode(r *gnet.Reader) error {
+	m.WeddingIndex = r.I32()
+	m.Roleid = r.I64()
+	return r.Err()
+}
+
+type SendCoupleModify struct {
+	Roleid      int64
+	Intimacy    int32
+	IntimacyInc int32
+}
+
+func (m *SendCoupleModify) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.Intimacy)
+	w.I32(m.IntimacyInc)
+}
+
+func (m *SendCoupleModify) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Intimacy = r.I32()
+	m.IntimacyInc = r.I32()
+	return r.Err()
+}
+
+type SyncSelectWedding struct {
+	Roleid int64
+	Cost   int32
+}
+
+func (m *SyncSelectWedding) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.Cost)
+}
+
+func (m *SyncSelectWedding) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Cost = r.I32()
+	return r.Err()
+}
+
+type SyncWeddingInvitation struct {
+	Roleid int64
+	Cost   int32
+}
+
+func (m *SyncWeddingInvitation) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.Cost)
+}
+
+func (m *SyncWeddingInvitation) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Cost = r.I32()
+	return r.Err()
+}
+
+// --- RedPacket Protocols (3001..3011) ---
+
+type PlayerSendRedPacket struct {
+	SenderId      int64
+	PacketContent RedPacketContent
+	Vdata         VitalRoleData
+}
+
+func (m *PlayerSendRedPacket) Encode(w *gnet.Writer) {
+	w.I64(m.SenderId)
+	m.PacketContent.Encode(w)
+	m.Vdata.Encode(w)
+}
+
+func (m *PlayerSendRedPacket) Decode(r *gnet.Reader) error {
+	m.SenderId = r.I64()
+	if err := m.PacketContent.Decode(r); err != nil {
+		return err
+	}
+	if err := m.Vdata.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type PlayerSendRedPacketRe struct {
+	Retcode    int32
+	PacketId   uint32
+	PacketType uint32
+	SenderId   int64
+	SendAmount int32
+}
+
+func (m *PlayerSendRedPacketRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.U32(m.PacketId)
+	w.U32(m.PacketType)
+	w.I64(m.SenderId)
+	w.I32(m.SendAmount)
+}
+
+func (m *PlayerSendRedPacketRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.PacketId = r.U32()
+	m.PacketType = r.U32()
+	m.SenderId = r.I64()
+	m.SendAmount = r.I32()
+	return r.Err()
+}
+
+type PlayerReceiveRedPacket struct {
+	ReceiverId int64
+	PacketId   uint32
+	Vdata      VitalRoleData
+}
+
+func (m *PlayerReceiveRedPacket) Encode(w *gnet.Writer) {
+	w.I64(m.ReceiverId)
+	w.U32(m.PacketId)
+	m.Vdata.Encode(w)
+}
+
+func (m *PlayerReceiveRedPacket) Decode(r *gnet.Reader) error {
+	m.ReceiverId = r.I64()
+	m.PacketId = r.U32()
+	if err := m.Vdata.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type PlayerReceiveRedPacketRe struct {
+	Retcode        int32
+	ReceiverId     int64
+	PacketId       uint32
+	ReceivedAmount int32
+	PacketStatus   int32
+}
+
+func (m *PlayerReceiveRedPacketRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.ReceiverId)
+	w.U32(m.PacketId)
+	w.I32(m.ReceivedAmount)
+	w.I32(m.PacketStatus)
+}
+
+func (m *PlayerReceiveRedPacketRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.ReceiverId = r.I64()
+	m.PacketId = r.U32()
+	m.ReceivedAmount = r.I32()
+	m.PacketStatus = r.I32()
+	return r.Err()
+}
+
+type QueryRedPacketDetail struct {
+	Roleid   int64
+	PacketId uint32
+}
+
+func (m *QueryRedPacketDetail) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.PacketId)
+}
+
+func (m *QueryRedPacketDetail) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.PacketId = r.U32()
+	return r.Err()
+}
+
+type RedPacketDetail struct {
+	Id               uint32
+	Sender           RedPacketSenderInfo
+	TotalNum         int32
+	ReceivedNum      int32
+	LuckiestReceiver RedPacketReceiverInfo
+	ReceiverList     []RedPacketReceiverInfo
+}
+
+func (m *RedPacketDetail) Encode(w *gnet.Writer) {
+	w.U32(m.Id)
+	m.Sender.Encode(w)
+	w.I32(m.TotalNum)
+	w.I32(m.ReceivedNum)
+	m.LuckiestReceiver.Encode(w)
+	w.CompactUint(uint32(len(m.ReceiverList)))
+	for i := range m.ReceiverList {
+		m.ReceiverList[i].Encode(w)
+	}
+}
+
+func (m *RedPacketDetail) Decode(r *gnet.Reader) error {
+	m.Id = r.U32()
+	if err := m.Sender.Decode(r); err != nil {
+		return err
+	}
+	m.TotalNum = r.I32()
+	m.ReceivedNum = r.I32()
+	if err := m.LuckiestReceiver.Decode(r); err != nil {
+		return err
+	}
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.ReceiverList = make([]RedPacketReceiverInfo, n)
+	for i := range m.ReceiverList {
+		if err := m.ReceiverList[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	return r.Err()
+}
+
+type QueryRedPacketDetailRe struct {
+	Roleid       int64
+	PacketDetail RedPacketDetail
+}
+
+func (m *QueryRedPacketDetailRe) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	m.PacketDetail.Encode(w)
+}
+
+func (m *QueryRedPacketDetailRe) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	if err := m.PacketDetail.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type RefreshRedPacket struct {
+	Channel     uint8
+	PacketBrief RedPacketBriefEntry
+}
+
+func (m *RefreshRedPacket) Encode(w *gnet.Writer) {
+	w.U8(m.Channel)
+	m.PacketBrief.Encode(w)
+}
+
+func (m *RefreshRedPacket) Decode(r *gnet.Reader) error {
+	m.Channel = r.U8()
+	if err := m.PacketBrief.Decode(r); err != nil {
+		return err
+	}
 	return r.Err()
 }

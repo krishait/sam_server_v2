@@ -529,16 +529,6 @@ func (s *Server) handleGetAccountInviteInfo(p *PeerConn, body []byte) {
 	})
 }
 
-func (s *Server) handleQueryRedPacketBrief(p *PeerConn, body []byte) {
-	var msg uproto.QueryRedPacketBrief
-	if err := decodeProto(body, &msg); err != nil {
-		return
-	}
-	_ = p.SendProto(uproto.TypeQueryRedPacketBriefRe, &uproto.QueryRedPacketBriefRe{
-		Roleid: msg.Roleid,
-	})
-}
-
 func (s *Server) handleGetIntimeTop(p *PeerConn, body []byte) {
 	if s.tops != nil {
 		s.tops.HandleGetIntimeTop(s, p, body)

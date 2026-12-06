@@ -76,6 +76,7 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 		ChannelId: p.ChannelId,
 	}
 	var notify *uproto.CashNotify
+	var cashAfter int32
 	err := h.Store.WriteTx(func(tx *store.Tx) error {
 		accKey := uproto.KeyOctets(p.Accountid)
 		var acc uproto.Account
@@ -90,6 +91,7 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 		re.WantSn = acc.AddSerial + 1
 		re.LastAckOrderId = acc.LastCashOrder
 		re.Cents = int32(acc.CentsAdd)
+		cashAfter = acc.CashAdd
 		if p.Sn != acc.AddSerial+1 {
 			log.Printf("AddCash:(sn exception):newsn=%d:oldsn=%d:aid=%s:order_id=%s:cluster_id=%d:cash=%d:roleid=%d",
 				p.Sn, acc.AddSerial, p.Accountid, p.OrderId, p.ClusterId, p.Cash, p.Roleid)
@@ -120,6 +122,7 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 		if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
 			return err
 		}
+		cashAfter = acc.CashAdd
 		re.WantSn = acc.AddSerial // the original answers want_sn == sn on success
 		re.LastAckOrderId = acc.LastCashOrder
 		re.Cents = int32(acc.CentsAdd)
@@ -139,6 +142,14 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 		log.Printf("AddCash: aid=%s sn=%d: %v", p.Accountid, p.Sn, err)
 		re.Retcode = errAddCashDB
 		notify = nil
+	}
+	// History for the admin panel; a failed log write never affects delivery.
+	if lerr := h.Store.LogAddCash(store.AddCashLogRow{
+		AccountID: string(p.Accountid), RoleID: p.Roleid, ClusterID: p.ClusterId,
+		Sn: p.Sn, Cash: p.Cash, Cents: p.Cents, OrderID: string(p.OrderId),
+		Retcode: re.Retcode, WantSn: re.WantSn, CashAddAfter: cashAfter,
+	}); lerr != nil {
+		log.Printf("AddCash: history not written: %v", lerr)
 	}
 	if notify != nil {
 		_ = s.Send(uproto.TypeCashNotify, encodeMsg(notify))

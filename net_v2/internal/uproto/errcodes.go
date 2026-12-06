@@ -72,6 +72,29 @@ const (
 	ErrAuctionSellerMailboxFull  int32 = 336
 	ErrAuctionBuyerMailboxFull   int32 = 337
 
+	// Marriage / Couple errors
+	ErrEngagementRefuse           int32 = 450
+	ErrMarryID                    int32 = 451
+	ErrEngageRoleNotExist         int32 = 452
+	ErrEngageRecoverTimeout       int32 = 453
+	ErrRemoveEngagementNotTimeout int32 = 454
+	ErrRemoveEngagementFailed     int32 = 455
+	ErrMarryOpCD                  int32 = 456
+	ErrTargetMarryOpCD            int32 = 457
+	ErrMarryStatus                int32 = 458
+	ErrMarryRefuse                int32 = 460
+	ErrNotDivorceSponsor          int32 = 461
+	ErrEngageRecoverMarry         int32 = 462
+	ErrDivorceNotTimeout          int32 = 463
+	ErrDivorceFailed              int32 = 464
+	ErrSelfMarryOpCD              int32 = 465
+	ErrNoSelectWedding            int32 = 467
+
+	// RedPacket errors
+	ErrRedPacketNotFound        int32 = 1113 // 0x459
+	ErrRedPacketEmpty           int32 = 1118 // 0x45e
+	ErrRedPacketAlreadyReceived int32 = 1119 // 0x45f
+
 	BaseStatusDefault  uint8 = 1
 	BaseStatusDeleting uint8 = 2
 	BaseStatusDeleted  uint8 = 4

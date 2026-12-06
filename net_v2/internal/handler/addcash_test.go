@@ -75,3 +75,25 @@ func TestAddCashSerialProtocol(t *testing.T) {
 		t.Fatalf("second: %+v", re)
 	}
 }
+
+func TestAddCashHistoryLogged(t *testing.T) {
+	st, h, sess := openMailTestHandler(t)
+	for _, sn := range []int32{0, 1, 1} {
+		if err := h.HandleProtocol(sess, uproto.TypeAddCash, encodeMsg(&uproto.AddCash{
+			Accountid: []byte("acc_mail"), Sn: sn, Cash: 70, Cents: 70, OrderId: []byte("ord9"),
+		})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := st.AddCashLog("acc_mail", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("want 3 rows, got %d", len(rows))
+	}
+	// newest first: duplicate (-19), delivered (0), probe (-19)
+	if rows[0].Retcode != errAddCashSN || rows[1].Retcode != 0 || rows[1].CashAddAfter != 70 || rows[2].Retcode != errAddCashSN || rows[1].OrderID != "ord9" {
+		t.Fatalf("rows: %+v", rows)
+	}
+}

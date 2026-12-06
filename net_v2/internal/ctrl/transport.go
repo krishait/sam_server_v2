@@ -859,6 +859,18 @@ func (h *LineHub) AddPlayer(lineID int32, delta int32) {
 	}
 }
 
+// LineLoad reports a line's player count, limit and hidden flag (attr 1),
+// like the original LineServer::GetLinePlayerCount / IsHide used by ChooseLine.
+func (h *LineHub) LineLoad(lineID int32) (cur, limit int32, hidden, ok bool) {
+	h.mu.RLock()
+	le := h.byLine[lineID]
+	h.mu.RUnlock()
+	if le == nil || le.peer == nil {
+		return 0, 0, false, false
+	}
+	return le.curPlayers.Load(), le.playerLimit, le.attr == 1, true
+}
+
 // PickLine validates requested lineID (or picks the least-loaded normal line when requested == 0).
 func (h *LineHub) PickLine(requested int32) int32 {
 	h.mu.RLock()

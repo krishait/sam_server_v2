@@ -47,6 +47,11 @@ type Server struct {
 	teams      *TeamManager
 	social     *SocialManager
 	auctions   *AuctionManager
+	redPackets *RedPacketManager
+	couples    *CoupleManager
+
+	accForbid     *accountForbids // IWEB account bans, see iweb_support.go
+	accForbidOnce sync.Once
 
 	gateVersion      atomic.Int32
 	dataDataVer      atomic.Int32
@@ -95,6 +100,8 @@ func NewServer(cfg Config, auth *AuthChecker) *Server {
 	s.teams = newTeamManager(s)
 	s.social = newSocialManager(s)
 	s.auctions = newAuctionManager(s)
+	s.redPackets = newRedPacketManager(s)
+	s.couples = newCoupleManager(s)
 	s.gates = newGateHub(cfg.CtrlListen, cfg.TCPNoDelay, s)
 	s.lines = newLineHub(cfg.LineListen, cfg.TCPNoDelay, s)
 	s.db = newReconnectClient("db", cfg.DBAddr, cfg.TCPNoDelay, s.onDBConnect, s.onDBFrame, s.onDBRPC)
@@ -164,6 +171,9 @@ func (s *Server) startTeamCleanupLoop() {
 				s.teams.CleanupStale(now)
 				if s.auctions != nil {
 					go s.auctions.CheckTimeouts(now)
+				}
+				if s.redPackets != nil {
+					go s.redPackets.CleanupExpired(now)
 				}
 			}
 		}
@@ -449,7 +459,21 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 	case uproto.TypeGetAccountInviteInfo:
 		s.handleGetAccountInviteInfo(p, payload)
 	case uproto.TypeQueryRedPacketBrief:
-		s.handleQueryRedPacketBrief(p, payload)
+		if s.redPackets != nil {
+			s.redPackets.HandleQueryRedPacketBrief(p, payload)
+		}
+	case uproto.TypeQueryRedPacketDetail:
+		if s.redPackets != nil {
+			s.redPackets.HandleQueryRedPacketDetail(p, payload)
+		}
+	case uproto.TypeRemoveEngagement:
+		if s.couples != nil {
+			go s.couples.HandleRemoveEngagement(p, payload)
+		}
+	case uproto.TypeDivorce:
+		if s.couples != nil {
+			go s.couples.HandleDivorce(p, payload)
+		}
 	case uproto.TypeGetRandomRoleName:
 		go s.handleGetRandomRoleName(p, payload)
 	case uproto.TypeTeamApply:
@@ -703,6 +727,38 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 		go s.auctions.HandleGGetAuctionMailAttach(p, payload)
 	case uproto.TypeGUnlockAuctionBar:
 		go s.auctions.HandleGUnlockAuctionBar(p, payload)
+	case uproto.TypePlayerSendRedPacket:
+		if s.redPackets != nil {
+			go s.redPackets.HandlePlayerSendRedPacket(p, payload)
+		}
+	case uproto.TypePlayerReceiveRedPacket:
+		if s.redPackets != nil {
+			go s.redPackets.HandlePlayerReceiveRedPacket(p, payload)
+		}
+	case uproto.TypeGetEngagedRequest:
+		if s.couples != nil {
+			go s.couples.HandleGetEngagedRequest(p, payload)
+		}
+	case uproto.TypeSelectWedding:
+		if s.couples != nil {
+			go s.couples.HandleSelectWedding(p, payload)
+		}
+	case uproto.TypeGetMarriedRequest:
+		if s.couples != nil {
+			go s.couples.HandleGetMarriedRequest(p, payload)
+		}
+	case uproto.TypeWeddingInvitation:
+		if s.couples != nil {
+			go s.couples.HandleWeddingInvitation(p, payload)
+		}
+	case uproto.TypeGetWeddingIndex:
+		if s.couples != nil {
+			s.couples.HandleGetWeddingIndex(p, payload)
+		}
+	case uproto.TypeSendCoupleModify:
+		if s.couples != nil {
+			go s.couples.HandleSendCoupleModify(p, payload)
+		}
 	case uproto.TypeWorldChat, uproto.TypeChatBroadCast,
 		uproto.TypeBroadcastProtocol, uproto.TypeMultiSendProtocol,
 		uproto.TypeChatMultiCast, uproto.TypeChatSingleCast,
@@ -726,6 +782,9 @@ func (s *Server) onDBConnect(p *PeerConn) {
 	go s.pvpLadder.LoadFromDB(s)
 	if s.auctions != nil {
 		go s.auctions.LoadFromDB()
+	}
+	if s.redPackets != nil {
+		go s.redPackets.LoadFromDB()
 	}
 	if s.cfg.CentralCS && s.camp != nil {
 		go s.camp.LoadFromDB()
@@ -1086,6 +1145,14 @@ func (s *Server) Stats() map[string]any {
 	if s.auctions != nil {
 		auctionsCount = s.auctions.Count()
 	}
+	var redPacketsCount int
+	if s.redPackets != nil {
+		redPacketsCount = s.redPackets.Count()
+	}
+	var couplesCount int
+	if s.couples != nil {
+		couplesCount = s.couples.Count()
+	}
 
 	return map[string]any{
 		"cluster_id":         s.cfg.ClusterID,
@@ -1098,6 +1165,8 @@ func (s *Server) Stats() map[string]any {
 		"platform_queues":    platQueues,
 		"teams_count":        teamsCount,
 		"auctions_count":     auctionsCount,
+		"redpackets_count":   redPacketsCount,
+		"couples_count":      couplesCount,
 		"gates_connected":    s.gates.Count(),
 		"lines_connected":    s.lines.Count(),
 		"line_ids":           s.lines.LineIDs(),

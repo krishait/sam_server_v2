@@ -143,7 +143,7 @@ func (tm *TeamManager) buildMemberSnapshot(roleID int64, online *OnlineRole) upr
 	mem := uproto.TeamMember{
 		Roleid: roleID,
 		Weapon: uproto.RoleItem{Location: -1, Pos: -1},
-		LineID: -1,
+		LineID: teamLineOffline,
 	}
 	if c, ok := tm.srv.roles.GetCached(roleID); ok {
 		mem.Name = bytes.Clone(c.Info.Name)
@@ -180,7 +180,9 @@ func (tm *TeamManager) refreshSnapshotsLocked(t *TeamInfo) []uproto.TeamMember {
 			snap = tm.buildMemberSnapshot(id, online)
 		} else if existing, ok := t.MemberSnapshots[id]; ok {
 			snap = existing
-			snap.LineID = -1
+			if snap.LineID != teamLineAway {
+				snap.LineID = teamLineOffline
+			}
 		} else {
 			snap = tm.buildMemberSnapshot(id, nil)
 		}
@@ -1214,8 +1216,32 @@ func (tm *TeamManager) OnRoleSyncData(roleID int64, prof, level uint8, leagueID 
 	}
 }
 
-// OnRoleOffline marks a member offline (-1 line), leaves instance, and auto-abdicates if leader.
+// Team member line ids shown to the client (original TeamInfo::RoleOffline).
+// The client draws line 0 as offline and line -1 as "Опека" (robot/guard), so
+// -1 is only used for a member who left for another cluster.
+const (
+	teamLineOffline int32 = 0
+	teamLineAway    int32 = -1
+)
+
+// Offline modes of the original TeamInfo::RoleOffline.
+const (
+	// TeamOfflineKeepLeader: the GS logged the role out (line 0), leader stays.
+	TeamOfflineKeepLeader = 0
+	// TeamOfflineChangeLeader: the account/gate is gone (line 0) and a leader
+	// passes leadership to the next online member.
+	TeamOfflineChangeLeader = 1
+	// TeamOfflineCross: the role moved to another cluster (line -1).
+	TeamOfflineCross = 3
+)
+
+// OnRoleOffline marks a member offline (line 0), leaves instance, and auto-abdicates if leader.
 func (tm *TeamManager) OnRoleOffline(roleID int64) {
+	tm.OnRoleOfflineMode(roleID, TeamOfflineChangeLeader)
+}
+
+// OnRoleOfflineMode is OnRoleOffline with the original offline mode.
+func (tm *TeamManager) OnRoleOfflineMode(roleID int64, mode int) {
 	if roleID <= 0 {
 		return
 	}
@@ -1225,10 +1251,14 @@ func (tm *TeamManager) OnRoleOffline(roleID int64) {
 		tm.mu.Unlock()
 		return
 	}
+	offLine := teamLineOffline
+	if mode == TeamOfflineCross {
+		offLine = teamLineAway
+	}
 	t.OfflineSince[roleID] = time.Now()
 	delete(t.InstMembers, roleID)
 	if snap, ok := t.MemberSnapshots[roleID]; ok {
-		snap.LineID = -1
+		snap.LineID = offLine
 		t.MemberSnapshots[roleID] = snap
 	}
 	otherIDs := make([]int64, 0, len(t.Members)-1)
@@ -1240,7 +1270,7 @@ func (tm *TeamManager) OnRoleOffline(roleID int64) {
 	oldLeader := t.LeaderID
 	newLeader := oldLeader
 	leaderChanged := false
-	if roleID == t.LeaderID {
+	if roleID == t.LeaderID && mode != TeamOfflineKeepLeader {
 		for _, id := range otherIDs {
 			if _, on := tm.srv.roles.GetOnline(id); on {
 				t.LeaderID = id
@@ -1259,7 +1289,7 @@ func (tm *TeamManager) OnRoleOffline(roleID int64) {
 		_ = tm.srv.gates.SendProtoToGate(o.GateSID, uproto.TypeTeamLineNotify, &uproto.TeamLineNotify{
 			TeamID:     teamID,
 			Roleid:     roleID,
-			LineID:     -1,
+			LineID:     offLine,
 			UclientSid: o.UclientSid,
 		})
 		if leaderChanged {

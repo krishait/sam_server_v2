@@ -31,6 +31,12 @@ type AccountSession struct {
 	DeviceUniqid []byte
 	IsGM         uint8
 	RoleSlots    []int64
+	// Fields of the gate's last PlayerLogin, resent to the GS on line/world
+	// switches like the original ctrl (UserInfo keeps them for the session).
+	ChannelName []byte
+	DeviceModel []byte
+	Auth        []uint8
+	ExtraInfo   []byte
 }
 
 // CachedRole caches NetRoleInfo + FriendList + MessageBoard + PvPLadderRecord loaded via GetRoleInfo.
@@ -100,6 +106,28 @@ func (m *AccountManager) Get(aid []byte) *AccountSession {
 	s := m.byID[string(aid)]
 	m.mu.RUnlock()
 	return s
+}
+
+// SetLoginExtras stores the gate PlayerLogin fields that are resent on switches.
+func (m *AccountManager) SetLoginExtras(aid, channelName, deviceModel []byte, auth []uint8, extraInfo []byte) {
+	m.mu.Lock()
+	if sess := m.byID[string(aid)]; sess != nil {
+		sess.ChannelName = bytes.Clone(channelName)
+		sess.DeviceModel = bytes.Clone(deviceModel)
+		sess.Auth = bytes.Clone(auth)
+		sess.ExtraInfo = bytes.Clone(extraInfo)
+	}
+	m.mu.Unlock()
+}
+
+// LoginExtras returns copies of the fields stored by SetLoginExtras.
+func (m *AccountManager) LoginExtras(aid []byte) (channelName, deviceModel []byte, auth []uint8, extraInfo []byte) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if sess := m.byID[string(aid)]; sess != nil {
+		return bytes.Clone(sess.ChannelName), bytes.Clone(sess.DeviceModel), bytes.Clone(sess.Auth), bytes.Clone(sess.ExtraInfo)
+	}
+	return nil, nil, nil, nil
 }
 
 func (m *AccountManager) Count() int {
@@ -373,6 +401,16 @@ func (r *RoleInfoManager) SetAuctionBarUnlocked(roleID int64, bars uint8) {
 	r.mu.Unlock()
 }
 
+// SetMarryInfo updates the cached MarryId and SpouseId for roleID.
+func (r *RoleInfoManager) SetMarryInfo(roleID, marryID, spouseID int64) {
+	r.mu.Lock()
+	if c := r.cached[roleID]; c != nil {
+		c.Info.MarryId = marryID
+		c.Info.SpouseId = spouseID
+	}
+	r.mu.Unlock()
+}
+
 func (r *RoleInfoManager) SetPending(pl *PendingLogin) {
 	r.mu.Lock()
 	r.pending[pl.RoleID] = pl
@@ -387,6 +425,28 @@ func (r *RoleInfoManager) PopPending(roleID int64) (*PendingLogin, bool) {
 	}
 	r.mu.Unlock()
 	return p, ok
+}
+
+// PeekPending returns the pending login of a role without removing it.
+func (r *RoleInfoManager) PeekPending(roleID int64) (*PendingLogin, bool) {
+	r.mu.Lock()
+	p, ok := r.pending[roleID]
+	r.mu.Unlock()
+	return p, ok
+}
+
+// RemoveOnlineIf removes the online role only when remove(o) reports true.
+// remove runs under the role lock and must not call back into RoleInfoManager
+// methods that take r.mu.
+func (r *RoleInfoManager) RemoveOnlineIf(roleID int64, remove func(o *OnlineRole) bool) (*OnlineRole, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	o := r.online[roleID]
+	if o == nil || !remove(o) {
+		return nil, false
+	}
+	delete(r.online, roleID)
+	return o, true
 }
 
 func (r *RoleInfoManager) SetOnline(o *OnlineRole) {
@@ -900,6 +960,26 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 		}
 	}
 
+	// Login ban (type 100) of the role or of its account (IWEB AddForbidAccount):
+	// tell the client why and close the session.
+	var forbids []uproto.RoleForbid
+	if c != nil {
+		forbids = append(forbids, c.Info.Forbid...)
+	}
+	forbids = append(forbids, s.accountForbidList(aid)...)
+	if len(forbids) > 0 {
+		if f, banned := activeForbid(forbids, ForbidLogin, time.Now().Unix()); banned {
+			log.Printf("ctrl[login] role=%d refused: login ban, %ds left", msg.Roleid, f.Time)
+			_ = p.SendProto(uproto.TypeAnnounceForbidInfo, &uproto.AnnounceForbidInfo{
+				AccountID:  aid,
+				UclientSid: msg.UclientSid,
+				Forbid:     f,
+				Disconnect: 1,
+			})
+			return
+		}
+	}
+
 	lineID := msg.LineID
 	if lineID <= 0 && msg.WorldTid > 0 {
 		lineID = s.worlds.ChooseLine(s.lines, msg.WorldTid, 0, 0, false)
@@ -929,6 +1009,7 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 		if msg.LoginIP == 0 && sess.LoginIP != 0 {
 			msg.LoginIP = sess.LoginIP
 		}
+		s.acct.SetLoginExtras(sess.AccountID, msg.ChannelName, msg.DeviceModel, msg.Auth, msg.ExtraInfo)
 	}
 	if msg.TeamID == 0 && s.teams != nil {
 		msg.TeamID = s.teams.TeamIDOf(msg.Roleid)
@@ -1168,11 +1249,14 @@ func (s *Server) handleEnterWorld(p *PeerConn, body []byte) {
 		Time:   0,
 	})
 	_ = s.lines.SendProtoToLine(online.LineID, uproto.TypeEnterWorldEx, &msg)
+	// Chat ban (type 101) goes to the gate, which drops the player's chat until it ends.
+	talk, _ := activeForbid(s.roleForbidList(msg.Roleid), ForbidTalk, time.Now().Unix())
 	_ = p.SendProto(uproto.TypePlayerStatusNotify, &uproto.PlayerStatusNotify{
 		Accountid:  online.AccountID,
 		Roleid:     msg.Roleid,
 		UclientSid: msg.UclientSid,
 		Flag:       1,
+		Forbidchat: talk,
 	})
 	if s.postOffice != nil {
 		go s.postOffice.CheckMailOnLogin(msg.Roleid, p.sid, msg.UclientSid)
@@ -1186,6 +1270,9 @@ func (s *Server) handleEnterWorld(p *PeerConn, body []byte) {
 	}
 	if s.auctions != nil {
 		go s.auctions.OnRoleEnterWorld(msg.Roleid)
+	}
+	if s.couples != nil {
+		go s.couples.OnRoleEnterWorld(msg.Roleid)
 	}
 }
 
@@ -1284,15 +1371,35 @@ func (s *Server) handleSyncRoleData(body []byte) {
 	}
 }
 
-func (s *Server) handlePlayerLogoutFromLine(_ *PeerConn, body []byte) {
+func (s *Server) handlePlayerLogoutFromLine(p *PeerConn, body []byte) {
 	var msg uproto.PlayerLogout
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
-	if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
+	var fromLine int32
+	if p != nil {
+		fromLine = s.lines.LineIDForPeer(p)
+	}
+	pend, _ := s.roles.PeekPending(msg.Roleid)
+	online, ok := s.roles.RemoveOnlineIf(msg.Roleid, func(o *OnlineRole) bool {
+		return !isStaleLineLogout(o, pend, &msg, fromLine)
+	})
+	if !ok {
+		if o, on := s.roles.GetOnline(msg.Roleid); on {
+			// The role already lives on another line (finished or running line
+			// switch): this logout is the old GS letting the role go. Forwarding
+			// it to the gate would drop the client and force a reconnect.
+			log.Printf("ctrl[login] ignore stale PlayerLogout role=%d from line=%d (role on line=%d gate=%d usid=%d, msg gate=%d usid=%d)",
+				msg.Roleid, fromLine, o.LineID, o.GateID, o.UclientSid, msg.GateID, msg.UclientSid)
+			return
+		}
+	}
+	if ok {
 		s.onRoleLeagueOffline(msg.Roleid)
 		if s.teams != nil {
-			s.teams.OnRoleOffline(msg.Roleid)
+			// Original: a GS logout keeps the team leader (RoleOffline mode 0);
+			// leadership moves only when the account/gate disconnects.
+			s.teams.OnRoleOfflineMode(msg.Roleid, TeamOfflineKeepLeader)
 		}
 		if s.platform != nil {
 			s.platform.OnPlayerLogout(msg.Roleid, online.AccountID)
@@ -1311,6 +1418,26 @@ func (s *Server) handlePlayerLogoutFromLine(_ *PeerConn, body []byte) {
 	if msg.GateID > 0 {
 		_ = s.gates.SendFrameToGateID(msg.GateID, uproto.TypePlayerLogout, body)
 	}
+}
+
+// isStaleLineLogout reports a PlayerLogout from a GS that no longer owns the
+// role: a different line than the role's current one, a line switch away from
+// that line in progress, or a gate session that does not match (original
+// UserInfo gate/usid check).
+func isStaleLineLogout(o *OnlineRole, pend *PendingLogin, msg *uproto.PlayerLogout, fromLine int32) bool {
+	if msg.GateID > 0 && o.GateID > 0 && msg.GateID != o.GateID {
+		return true
+	}
+	if msg.UclientSid != 0 && o.UclientSid != 0 && msg.UclientSid != o.UclientSid {
+		return true
+	}
+	if fromLine > 0 && o.LineID > 0 && fromLine != o.LineID {
+		return true
+	}
+	if pend != nil && pend.IsSwitch && fromLine > 0 && pend.LineID != fromLine {
+		return true
+	}
+	return false
 }
 
 func (s *Server) handleDisconnectPlayerFromLine(_ *PeerConn, body []byte) {
@@ -1610,6 +1737,9 @@ func (s *Server) handleRenameRole(p *PeerConn, body []byte) {
 		if s.pvpLadder != nil {
 			s.pvpLadder.OnRenameRole(msg.Roleid, msg.NewName)
 		}
+		if s.couples != nil {
+			go s.couples.OnRenameRole(msg.Roleid, msg.NewName)
+		}
 		_ = p.SendProto(uproto.TypeSyncRenameRoleInfo, &uproto.SyncRenameRoleInfo{
 			Roleid:     msg.Roleid,
 			OldName:    oldName,
@@ -1636,7 +1766,15 @@ func (s *Server) sendRandomRoleNames(p *PeerConn, gender uint8, uclientSID uint3
 	}
 	cands := make([][]byte, 0, 10)
 	seen := make(map[string]struct{}, 10)
-	for len(cands) < 10 {
+	fromFile := s.cfg.MaleNames
+	if gender != 0 {
+		fromFile = s.cfg.FemaleNames
+	}
+	for _, name := range pickNames(fromFile, 10) {
+		seen[name] = struct{}{}
+		cands = append(cands, uproto.EncodeUTF16LE(name))
+	}
+	for len(cands) < 10 && len(fromFile) == 0 {
 		root := roots[rand.IntN(len(roots))]
 		suf := nameSuffixes[rand.IntN(len(nameSuffixes))]
 		num := rand.IntN(900) + 100

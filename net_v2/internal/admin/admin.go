@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"samnet/internal/config"
@@ -38,6 +39,8 @@ type Admin struct {
 	mux       *http.ServeMux
 	extras    map[string]func() map[string]any
 	gslog     *gslog.Recorder
+	live      Live
+	liveOnce  sync.Once
 }
 
 func New(cfg config.Config, st *store.Store, srv *gnetsrv.Server) *Admin {
@@ -58,8 +61,9 @@ func (a *Admin) SetExtraStats(name string, fn func() map[string]any) {
 }
 
 func (a *Admin) Handler() http.Handler {
+	h := a.journal(a.mux)
 	if a.cfg.AdminPass == "" {
-		return a.mux
+		return h
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/health" {
@@ -71,7 +75,7 @@ func (a *Admin) Handler() http.Handler {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "unauthorized"})
 			return
 		}
-		a.mux.ServeHTTP(w, r)
+		h.ServeHTTP(w, r)
 	})
 }
 
@@ -91,6 +95,7 @@ func (a *Admin) routes() {
 	a.mux.HandleFunc("/", a.handleIndex)
 	a.mux.HandleFunc("/health", a.handleHealth)
 	a.gslogRoutes()
+	a.liveRoutes()
 	a.mux.HandleFunc("/stats", a.handleStats)
 	a.mux.HandleFunc("/backup", a.handleBackup)
 
@@ -413,6 +418,26 @@ func (a *Admin) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "missing account id")
 		return
 	}
+	if i := strings.LastIndex(id, "/"); i > 0 {
+		aid, sub := id[:i], id[i+1:]
+		switch sub {
+		case "forbid", "unforbid":
+			if !needPost(w, r) {
+				return
+			}
+			a.handleAccountForbid(w, r, aid, sub == "forbid")
+		case "addcash":
+			rows, err := a.store.AddCashLog(aid, 200)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"items": rows})
+		default:
+			http.NotFound(w, r)
+		}
+		return
+	}
 	var acc uproto.Account
 	found := false
 	err := a.store.ReadTx(func(tx *store.Tx) error {
@@ -619,6 +644,10 @@ func (a *Admin) handleRoleInspect(w http.ResponseWriter, r *http.Request, roleID
 		"last_login_time": rb.LastLoginTime,
 		"delete_time":     rb.DeleteTime,
 		"forbid":          rb.Forbid,
+		"forbid_active":   forbidView(rb.Forbid),
+		"online":          a.isOnline(rb.Id),
+		"add_serial":      acc.AddSerial,
+		"last_cash_order": string(acc.LastCashOrder),
 		"money":           bag.Money,
 		"bind_cash":       bag.BindCash,
 		"bag_counts": map[string]int{
@@ -686,55 +715,6 @@ func (a *Admin) handleRoleRename(w http.ResponseWriter, r *http.Request, roleID 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role_id": roleID, "new_name": newName})
-}
-
-func (a *Admin) handleRoleForbid(w http.ResponseWriter, r *http.Request, roleID int64, ban bool) {
-	var body struct {
-		Reason  string `json:"reason"`
-		Seconds int32  `json:"seconds"`
-		Type    uint8  `json:"type"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	if body.Seconds <= 0 {
-		body.Seconds = 86400
-	}
-	if body.Type == 0 {
-		body.Type = 100
-	}
-	key := uproto.KeyI64(roleID)
-	now := int32(time.Now().Unix())
-	err := a.store.WriteTx(func(tx *store.Tx) error {
-		bRaw, ok, err := tx.Get("base", key)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return fmt.Errorf("role %d not found", roleID)
-		}
-		var rb uproto.RoleBase
-		if err := decodeMsg(bRaw, &rb); err != nil {
-			return err
-		}
-		if ban {
-			rf := uproto.RoleForbid{
-				Type:       body.Type,
-				Time:       body.Seconds,
-				CreateTime: now,
-				Reason:     uproto.EncodeUTF16LE(body.Reason),
-			}
-			rb.Forbid = []uproto.RoleForbid{rf}
-			_ = tx.Put("roleforbid", key, encodeMsg(&rf))
-		} else {
-			rb.Forbid = nil
-			_ = tx.Delete("roleforbid", key)
-		}
-		return tx.Put("base", key, encodeMsg(&rb))
-	})
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role_id": roleID, "banned": ban})
 }
 
 func (a *Admin) handleRoleSendMail(w http.ResponseWriter, r *http.Request, roleID int64) {
@@ -970,3 +950,15 @@ func (a *Admin) handleMerge(w http.ResponseWriter, r *http.Request, dryRun bool)
 }
 
 var _ = binary.BigEndian
+
+func (a *Admin) isOnline(roleID int64) bool {
+	if a.live == nil {
+		return false
+	}
+	for _, o := range a.live.AdminOnline() {
+		if o.RoleID == roleID {
+			return true
+		}
+	}
+	return false
+}

@@ -349,15 +349,35 @@ func (g *GateServer) HandleCtrlProtocol(typeID uint32, payload []byte) {
 		if err := m.Decode(gnet.NewReader(payload)); err != nil {
 			return
 		}
+		// Flag 1 carries the chat ban: Time = seconds left. Time <= 0 with a
+		// type set lifts it (admin unmute); an empty forbid changes nothing.
 		if m.Flag == 1 && (m.Forbidchat.Time > 0 || m.Forbidchat.Type != 0) {
 			if sess := g.getSession(m.UclientSid); sess != nil {
 				sess.mu.Lock()
 				sess.forbidChatInfo = m.Forbidchat
 				if m.Forbidchat.Time > 0 {
 					sess.forbidChatUntil = time.Now().Add(time.Duration(m.Forbidchat.Time) * time.Second)
+				} else {
+					sess.forbidChatUntil = time.Time{}
 				}
 				sess.mu.Unlock()
 			}
+		}
+
+	case uproto.TypeAnnounceForbidInfo:
+		// ctrl tells the player about a ban; Disconnect != 0 closes the session
+		// after a short pause so the client can show the notice.
+		var m uproto.AnnounceForbidInfo
+		if err := m.Decode(gnet.NewReader(payload)); err != nil {
+			return
+		}
+		sess := g.getSession(m.UclientSid)
+		if sess == nil {
+			return
+		}
+		_ = sess.SendProto(uproto.TypeAnnounceForbidInfo, &m)
+		if m.Disconnect != 0 {
+			time.AfterFunc(1500*time.Millisecond, sess.closeConn)
 		}
 
 	case uproto.TypePrivateChat:

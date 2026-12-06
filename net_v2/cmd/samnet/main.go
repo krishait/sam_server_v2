@@ -315,9 +315,29 @@ func main() {
 		}
 	}
 
+	var adm *admin.Admin
+	if cfg.AdminListen != "" || (ctrlSrv != nil && st != nil) {
+		adm = admin.New(cfg, st, dbSrv)
+	}
+
+	// IWEB (site <-> game admin port, [IWEBManager] in ctrl gamesys.conf).
+	var iweb *admin.IWEB
+	if ctrlSrv != nil {
+		if st == nil {
+			if l, _, _, _, _ := ctrlSrv.IWEBSettings(); l != "" {
+				log.Printf("samnet[iweb] disabled: needs the db service in the same process (-enable-db)")
+			}
+		} else {
+			var ierr error
+			iweb, ierr = adm.StartIWEB(ctrlSrv)
+			if ierr != nil {
+				log.Printf("samnet[iweb] not started: %v", ierr)
+			}
+		}
+	}
+
 	var httpSrv *http.Server
 	if cfg.AdminListen != "" {
-		adm := admin.New(cfg, st, dbSrv)
 		if qSrv != nil && qEng != nil {
 			adm.SetExtraStats("query", func() map[string]any {
 				s := qSrv.Stats()
@@ -329,6 +349,7 @@ func main() {
 		}
 		if ctrlSrv != nil {
 			adm.SetExtraStats("ctrl", ctrlSrv.Stats)
+			adm.SetLive(ctrlSrv)
 		}
 		if gateMgr != nil {
 			adm.SetExtraStats("gate", gateMgr.Stats)
@@ -354,6 +375,9 @@ func main() {
 	sig := <-sigCh
 	log.Printf("received signal %s, shutting down samnet...", sig)
 
+	if iweb != nil {
+		iweb.Close()
+	}
 	if gateMgr != nil {
 		gateMgr.Close()
 	}

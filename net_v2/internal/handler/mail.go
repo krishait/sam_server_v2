@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"math"
 	"time"
 
@@ -951,4 +952,65 @@ func (h *Handler) onDBStopMailWholeServer(_ gnetsrv.Session, _ uint32, body []by
 		return nil, err
 	}
 	return encodeMsg(&uproto.DBStopMailWholeServerRes{Retcode: uproto.ErrSuccess}), nil
+}
+
+// ErrMailboxFull is returned by DeliverMail when the receiver has too many mails
+// (IWEB answers "mbox full" then, as the original).
+var ErrMailboxFull = errors.New("mbox full")
+
+// ErrNoRole is returned by DeliverMail when the receiver does not exist.
+var ErrNoRole = errors.New("invalid char")
+
+// DeliverMail stores a ready system mail (SenderType != 0) in a role's mailbox.
+// limit > 0 refuses when the mailbox already holds that many mails.
+// The mail id and send time are set here; attachment flags follow the attachments.
+func DeliverMail(st *store.Store, roleID int64, m uproto.Mail, limit int) (uint16, error) {
+	var mailID uint16
+	now := int32(time.Now().Unix())
+	err := st.WriteTx(func(tx *store.Tx) error {
+		key := uproto.KeyI64(roleID)
+		if _, ok, err := tx.Get("base", key); err != nil {
+			return err
+		} else if !ok {
+			return ErrNoRole
+		}
+		var mb uproto.MailBox
+		if raw, ok, err := tx.Get("mailbox", key); err != nil {
+			return err
+		} else if ok {
+			if err := decodeMsg(raw, &mb); err != nil {
+				return err
+			}
+		}
+		if limit > 0 && len(mb.Mails)+len(mb.SysMails) >= limit {
+			return ErrMailboxFull
+		}
+		if m.Header.SenderType == 0 {
+			m.Header.SenderType = 2
+		}
+		mailID = nextFreeSysMailID(&mb)
+		m.Header.Id = mailID
+		m.Header.SendTime = now
+		m.Header.Receiver = int64(now)
+		m.Header.Attribute = 1 // unread
+		if len(m.AttachObjs) > 0 {
+			m.Header.Attribute |= mailAttrAttachObj
+		}
+		if m.AttachMoney > 0 {
+			m.Header.Attribute |= mailAttrAttachMoney
+		}
+		if m.AttachBindCash > 0 {
+			m.Header.Attribute |= mailAttrAttachBindCash
+		}
+		if m.AttachExp > 0 {
+			m.Header.Attribute |= mailAttrAttachExp
+		}
+		if m.AttachCash > 0 {
+			m.Header.Attribute |= mailAttrAttachCash
+		}
+		mb.SysMails = append(mb.SysMails, m)
+		mb.Timestamp = int64(now)
+		return tx.Put("mailbox", key, encodeMsg(&mb))
+	})
+	return mailID, err
 }

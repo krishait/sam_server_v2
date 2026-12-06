@@ -24,6 +24,7 @@ func (h *Handler) registerWorld() {
 	h.rpcHandlers[uproto.TypeDBSendRedPacket] = h.onDBSendRedPacket
 	h.rpcHandlers[uproto.TypeDBReceiveRedPacket] = h.onDBReceiveRedPacket
 	h.rpcHandlers[uproto.TypeDBDeleteRedPacket] = h.onDBDeleteRedPacket
+	h.protoHandlers[uproto.TypeDBRedPacketExpire] = h.onDBRedPacketExpire
 	h.protoHandlers[uproto.TypeBindSpreadCode] = h.onBindSpreadCode
 	h.protoHandlers[uproto.TypeDBSpreadChg] = h.onDBSpreadChg
 	h.protoHandlers[uproto.TypeDBSpreadTimeout] = h.onDBSpreadTimeout
@@ -291,10 +292,29 @@ func (h *Handler) onDBSendRedPacket(_ gnetsrv.Session, _ uint32, body []byte) ([
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBSendRedPacketRes{Retcode: uproto.ErrDBUnknown, Vdata: req.Vdata}
+	res := uproto.DBSendRedPacketRes{
+		Retcode: uproto.ErrDBUnknown,
+		Vdata:   emptyDeltaVdata(&req.Vdata),
+	}
 	now := h.Now()
 
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
+		if req.PacketContent.UseProp && req.PacketContent.PropId > 0 && req.PacketContent.PropCost > 0 {
+			deltas, ok := deductNormalItemsByID(&req.Vdata.Bag, req.PacketContent.PropId, req.PacketContent.PropCost)
+			if !ok {
+				res.Retcode = uproto.ErrGeneral
+				return nil
+			}
+			res.Vdata.Bag.NormalBackpack = deltas
+		}
+		if req.PacketContent.CashCost > 0 {
+			rc := deductGoldOrBindCash(tx, req.Sender.Roleid, &req.Vdata, &res.Vdata, req.PacketContent.CashCost, false)
+			if rc != uproto.ErrSuccess {
+				res.Retcode = rc
+				return nil
+			}
+		}
+
 		pid := req.PacketContent.Id
 		if pid == 0 {
 			var maxID uint32
@@ -327,11 +347,17 @@ func (h *Handler) onDBSendRedPacket(_ gnetsrv.Session, _ uint32, body []byte) ([
 			RemainAmount: req.PacketContent.TotalAmount,
 			TotalNum:     req.PacketContent.TotalNum,
 			RemainNum:    req.PacketContent.TotalNum,
+			RemainCash:   req.PacketContent.CashCost,
 		}
 		if err := tx.Put("redpacket", uproto.KeyI32(int32(pid)), encodeMsg(&rp)); err != nil {
 			return err
 		}
-		_ = applyVitalRoleData(tx, req.Sender.Roleid, &req.Vdata)
+		if hasVitalBagData(&req.Vdata.Bag) || req.PacketContent.CashCost > 0 {
+			_ = applyVitalRoleData(tx, req.Sender.Roleid, &req.Vdata)
+		}
+		res.Vdata.Bag.BindCash = req.Vdata.Bag.BindCash
+		res.Vdata.Bag.Money = req.Vdata.Bag.Money
+		res.Vdata.Bag.DbSaveCounter = req.Vdata.Bag.DbSaveCounter
 		res.Retcode = uproto.ErrSuccess
 		res.Redpacket = rp
 		return nil
@@ -345,9 +371,9 @@ func (h *Handler) onDBReceiveRedPacket(_ gnetsrv.Session, _ uint32, body []byte)
 		return nil, err
 	}
 	res := uproto.DBReceiveRedPacketRes{
-		Retcode:  uproto.ErrDBNotFound,
+		Retcode:  uproto.ErrRedPacketNotFound,
 		Receiver: req.Receiver,
-		Vdata:    req.Vdata,
+		Vdata:    emptyDeltaVdata(&req.Vdata),
 	}
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
 		pKey := uproto.KeyI32(int32(req.PacketId))
@@ -360,15 +386,20 @@ func (h *Handler) onDBReceiveRedPacket(_ gnetsrv.Session, _ uint32, body []byte)
 			res.Retcode = uproto.ErrDBDecode
 			return nil
 		}
+		if rp.Expire != 0 {
+			res.Retcode = uproto.ErrRedPacketNotFound
+			res.Redpacket = rp
+			return nil
+		}
 		for _, rid := range rp.ReceiverSet {
 			if rid == req.Receiver.Roleid {
-				res.Retcode = uproto.ErrGeneral
+				res.Retcode = uproto.ErrRedPacketAlreadyReceived
 				res.Redpacket = rp
 				return nil
 			}
 		}
 		if rp.RemainNum <= 0 || rp.RemainAmount <= 0 {
-			res.Retcode = uproto.ErrGeneral
+			res.Retcode = uproto.ErrRedPacketEmpty
 			res.Redpacket = rp
 			return nil
 		}
@@ -379,8 +410,16 @@ func (h *Handler) onDBReceiveRedPacket(_ gnetsrv.Session, _ uint32, body []byte)
 				amt = 1
 			}
 		}
-		if amt > rp.RemainAmount {
+		if rp.RemainNum == 1 {
 			amt = rp.RemainAmount
+		} else {
+			maxAllowed := rp.RemainAmount - (rp.RemainNum - 1)
+			if maxAllowed < 1 {
+				maxAllowed = rp.RemainAmount
+			}
+			if amt > maxAllowed {
+				amt = maxAllowed
+			}
 		}
 		recv := req.Receiver
 		recv.Amount = amt
@@ -395,13 +434,84 @@ func (h *Handler) onDBReceiveRedPacket(_ gnetsrv.Session, _ uint32, body []byte)
 			res.Retcode = uproto.ErrDBUnknown
 			return err
 		}
-		_ = applyVitalRoleData(tx, req.Receiver.Roleid, &req.Vdata)
+		// Credit receiver blue diamonds (BindCash).
+		req.Vdata.Bag.BindCash = addBindCashClamped(req.Vdata.Bag.BindCash, int64(amt))
+		res.Vdata.Bag.BindCash = req.Vdata.Bag.BindCash
+		res.Vdata.Bag.Money = req.Vdata.Bag.Money
+		res.Vdata.Bag.DbSaveCounter = req.Vdata.Bag.DbSaveCounter
+		if hasVitalBagData(&req.Vdata.Bag) {
+			_ = applyVitalRoleData(tx, req.Receiver.Roleid, &req.Vdata)
+		}
 		res.Retcode = uproto.ErrSuccess
 		res.Redpacket = rp
 		res.Receiver = recv
 		return nil
 	})
 	return encodeMsg(&res), nil
+}
+
+func (h *Handler) onDBRedPacketExpire(_ gnetsrv.Session, payload []byte) error {
+	var msg uproto.DBRedPacketExpire
+	if err := decodeMsg(payload, &msg); err != nil {
+		return err
+	}
+	return h.Store.WriteTx(func(tx *store.Tx) error {
+		pKey := uproto.KeyI32(int32(msg.Id))
+		raw, ok, _ := tx.Get("redpacket", pKey)
+		if !ok {
+			return nil
+		}
+		var rp uproto.RedPacketInfo
+		if decodeMsg(raw, &rp) != nil {
+			return nil
+		}
+		rp.Expire = 1
+		return tx.Put("redpacket", pKey, encodeMsg(&rp))
+	})
+}
+
+func hasVitalBagData(bag *uproto.RoleBag) bool {
+	return bag.NormalCapacity > 0 || len(bag.NormalBackpack) > 0 || bag.Money > 0 || bag.BindCash > 0
+}
+
+func deductNormalItemsByID(bag *uproto.RoleBag, propID, count int32) ([]uproto.RoleItem, bool) {
+	if count <= 0 {
+		return nil, true
+	}
+	var total int64
+	for i := range bag.NormalBackpack {
+		if bag.NormalBackpack[i].Id == propID && bag.NormalBackpack[i].TotalCount > 0 {
+			total += int64(bag.NormalBackpack[i].TotalCount)
+		}
+	}
+	if total < int64(count) {
+		return nil, false
+	}
+	rem := count
+	var deltas []uproto.RoleItem
+	kept := make([]uproto.RoleItem, 0, len(bag.NormalBackpack))
+	for i := range bag.NormalBackpack {
+		it := bag.NormalBackpack[i]
+		if it.Id != propID || it.TotalCount <= 0 || rem <= 0 {
+			kept = append(kept, it)
+			continue
+		}
+		take := rem
+		if it.TotalCount < take {
+			take = it.TotalCount
+		}
+		it.TotalCount -= take
+		if it.MallCount > it.TotalCount {
+			it.MallCount = it.TotalCount
+		}
+		rem -= take
+		deltas = append(deltas, cloneRoleItem(it))
+		if it.TotalCount > 0 {
+			kept = append(kept, it)
+		}
+	}
+	bag.NormalBackpack = kept
+	return deltas, rem == 0
 }
 
 func (h *Handler) onDBDeleteRedPacket(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {

@@ -463,7 +463,7 @@ func extractProxyTargetSID(typeID uint32, arg []byte) (sid uint32, hasResp bool,
 		_ = r.I64()
 		_ = r.I64()
 		sid = r.U32()
-		return sid, false, r.Err()
+		return sid, true, r.Err()
 	default:
 		return 0, false, fmt.Errorf("unknown proxy rpc %d", typeID)
 	}

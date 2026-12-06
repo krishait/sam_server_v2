@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<iweb>
+        <ShutDownServerHint>
+                        <Hint text = "$keySHUT_DOWN_BROADCAST$param%d" />
+        </ShutDownServerHint>
+        
+        <Gender>
+                <Male>
+                        <Simplified_Chinese>
+                                <Hint text = "男" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "男" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "남자" />
+                        </Korea>
+                </Male>
+                
+                <Female>
+                        <Simplified_Chinese>
+                                <Hint text = "女" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "女" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "여자" />
+                        </Korea>
+                </Female>
+        </Gender>
+        
+        <Prof>
+                <Warrior>
+                        <Simplified_Chinese>
+                                <Hint text = "战士" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "戰士" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "전사" />
+                        </Korea>
+                </Warrior>
+                
+                <Demon>
+                        <Simplified_Chinese>
+                                <Hint text = "狩魔" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "狩魔" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "로그" />
+                        </Korea>
+                </Demon>
+                
+                <Mage>
+                        <Simplified_Chinese>
+                                <Hint text = "法师" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "法師" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "위저드" />
+                        </Korea>
+                </Mage>
+                
+                <Dancer>
+                        <Simplified_Chinese>
+                                <Hint text = "舞娘" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "舞娘" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "댄서" />
+                        </Korea>
+                </Dancer>
+                        
+                <Archer>
+                        <Simplified_Chinese>
+                                <Hint text = "游侠" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "遊俠" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "아처" />
+                        </Korea>
+                </Archer>
+        </Prof>
+
+        <YesOrNo>
+                <Yes>
+                        <Simplified_Chinese>
+                                <Hint text = "是" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "是" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "네" />
+                        </Korea>
+                </Yes>
+                
+                <No>
+                        <Simplified_Chinese>
+                                <Hint text = "否" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "否" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "아니오" />
+                        </Korea>
+                </No>
+        </YesOrNo>
+
+        <Role>
+                <RoleID>
+                        <Simplified_Chinese>
+                                <Hint text = "角色ID:" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "角色ID:" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "캐릭터 id:" />
+                        </Korea>
+                </RoleID>
+                
+                <RoleName>
+                        <Simplified_Chinese>
+                                <Hint text = "角色名称:" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "角色名稱:" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "캐릭터 이름:" />
+                        </Korea>
+                </RoleName>
+                
+                <RoleLevel>
+                        <Simplified_Chinese>
+                                <Hint text = "角色等级:" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "角色等級:" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "캐릭터 레벨:" />
+                        </Korea>
+                </RoleLevel>
+        </Role>
+        
+        <Forbid>
+                <Forbid_Login>
+                        <Simplified_Chinese>
+                                <Hint text = "禁止登录" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "禁止登錄" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "로그인 금지" />
+                        </Korea>
+                </Forbid_Login>
+                
+                <Forbid_Chat>
+                        <Simplified_Chinese>
+                                <Hint text = "禁止聊天" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "禁止聊天" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "채팅 금지" />
+                        </Korea>
+                </Forbid_Chat>
+                
+                <Forbid_Trade>
+                        <Simplified_Chinese>
+                                <Hint text = "禁止交易" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "禁止交易" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "거래 금지" />
+                        </Korea>
+                </Forbid_Trade>
+                
+                <Forbid_Sell>
+                        <Simplified_Chinese>
+                                <Hint text = "禁止售卖" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "禁止售賣" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "판매 금지" />
+                        </Korea>
+                </Forbid_Sell>
+
+                <Forbid_SellPoint>
+                        <Simplified_Chinese>
+                                <Hint text = "禁止销售点卡" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "禁止銷售點卡" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "판매 금지" />
+                        </Korea>
+                </Forbid_SellPoint>
+                
+                <Forbid_Cheater_Login>
+                        <Simplified_Chinese>
+                                <Hint text = "禁止外挂用户登录" />
+                        </Simplified_Chinese>
+                        <Traditional_Chinese>
+                                <Hint text = "禁止外掛用戶登錄" />
+                        </Traditional_Chinese>
+                        <Korea>
+                                <Hint text = "불법프로그램 유저 로그인 금지" />
+                        </Korea>
+                </Forbid_Cheater_Login>
+        </Forbid>
+</iweb>

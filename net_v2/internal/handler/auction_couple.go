@@ -19,9 +19,14 @@ const (
 	mailSenderAuctionBuyer   int64 = 5405
 
 	auctionDBListBatch = 200
+
+	coupleCooldownSec int64 = 24 * 3600
 )
 
-var nextAuctionID atomic.Uint32
+var (
+	nextAuctionID atomic.Uint32
+	nextCoupleID  atomic.Int64
+)
 
 func (h *Handler) registerAuctionCouple() {
 	h.rpcHandlers[uproto.TypeDBAuctionOpen] = h.onDBAuctionOpen
@@ -772,35 +777,374 @@ func (h *Handler) onDBUnlockAuctionBar(_ gnetsrv.Session, _ uint32, body []byte)
 	return encodeMsg(&res), nil
 }
 
+func deductGoldOrBindCash(tx *store.Tx, roleID int64, vd, delta *uproto.VitalRoleData, cost int32, includeBindCash bool) int32 {
+	if cost <= 0 {
+		return uproto.ErrSuccess
+	}
+	rem := cost
+	if includeBindCash && vd.Bag.BindCash > 0 {
+		useBind := min(vd.Bag.BindCash, rem)
+		vd.Bag.BindCash -= useBind
+		rem -= useBind
+	}
+	if rem <= 0 {
+		return uproto.ErrSuccess
+	}
+	aid := vd.Accountid
+	if len(aid) == 0 && roleID > 0 {
+		if bRaw, ok, _ := tx.Get("base", uproto.KeyI64(roleID)); ok {
+			var rb uproto.RoleBase
+			if decodeMsg(bRaw, &rb) == nil {
+				aid = rb.Accountid
+			}
+		}
+	}
+	if len(aid) == 0 {
+		return uproto.ErrDBNotFound
+	}
+	accKey := uproto.KeyOctets(aid)
+	aRaw, ok, _ := tx.Get("account", accKey)
+	if !ok {
+		return uproto.ErrDBNotFound
+	}
+	var acc uproto.Account
+	if decodeMsg(aRaw, &acc) != nil {
+		return uproto.ErrDBDecode
+	}
+	syncAccountCashUsed(&acc, vd)
+	if accountCashTotal(&acc)-acc.CashUsed < rem {
+		return uproto.ErrGeneral
+	}
+	acc.CashMisc += rem
+	if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
+		return uproto.ErrDBUnknown
+	}
+	delta.CashTotal = accountCashTotal(&acc)
+	delta.CashUsed = acc.CashUsed
+	delta.CashSerial = acc.CashSerial
+	return uproto.ErrSuccess
+}
+
+func allocCoupleID(tx *store.Tx) int64 {
+	var maxID int64
+	_ = tx.Walk("couple", func(k, _ []byte) error {
+		if len(k) == 8 {
+			id := int64(binary.BigEndian.Uint64(k))
+			if id > maxID {
+				maxID = id
+			}
+		}
+		return nil
+	})
+	cand := nextCoupleID.Add(1)
+	if cand <= maxID {
+		cand = maxID + 1
+		nextCoupleID.Store(cand)
+	}
+	return cand
+}
+
+func readRoleCoupleSnapshot(tx *store.Tx, roleID int64) (name []byte, level, prof, gender uint8) {
+	if roleID <= 0 {
+		return nil, 0, 0, 0
+	}
+	key := uproto.KeyI64(roleID)
+	if bRaw, ok, _ := tx.Get("base", key); ok {
+		var rb uproto.RoleBase
+		if decodeMsg(bRaw, &rb) == nil {
+			name = append([]byte(nil), rb.Name...)
+			gender = rb.Gender
+		}
+	}
+	if dRaw, ok, _ := tx.Get("detail", key); ok {
+		var rd uproto.RoleDetail
+		if decodeMsg(dRaw, &rd) == nil {
+			level = rd.Level
+			prof = rd.Prof
+		}
+	}
+	return name, level, prof, gender
+}
+
+func updateRoleCoupleFields(tx *store.Tx, roleID, marryID, spouseID int64, marryStatus int8) {
+	if roleID <= 0 {
+		return
+	}
+	key := uproto.KeyI64(roleID)
+	bRaw, ok, _ := tx.Get("base", key)
+	if !ok {
+		return
+	}
+	var rb uproto.RoleBase
+	if decodeMsg(bRaw, &rb) != nil {
+		return
+	}
+	rb.MarryId = marryID
+	rb.SpouseId = spouseID
+	rb.MarryStatus = marryStatus
+	_ = tx.Put("base", key, encodeMsg(&rb))
+}
+
 func (h *Handler) onDBPutCouples(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
 	var req uproto.DBPutCouplesReq
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
 	res := uproto.DBPutCouplesRes{Retcode: uproto.ErrSuccess}
+	now := h.Now()
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
 		mid := req.MarryId
-		if mid == 0 && req.Husband != 0 {
+		if mid == 0 && req.Handle == 0 && req.Husband != 0 {
 			mid = req.Husband
 		}
-		key := uproto.KeyI64(mid)
 		var cm uproto.CoupleMember
-		if raw, ok, _ := tx.Get("couple", key); ok {
-			_ = decodeMsg(raw, &cm)
+		if mid > 0 {
+			if raw, ok, _ := tx.Get("couple", uproto.KeyI64(mid)); ok {
+				if decodeMsg(raw, &cm) != nil {
+					res.Retcode = uproto.ErrDBDecode
+					return nil
+				}
+			}
 		}
-		cm.MarryId = mid
-		if req.Husband != 0 {
-			cm.Husband = req.Husband
-		}
-		if req.Wife != 0 {
-			cm.Wife = req.Wife
-		}
-		if req.Intimacy != 0 {
-			cm.Intimacy = req.Intimacy
-		}
-		if err := tx.Put("couple", key, encodeMsg(&cm)); err != nil {
-			res.Retcode = uproto.ErrDBUnknown
-			return err
+
+		switch req.Handle {
+		case 1: // Engage
+			for _, rid := range []int64{req.Husband, req.Wife} {
+				if rid <= 0 {
+					continue
+				}
+				if bRaw, ok, _ := tx.Get("base", uproto.KeyI64(rid)); ok {
+					var rb uproto.RoleBase
+					if decodeMsg(bRaw, &rb) == nil && rb.MarryId > 0 && rb.MarryStatus != 0 {
+						res.Retcode = uproto.ErrMarryStatus
+						return nil
+					}
+				}
+			}
+			if mid <= 0 {
+				mid = allocCoupleID(tx)
+			}
+			hName, hLvl, hProf, hGender := readRoleCoupleSnapshot(tx, req.Husband)
+			wName, wLvl, wProf, wGender := readRoleCoupleSnapshot(tx, req.Wife)
+			cm = uproto.CoupleMember{
+				MarryId:       mid,
+				Husband:       req.Husband,
+				Wife:          req.Wife,
+				WeddingIndex:  -1,
+				MarryStatus:   1,
+				HusbandLevel:  hLvl,
+				WifeLevel:     wLvl,
+				HusbandProf:   hProf,
+				WifeProf:      wProf,
+				HusbandName:   hName,
+				WifeName:      wName,
+				HusbandGender: hGender,
+				WifeGender:    wGender,
+				Intimacy:      req.Intimacy,
+			}
+			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
+			updateRoleCoupleFields(tx, req.Husband, mid, req.Wife, 1)
+			updateRoleCoupleFields(tx, req.Wife, mid, req.Husband, 1)
+
+		case 2: // RemoveEngagement (sponsor)
+			if cm.MarryId == 0 {
+				res.Retcode = uproto.ErrMarryID
+				return nil
+			}
+			if cm.MarryStatus != 1 {
+				res.Retcode = uproto.ErrMarryStatus
+				return nil
+			}
+			sponsor := req.Husband
+			if sponsor == 0 {
+				sponsor = req.Wife
+			}
+			cm.MarryStatus = 2
+			cm.RemoveEngSponser = sponsor
+			cm.RemoveEngTimeout = int64(now) + coupleCooldownSec
+			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
+			updateRoleCoupleFields(tx, cm.Husband, mid, cm.Wife, 2)
+			updateRoleCoupleFields(tx, cm.Wife, mid, cm.Husband, 2)
+
+		case 3: // RecoverEngagement
+			if cm.MarryId == 0 {
+				res.Retcode = uproto.ErrMarryID
+				return nil
+			}
+			if cm.MarryStatus != 2 {
+				res.Retcode = uproto.ErrMarryStatus
+				return nil
+			}
+			cm.MarryStatus = 1
+			cm.RemoveEngSponser = 0
+			cm.RemoveEngTimeout = 0
+			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
+			updateRoleCoupleFields(tx, cm.Husband, mid, cm.Wife, 1)
+			updateRoleCoupleFields(tx, cm.Wife, mid, cm.Husband, 1)
+
+		case 4: // ConfirmRemoveEngagement
+			if cm.MarryId == 0 {
+				res.Retcode = uproto.ErrMarryID
+				return nil
+			}
+			cm.MarryStatus = 0
+			cm.RemoveEngSponser = 0
+			cm.RemoveEngTimeout = 0
+			_ = tx.Delete("couple", uproto.KeyI64(mid))
+			updateRoleCoupleFields(tx, cm.Husband, 0, 0, 0)
+			updateRoleCoupleFields(tx, cm.Wife, 0, 0, 0)
+
+		case 7: // Marry
+			if cm.MarryId == 0 {
+				res.Retcode = uproto.ErrMarryID
+				return nil
+			}
+			if cm.MarryStatus != 1 && cm.MarryStatus != 2 {
+				res.Retcode = uproto.ErrMarryStatus
+				return nil
+			}
+			cm.MarryStatus = 3
+			cm.RemoveEngSponser = 0
+			cm.RemoveEngTimeout = 0
+			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
+			updateRoleCoupleFields(tx, cm.Husband, mid, cm.Wife, 3)
+			updateRoleCoupleFields(tx, cm.Wife, mid, cm.Husband, 3)
+
+		case 8: // LevelChg
+			if cm.MarryId == 0 {
+				res.Retcode = uproto.ErrMarryID
+				return nil
+			}
+			if req.Husband != 0 && req.Husband == cm.Husband {
+				cm.HusbandLevel = req.Level
+			}
+			if req.Wife != 0 && req.Wife == cm.Wife {
+				cm.WifeLevel = req.Level
+			} else if req.Husband != 0 && req.Husband == cm.Wife {
+				cm.WifeLevel = req.Level
+			}
+			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
+
+		case 9: // NameChg
+			if cm.MarryId == 0 {
+				res.Retcode = uproto.ErrMarryID
+				return nil
+			}
+			if req.Husband != 0 && req.Husband == cm.Husband {
+				cm.HusbandName = append([]byte(nil), req.Name...)
+			}
+			if req.Wife != 0 && req.Wife == cm.Wife {
+				cm.WifeName = append([]byte(nil), req.Name...)
+			} else if req.Husband != 0 && req.Husband == cm.Wife {
+				cm.WifeName = append([]byte(nil), req.Name...)
+			}
+			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
+
+		case 10: // Divorce (sponsor)
+			if cm.MarryId == 0 {
+				res.Retcode = uproto.ErrMarryID
+				return nil
+			}
+			if cm.MarryStatus != 3 {
+				res.Retcode = uproto.ErrMarryStatus
+				return nil
+			}
+			sponsor := req.Husband
+			if sponsor == 0 {
+				sponsor = req.Wife
+			}
+			cm.MarryStatus = 4
+			cm.DivorceSponser = sponsor
+			cm.DivorceTimeout = int64(now) + coupleCooldownSec
+			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
+			updateRoleCoupleFields(tx, cm.Husband, mid, cm.Wife, 4)
+			updateRoleCoupleFields(tx, cm.Wife, mid, cm.Husband, 4)
+
+		case 11: // RecoverMarry
+			if cm.MarryId == 0 {
+				res.Retcode = uproto.ErrMarryID
+				return nil
+			}
+			if cm.MarryStatus != 4 {
+				res.Retcode = uproto.ErrMarryStatus
+				return nil
+			}
+			cm.MarryStatus = 3
+			cm.DivorceSponser = 0
+			cm.DivorceTimeout = 0
+			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
+			updateRoleCoupleFields(tx, cm.Husband, mid, cm.Wife, 3)
+			updateRoleCoupleFields(tx, cm.Wife, mid, cm.Husband, 3)
+
+		case 12: // ConfirmDivorce
+			if cm.MarryId == 0 {
+				res.Retcode = uproto.ErrMarryID
+				return nil
+			}
+			cm.MarryStatus = 0
+			cm.DivorceSponser = 0
+			cm.DivorceTimeout = 0
+			_ = tx.Delete("couple", uproto.KeyI64(mid))
+			updateRoleCoupleFields(tx, cm.Husband, 0, 0, 0)
+			updateRoleCoupleFields(tx, cm.Wife, 0, 0, 0)
+
+		case 15: // ProfChange
+			if cm.MarryId == 0 {
+				res.Retcode = uproto.ErrMarryID
+				return nil
+			}
+			if req.Husband != 0 && req.Husband == cm.Husband {
+				cm.HusbandProf = req.Prof
+			}
+			if req.Wife != 0 && req.Wife == cm.Wife {
+				cm.WifeProf = req.Prof
+			} else if req.Husband != 0 && req.Husband == cm.Wife {
+				cm.WifeProf = req.Prof
+			}
+			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
+
+		default: // 0 or intimacy update
+			cm.MarryId = mid
+			if req.Husband != 0 {
+				cm.Husband = req.Husband
+			}
+			if req.Wife != 0 {
+				cm.Wife = req.Wife
+			}
+			if req.Intimacy != 0 {
+				cm.Intimacy = req.Intimacy
+			}
+			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
 		}
 		res.Member = cm
 		return nil
@@ -838,7 +1182,10 @@ func (h *Handler) onDBSelectWedding(_ gnetsrv.Session, _ uint32, body []byte) ([
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBSelectWeddingRes{Retcode: uproto.ErrDBNotFound, Vdata: req.Vdata}
+	res := uproto.DBSelectWeddingRes{
+		Retcode: uproto.ErrMarryID,
+		Vdata:   emptyDeltaVdata(&req.Vdata),
+	}
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
 		key := uproto.KeyI64(req.MarryId)
 		raw, ok, _ := tx.Get("couple", key)
@@ -850,12 +1197,37 @@ func (h *Handler) onDBSelectWedding(_ gnetsrv.Session, _ uint32, body []byte) ([
 			res.Retcode = uproto.ErrDBDecode
 			return nil
 		}
+		if req.CostNum > 0 {
+			switch req.CostType {
+			case 1: // Gold (Money)
+				if req.Vdata.Bag.Money < int64(req.CostNum) {
+					res.Retcode = uproto.ErrGeneral
+					return nil
+				}
+				req.Vdata.Bag.Money -= int64(req.CostNum)
+			case 2: // BindCash first, then Gold diamonds
+				if rc := deductGoldOrBindCash(tx, req.Roleid, &req.Vdata, &res.Vdata, req.CostNum, true); rc != uproto.ErrSuccess {
+					res.Retcode = rc
+					return nil
+				}
+			default: // Gold diamonds
+				if rc := deductGoldOrBindCash(tx, req.Roleid, &req.Vdata, &res.Vdata, req.CostNum, false); rc != uproto.ErrSuccess {
+					res.Retcode = rc
+					return nil
+				}
+			}
+		}
 		cm.WeddingIndex = req.Index
 		if err := tx.Put("couple", key, encodeMsg(&cm)); err != nil {
 			res.Retcode = uproto.ErrDBUnknown
 			return err
 		}
-		_ = applyVitalRoleData(tx, req.Roleid, &req.Vdata)
+		if hasVitalBagData(&req.Vdata.Bag) {
+			_ = applyVitalRoleData(tx, req.Roleid, &req.Vdata)
+		}
+		res.Vdata.Bag.BindCash = req.Vdata.Bag.BindCash
+		res.Vdata.Bag.Money = req.Vdata.Bag.Money
+		res.Vdata.Bag.DbSaveCounter = req.Vdata.Bag.DbSaveCounter
 		res.Retcode = uproto.ErrSuccess
 		res.Member = cm
 		return nil
@@ -868,7 +1240,10 @@ func (h *Handler) onDBWeddingInvitation(_ gnetsrv.Session, _ uint32, body []byte
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBWeddingInvitationRes{Retcode: uproto.ErrDBNotFound, Vdata: req.Vdata}
+	res := uproto.DBWeddingInvitationRes{
+		Retcode: uproto.ErrMarryID,
+		Vdata:   emptyDeltaVdata(&req.Vdata),
+	}
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
 		key := uproto.KeyI64(req.MarryId)
 		raw, ok, _ := tx.Get("couple", key)
@@ -880,7 +1255,37 @@ func (h *Handler) onDBWeddingInvitation(_ gnetsrv.Session, _ uint32, body []byte
 			res.Retcode = uproto.ErrDBDecode
 			return nil
 		}
-		_ = applyVitalRoleData(tx, req.Roleid, &req.Vdata)
+		var first int32
+		if req.Roleid == cm.Husband {
+			if cm.HusbandFirst == 0 {
+				first = 1
+				cm.HusbandFirst = 1
+			}
+			cm.HusbandTime = req.Time
+		} else if req.Roleid == cm.Wife {
+			if cm.WifeFirst == 0 {
+				first = 1
+				cm.WifeFirst = 1
+			}
+			cm.WifeTime = req.Time
+		}
+		if req.CostNum > 0 {
+			if rc := deductGoldOrBindCash(tx, req.Roleid, &req.Vdata, &res.Vdata, req.CostNum, true); rc != uproto.ErrSuccess {
+				res.Retcode = rc
+				return nil
+			}
+		}
+		if err := tx.Put("couple", key, encodeMsg(&cm)); err != nil {
+			res.Retcode = uproto.ErrDBUnknown
+			return err
+		}
+		if hasVitalBagData(&req.Vdata.Bag) {
+			_ = applyVitalRoleData(tx, req.Roleid, &req.Vdata)
+		}
+		res.Vdata.Bag.BindCash = req.Vdata.Bag.BindCash
+		res.Vdata.Bag.Money = req.Vdata.Bag.Money
+		res.Vdata.Bag.DbSaveCounter = req.Vdata.Bag.DbSaveCounter
+		res.First = first
 		res.Retcode = uproto.ErrSuccess
 		res.Member = cm
 		return nil

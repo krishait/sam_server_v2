@@ -66,54 +66,42 @@ func (wm *WorldManager) RemoveLine(lineID int32) {
 }
 
 // ChooseLine selects the target GS line for (worldTid, curLine, dstLine, force).
+// dstLine > 0 is honoured when that line hosts the world (or, with force, when
+// the line is connected); otherwise the line is picked like the original
+// WorldManager::ChooseLine (see chooseWorldLine).
 func (wm *WorldManager) ChooseLine(lines *LineHub, worldTid, curLine, dstLine int32, force bool) int32 {
+	return wm.ChooseLineForTeam(lines, worldTid, nil, curLine, dstLine, force)
+}
+
+// ChooseLineForTeam is ChooseLine with the original team weighting: teamCount(line)
+// returns how many members of the player's team are on that line (nil = no team).
+func (wm *WorldManager) ChooseLineForTeam(lines *LineHub, worldTid int32, teamCount func(lineID int32) int, curLine, dstLine int32, force bool) int32 {
 	wm.mu.RLock()
-	var cands []worldEntry
+	known := false
+	hasDst := false
 	for _, e := range wm.entries {
 		if e.worldTid == worldTid {
-			cands = append(cands, e)
+			known = true
+			if dstLine > 0 && e.lineID == dstLine {
+				hasDst = true
+			}
 		}
 	}
 	wm.mu.RUnlock()
 
-	hasLine := func(lid int32) bool {
-		if lid <= 0 {
-			return false
-		}
-		for _, c := range cands {
-			if c.lineID == lid {
-				return true
-			}
-		}
-		return false
-	}
-
 	if dstLine > 0 {
-		if hasLine(dstLine) {
+		if hasDst {
 			return dstLine
 		}
 		if force && lines != nil && lines.PickLine(dstLine) == dstLine {
 			return dstLine
 		}
 	}
-	if !force && curLine > 0 && hasLine(curLine) {
-		return curLine
-	}
-	if len(cands) > 0 {
-		sort.Slice(cands, func(i, j int) bool {
-			if cands[i].priority != cands[j].priority {
-				return cands[i].priority > cands[j].priority
-			}
-			if cands[i].playerCount != cands[j].playerCount {
-				return cands[i].playerCount < cands[j].playerCount
-			}
-			return cands[i].lineID < cands[j].lineID
-		})
-		for _, c := range cands {
-			if lines == nil || lines.PickLine(c.lineID) == c.lineID {
-				return c.lineID
-			}
-		}
+	if known {
+		// The world is registered: the original returns -1 (no switch) when every
+		// line hosting it is hidden, full or line 9. Do not fall back to a line
+		// that does not host the world, or the player bounces back after loading.
+		return wm.chooseWorldLine(lines, worldTid, teamCount, curLine, force)
 	}
 	if lines != nil {
 		if dstLine > 0 && lines.PickLine(dstLine) == dstLine {
@@ -122,6 +110,82 @@ func (wm *WorldManager) ChooseLine(lines *LineHub, worldTid, curLine, dstLine in
 		return lines.PickLine(curLine)
 	}
 	return 0
+}
+
+// Score weights of the original UENET::WorldManager::ChooseLine (ctrl 0x698784).
+const (
+	chooseLineTeamWeight  = 400000 // per team member already on that line
+	chooseLineQuietBonus  = 200000 // line under 20% of its player limit
+	chooseLineWorldFree   = 100000 // minus 100 per percent of the world's capacity in use
+	chooseLineSkippedLine = 9      // line 9 is never picked by load balancing
+)
+
+// chooseWorldLine ports the original WorldManager::ChooseLine:
+//   - without force, the current line wins if it hosts the world;
+//   - line 9, hidden lines (attr 1) and full lines are skipped;
+//   - score = 400000*team members on the line, plus 200000 if the line is under
+//     20%, plus 100000 - 100*world fill %, plus world priority; highest wins;
+//   - the chosen world's player count is increased by one (the original adds the
+//     caller's count so back-to-back picks spread out before the next WorldRegister).
+//
+// Returns 0 when no line qualifies (the original returns -1).
+func (wm *WorldManager) chooseWorldLine(lines *LineHub, worldTid int32, teamCount func(lineID int32) int, curLine int32, force bool) int32 {
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+
+	var keys []worldSlotKey
+	for k, e := range wm.entries {
+		if e.worldTid == worldTid {
+			keys = append(keys, k)
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i].lineID < keys[j].lineID })
+
+	best := int64(-1)
+	var chosen *worldSlotKey
+	for i := range keys {
+		k := keys[i]
+		e := wm.entries[k]
+		if !force && curLine > 0 && e.lineID == curLine {
+			chosen = &keys[i]
+			break
+		}
+		if e.lineID == chooseLineSkippedLine {
+			continue
+		}
+		var cur, limit int32
+		if lines != nil {
+			c, l, hidden, ok := lines.LineLoad(e.lineID)
+			if !ok || hidden || c >= l {
+				continue
+			}
+			cur, limit = c, l
+		}
+		score := int64(0)
+		if teamCount != nil {
+			score += int64(teamCount(e.lineID)) * chooseLineTeamWeight
+		}
+		if lines != nil && cur*10 < limit*2 {
+			score += chooseLineQuietBonus
+		}
+		if e.maxPlayers > 0 {
+			score += chooseLineWorldFree - 100*int64(e.playerCount*100/e.maxPlayers)
+		} else {
+			score += chooseLineWorldFree
+		}
+		score += int64(e.priority)
+		if score > best {
+			best = score
+			chosen = &keys[i]
+		}
+	}
+	if chosen == nil {
+		return 0
+	}
+	e := wm.entries[*chosen]
+	e.playerCount++
+	wm.entries[*chosen] = e
+	return e.lineID
 }
 
 type activeInstance struct {
@@ -264,7 +328,16 @@ func (s *Server) handlePlayerChangeWorld(p *PeerConn, curLineID int32, body []by
 			curLineID = online.LineID
 		}
 	}
-	targetLine := s.worlds.ChooseLine(s.lines, msg.WorldTid, curLineID, msg.DstLineID, msg.ForceChooseLine != 0)
+	// Original ctrl: a positive dst_line is used as is; otherwise ChooseLine
+	// picks a line hosting the world (team-aware). The switch is sent with
+	// reason 4 so the GS logs the player in at the given world/position;
+	// reason 0 made the GS load the DB position and bounce the player back.
+	var targetLine int32
+	if msg.DstLineID > 0 && s.lines.PickLine(msg.DstLineID) == msg.DstLineID {
+		targetLine = msg.DstLineID
+	} else {
+		targetLine = s.worlds.ChooseLineForTeam(s.lines, msg.WorldTid, s.teamLineCounter(msg.Roleid), curLineID, 0, msg.ForceChooseLine != 0)
+	}
 	if targetLine <= 0 {
 		log.Printf("ctrl[world] PlayerChangeWorld no target line role=%d world=%d", msg.Roleid, msg.WorldTid)
 		return
@@ -288,8 +361,34 @@ func (s *Server) handlePlayerChangeWorld(p *PeerConn, curLineID int32, body []by
 		LineID:     targetLine,
 		WorldPos:   msg.WorldPos,
 		WorldTid:   msg.WorldTid,
-		Reason:     0,
+		Reason:     changeLineReasonWorld,
 	})
+}
+
+// changeLineReasonWorld is the PlayerChangeLine / PlayerLogin login_type for a
+// general-world change: GS do_login case 4 uses the given world and position.
+const changeLineReasonWorld = 4
+
+// teamLineCounter returns a per-line team member counter for ChooseLine, or nil
+// when the role has no team.
+func (s *Server) teamLineCounter(roleID int64) func(lineID int32) int {
+	if s.teams == nil {
+		return nil
+	}
+	teamID := s.teams.TeamIDOf(roleID)
+	if teamID == 0 {
+		return nil
+	}
+	counts := make(map[int32]int)
+	for _, mid := range s.teams.MemberIDs(teamID) {
+		if mid == roleID {
+			continue
+		}
+		if o, ok := s.roles.GetOnline(mid); ok && o.LineID > 0 {
+			counts[o.LineID]++
+		}
+	}
+	return func(lineID int32) int { return counts[lineID] }
 }
 
 func (s *Server) handlePlayerChangeLineRe(p *PeerConn, body []byte) {
@@ -331,7 +430,8 @@ func (s *Server) handlePlayerChangeLineRe(p *PeerConn, body []byte) {
 
 	targetLine := msg.LineID
 	if targetLine <= 0 || s.lines.PickLine(targetLine) != targetLine {
-		targetLine = s.worlds.ChooseLine(s.lines, msg.WorldTid, 0, msg.LineID, true)
+		// Original: an invalid target line is replaced by ChooseLine (no force).
+		targetLine = s.worlds.ChooseLineForTeam(s.lines, msg.WorldTid, s.teamLineCounter(msg.Roleid), oldLine, 0, false)
 	}
 	if targetLine <= 0 {
 		sendErr(-1)
@@ -433,6 +533,15 @@ func (s *Server) handlePlayerChangeLineRe(p *PeerConn, body []byte) {
 		SwitchAuxData: bytes.Clone(msg.AuxData),
 	})
 
+	var teamID int64
+	if s.teams != nil {
+		teamID = s.teams.TeamIDOf(msg.Roleid)
+	}
+	var chName, devModel, extra []byte
+	var auth []uint8
+	if len(aid) > 0 {
+		chName, devModel, auth, extra = s.acct.LoginExtras(aid)
+	}
 	pl := &uproto.PlayerLogin{
 		Roleid:       msg.Roleid,
 		LineID:       targetLine,
@@ -447,6 +556,13 @@ func (s *Server) handlePlayerChangeLineRe(p *PeerConn, body []byte) {
 		Z:            msg.WorldPos.Z,
 		ChannelID:    chID,
 		DeviceUniqid: dev,
+		// The GS team instance heartbeat kicks a player whose team id does not
+		// match the instance team, so the team must ride along on every switch.
+		TeamID:      teamID,
+		ChannelName: chName,
+		DeviceModel: devModel,
+		Auth:        auth,
+		ExtraInfo:   extra,
 	}
 	if !s.lines.SendProtoToLine(targetLine, uproto.TypePlayerLogin, pl) {
 		s.roles.PopPending(msg.Roleid)
@@ -581,12 +697,30 @@ func (s *Server) handleInstanceCreateRequest(p *PeerConn, body []byte) {
 		} else if msg.TeamID > 0 && s.teams != nil {
 			memberIDs = s.teams.MemberIDs(msg.TeamID)
 		}
+		// Player-created instances follow the original OnInstanceCreate: only team
+		// instance types notify the other members, and a template with Mode != 0
+		// asks them first (InstanceCreate_Re to the member, the GS shows the enter
+		// prompt) instead of pulling them in. System-created ones (From != 0, e.g.
+		// matches) keep moving every listed role.
+		askMembers := false
+		if msg.From == 0 {
+			if !isTeamInstanceType(wType) || msg.TeamID <= 0 {
+				memberIDs = nil
+			}
+			askMembers = hasTempl && templ.Mode != 0
+		}
 		for _, mid := range memberIDs {
 			if mid <= 0 || (msg.From == 0 && mid == msg.Roleid) {
 				continue
 			}
 			mo, mOnline := s.roles.GetOnline(mid)
 			if !mOnline || mo.LineID <= 0 {
+				continue
+			}
+			if askMembers {
+				mre := *re
+				mre.NotifierID = mid
+				_ = s.lines.SendProtoToLine(mo.LineID, uproto.TypeInstanceCreateRe, &mre)
 				continue
 			}
 			_ = s.lines.SendProtoToLine(mo.LineID, uproto.TypePlayerChangeLine, &uproto.PlayerChangeLine{
@@ -599,6 +733,12 @@ func (s *Server) handleInstanceCreateRequest(p *PeerConn, body []byte) {
 			})
 		}
 	}
+}
+
+// isTeamInstanceType reports the instance types whose creation is shared with
+// the creator's team in the original ctrl (team dungeon variants 1, 6, 10).
+func isTeamInstanceType(t int32) bool {
+	return t == 1 || t == 6 || t == 10
 }
 
 func (s *Server) handleInstanceEnter(p *PeerConn, body []byte) {

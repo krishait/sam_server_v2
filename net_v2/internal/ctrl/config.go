@@ -32,6 +32,8 @@ type Config struct {
 	CentralCtrlListen        string
 	CentralCtrlAddr          string
 	IWEBListen               string
+	IWEBHintFile             string // [Iweb_Config] hint_text_file (optional)
+	BaseDataPath             string // data_base.bytes, resolved; IWEB reads item bags/stacks from it
 	CentralCS                bool
 	ReturnCS                 bool
 	TCPNoDelay               bool
@@ -45,6 +47,11 @@ type Config struct {
 	AllowChannels map[int32]bool
 	DenyChannels  map[int32]bool
 	BadWords      []string
+
+	// Random role names (name_male / name_female / name_neuter in [GeneralServer]),
+	// see random_names.go. Empty: the built-in generator is used.
+	MaleNames   []string
+	FemaleNames []string
 }
 
 // DefaultConfig returns sensible defaults matching server2.
@@ -113,6 +120,7 @@ func LoadConfig(path string) (Config, error) {
 			cfg.BadWords = loadBadWords(baseDir, tbl, cnt)
 		}
 		if bd := strings.TrimSpace(cs["base_data"]); bd != "" {
+			cfg.BaseDataPath = resolveRel(baseDir, bd)
 			if sv, dv, err := readDataHeader(resolveRel(baseDir, bd)); err == nil {
 				cfg.DataStructVersion = sv
 				cfg.DataDataVersion = dv
@@ -120,6 +128,7 @@ func LoadConfig(path string) (Config, error) {
 				log.Printf("ctrl config: warning reading base_data %q: %v", bd, err)
 			}
 		}
+		cfg.MaleNames, cfg.FemaleNames = loadRandomNames(baseDir, cs["name_male"], cs["name_female"], cs["name_neuter"], cfg.MaxNameLen)
 		if td := strings.TrimSpace(cs["task_data"]); td != "" {
 			if sv, dv, err := readDataHeader(resolveRel(baseDir, td)); err == nil {
 				cfg.TaskStructVersion = sv
@@ -157,6 +166,11 @@ func LoadConfig(path string) (Config, error) {
 	if cc, ok := sections["CentralCtrlClient"]; ok {
 		if a := strings.TrimSpace(cc["address"]); a != "" && strings.TrimSpace(cc["port"]) != "" {
 			cfg.CentralCtrlAddr = a + ":" + strings.TrimSpace(cc["port"])
+		}
+	}
+	if ic, ok := sections["Iweb_Config"]; ok {
+		if hf := strings.TrimSpace(ic["hint_text_file"]); hf != "" {
+			cfg.IWEBHintFile = resolveRel(baseDir, hf)
 		}
 	}
 	if iw, ok := sections["IWEBManager"]; ok {

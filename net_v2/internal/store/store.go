@@ -159,6 +159,7 @@ func (s *Store) initSchema() error {
 			updated_at INTEGER NOT NULL
 		);`,
 	)
+	stmts = append(stmts, adminSchema...)
 
 	tx, err := s.db.Begin()
 	if err != nil {
