@@ -41,6 +41,10 @@ const (
 	TypePlayerSendMail         uint32 = 412
 	TypePlayerSendMailRe       uint32 = 413
 	TypeSystemSendMail         uint32 = 416
+	TypeGetExpFromMail         uint32 = 423
+	TypeGetAllMailAttach       uint32 = 424
+	TypeGetAllMailAttachRe     uint32 = 425
+	TypeGGetAllMailAttach      uint32 = 426
 	TypeGetMailAndFriend       uint32 = 433
 	TypeGetMailAndFriendRe     uint32 = 434
 	TypeQueryNewNotify         uint32 = 440
@@ -272,6 +276,10 @@ func init() {
 		{ID: TypePlayerSendMail, Name: "PlayerSendMail", Kind: "protocol"},
 		{ID: TypePlayerSendMailRe, Name: "PlayerSendMail_Re", Kind: "protocol"},
 		{ID: TypeSystemSendMail, Name: "SystemSendMail", Kind: "protocol"},
+		{ID: TypeGetExpFromMail, Name: "GetExpFromMail", Kind: "protocol"},
+		{ID: TypeGetAllMailAttach, Name: "GetAllMailAttach", Kind: "protocol"},
+		{ID: TypeGetAllMailAttachRe, Name: "GetAllMailAttach_Re", Kind: "protocol"},
+		{ID: TypeGGetAllMailAttach, Name: "GGetAllMailAttach", Kind: "protocol"},
 		{ID: TypeGetMailAndFriend, Name: "GetMailAndFriend", Kind: "protocol"},
 		{ID: TypeGetMailAndFriendRe, Name: "GetMailAndFriend_Re", Kind: "protocol"},
 		{ID: TypeQueryNewNotify, Name: "QueryNewNotify", Kind: "protocol"},
@@ -931,7 +939,6 @@ type GetMailAttach struct {
 	UclientSid uint32
 	MailID     uint16
 	Vdata      VitalRoleData
-	Bag        RoleBag
 }
 
 func (m *GetMailAttach) Encode(w *gnet.Writer) {
@@ -939,17 +946,123 @@ func (m *GetMailAttach) Encode(w *gnet.Writer) {
 	w.U32(m.UclientSid)
 	w.U16(m.MailID)
 	m.Vdata.Encode(w)
-	m.Bag.Encode(w)
 }
 
 func (m *GetMailAttach) Decode(r *gnet.Reader) error {
 	m.Roleid = r.I64()
 	m.UclientSid = r.U32()
 	m.MailID = r.U16()
-	if err := m.Vdata.Decode(r); err != nil {
+	return m.Vdata.Decode(r)
+}
+
+type GetExpFromMail struct {
+	MailId      MailID
+	Exp         int64
+	RoleLevel   int32
+	Reputations []ReputationInfo
+}
+
+func (m *GetExpFromMail) Encode(w *gnet.Writer) {
+	m.MailId.Encode(w)
+	w.I64(m.Exp)
+	w.I32(m.RoleLevel)
+	w.CompactUint(uint32(len(m.Reputations)))
+	for i := range m.Reputations {
+		m.Reputations[i].Encode(w)
+	}
+}
+
+func (m *GetExpFromMail) Decode(r *gnet.Reader) error {
+	if err := m.MailId.Decode(r); err != nil {
 		return err
 	}
-	return m.Bag.Decode(r)
+	m.Exp = r.I64()
+	m.RoleLevel = r.I32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.Reputations = make([]ReputationInfo, n)
+	for i := range m.Reputations {
+		if err := m.Reputations[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	return r.Err()
+}
+
+type GetAllMailAttach struct {
+	Roleid     int64
+	UclientSid uint32
+}
+
+func (m *GetAllMailAttach) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *GetAllMailAttach) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetAllMailAttachRe struct {
+	Retcode    int32
+	Roleid     int64
+	UclientSid uint32
+	MailIDs    []uint16
+}
+
+func (m *GetAllMailAttachRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	w.CompactUint(uint32(len(m.MailIDs)))
+	for _, id := range m.MailIDs {
+		w.U16(id)
+	}
+}
+
+func (m *GetAllMailAttachRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.MailIDs = make([]uint16, n)
+	for i := range m.MailIDs {
+		m.MailIDs[i] = r.U16()
+	}
+	return r.Err()
+}
+
+type GGetAllMailAttach struct {
+	Roleid     int64
+	UclientSid uint32
+	Vdata      VitalRoleData
+}
+
+func (m *GGetAllMailAttach) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+	m.Vdata.Encode(w)
+}
+
+func (m *GGetAllMailAttach) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	return m.Vdata.Decode(r)
 }
 
 type GetMailAttachRe struct {

@@ -45,7 +45,41 @@ func (po *PostOffice) replyGate(p *PeerConn, roleID int64, typeID uint32, msg gn
 		_ = po.srv.gates.SendProtoToGate(online.GateSID, typeID, msg)
 		return
 	}
-	_ = p.SendProto(typeID, msg)
+	if p != nil {
+		_ = p.SendProto(typeID, msg)
+	}
+}
+
+func (po *PostOffice) sendGateOnly(roleID int64, typeID uint32, msg gnetEncoder) {
+	if online, ok := po.srv.roles.GetOnline(roleID); ok && online.GateSID != 0 {
+		_ = po.srv.gates.SendProtoToGate(online.GateSID, typeID, msg)
+	}
+}
+
+func (po *PostOffice) roleLevel(roleID int64) int32 {
+	if online, ok := po.srv.roles.GetOnline(roleID); ok && online.Level > 0 {
+		return int32(online.Level)
+	}
+	if c, ok := po.srv.roles.GetCached(roleID); ok && c.Info.Level > 0 {
+		return int32(c.Info.Level)
+	}
+	return 1
+}
+
+func (po *PostOffice) sendVDataEndSync(p *PeerConn, roleID int64, retcode int32, vdata uproto.VitalRoleData) {
+	msg := &uproto.VDataEndSync{
+		TID:     0,
+		Retcode: retcode,
+		Roleid:  roleID,
+		Vdata:   vdata,
+	}
+	if p != nil {
+		_ = p.SendProto(uproto.TypeVDataEndSync, msg)
+		return
+	}
+	if online, ok := po.srv.roles.GetOnline(roleID); ok && online.LineID > 0 {
+		_ = po.srv.lines.SendProtoToLine(online.LineID, uproto.TypeVDataEndSync, msg)
+	}
 }
 
 func (po *PostOffice) CheckMailOnLogin(roleID int64, gateSID, uclientSID uint32) {
@@ -118,19 +152,12 @@ func (po *PostOffice) HandleGetMailAttach(p *PeerConn, fromLine bool, body []byt
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
-	var roleLevel int32 = 1
-	if online, ok := po.srv.roles.GetOnline(msg.Roleid); ok && online.Level > 0 {
-		roleLevel = int32(online.Level)
-	} else if c, ok := po.srv.roles.GetCached(msg.Roleid); ok && c.Info.Level > 0 {
-		roleLevel = int32(c.Info.Level)
-	}
-
+	roleLevel := po.roleLevel(msg.Roleid)
 	req := &uproto.DBGetMailAttachReq{
 		MailId:    uproto.MailID{Roleid: msg.Roleid, MailId: msg.MailID},
 		Vdata:     msg.Vdata,
 		RoleLevel: roleLevel,
 	}
-	req.Vdata.Bag = msg.Bag
 
 	resBytes, err := po.srv.db.CallRPCSync(uproto.TypeDBGetMailAttach, req, 10*time.Second)
 	re := &uproto.GetMailAttachRe{
@@ -138,22 +165,112 @@ func (po *PostOffice) HandleGetMailAttach(p *PeerConn, fromLine bool, body []byt
 		MailID:     msg.MailID,
 		UclientSid: msg.UclientSid,
 	}
+	syncRetcode := int32(uproto.ErrCommunication)
+	var dbRes uproto.DBGetMailAttachRes
 	if err == nil {
-		var dbRes uproto.DBGetMailAttachRes
 		if decodeProto(resBytes, &dbRes) == nil {
+			syncRetcode = dbRes.Retcode
 			re.Retcode = dbRes.Retcode
 			re.NewReceiver = dbRes.NewReceiver
 		} else {
+			syncRetcode = uproto.ErrDBDecode
 			re.Retcode = uproto.ErrDBDecode
 		}
 	}
 	if fromLine {
-		if online, ok := po.srv.roles.GetOnline(msg.Roleid); ok {
-			_ = po.srv.gates.SendProtoToGate(online.GateSID, uproto.TypeGetMailAttachRe, re)
+		if syncRetcode == uproto.ErrSuccess && (dbRes.Exp > 0 || dbRes.ReputationInfo.ReputationId != 0 || dbRes.ReputationInfo.Reputation != 0) {
+			var reps []uproto.ReputationInfo
+			if dbRes.ReputationInfo.ReputationId != 0 || dbRes.ReputationInfo.Reputation != 0 {
+				reps = []uproto.ReputationInfo{dbRes.ReputationInfo}
+			}
+			_ = p.SendProto(uproto.TypeGetExpFromMail, &uproto.GetExpFromMail{
+				MailId:      uproto.MailID{Roleid: msg.Roleid, MailId: msg.MailID},
+				Exp:         dbRes.Exp,
+				RoleLevel:   roleLevel,
+				Reputations: reps,
+			})
 		}
+		po.sendVDataEndSync(p, msg.Roleid, syncRetcode, dbRes.Vdata)
+		po.sendGateOnly(msg.Roleid, uproto.TypeGetMailAttachRe, re)
 		return
 	}
-	_ = p.SendProto(uproto.TypeGetMailAttachRe, re)
+	po.replyGate(p, msg.Roleid, uproto.TypeGetMailAttachRe, re)
+}
+
+func (po *PostOffice) HandleGetAllMailAttach(p *PeerConn, body []byte) {
+	var msg uproto.GetAllMailAttach
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	if online, ok := po.srv.roles.GetOnline(msg.Roleid); ok && online.LineID > 0 {
+		_ = po.srv.lines.SendProtoToLine(online.LineID, uproto.TypeGetAllMailAttach, &msg)
+		return
+	}
+	po.replyGate(p, msg.Roleid, uproto.TypeGetAllMailAttachRe, &uproto.GetAllMailAttachRe{
+		Retcode:    uproto.ErrCommunication,
+		Roleid:     msg.Roleid,
+		UclientSid: msg.UclientSid,
+	})
+}
+
+func (po *PostOffice) HandleGGetAllMailAttach(p *PeerConn, body []byte) {
+	var msg uproto.GGetAllMailAttach
+	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	resBytes, err := po.srv.db.CallRPCSync(uproto.TypeDBGetAllMailAttach, &uproto.DBGetAllMailAttachReq{
+		Roleid: msg.Roleid,
+		Vdata:  msg.Vdata,
+	}, 10*time.Second)
+
+	re := &uproto.GetAllMailAttachRe{
+		Retcode:    uproto.ErrCommunication,
+		Roleid:     msg.Roleid,
+		UclientSid: msg.UclientSid,
+	}
+	syncRetcode := int32(uproto.ErrCommunication)
+	var dbRes uproto.DBGetAllMailAttachRes
+	var partialOrFullOK bool
+	if err == nil {
+		if decodeProto(resBytes, &dbRes) == nil {
+			re.Retcode = dbRes.Retcode
+			re.MailIDs = dbRes.MailIds
+			syncRetcode = dbRes.Retcode
+			partialOrFullOK = dbRes.Retcode == uproto.ErrSuccess || (dbRes.Retcode > 0x132 && dbRes.Retcode <= 0x135)
+			if partialOrFullOK {
+				if dbRes.Exp > 0 || len(dbRes.Reputations) > 0 {
+					_ = p.SendProto(uproto.TypeGetExpFromMail, &uproto.GetExpFromMail{
+						MailId:      uproto.MailID{Roleid: msg.Roleid, MailId: 0},
+						Exp:         dbRes.Exp,
+						RoleLevel:   po.roleLevel(msg.Roleid),
+						Reputations: dbRes.Reputations,
+					})
+				}
+				if syncRetcode > 0x132 && syncRetcode <= 0x135 {
+					syncRetcode = uproto.ErrSuccess
+				}
+			}
+		} else {
+			syncRetcode = uproto.ErrDBDecode
+			re.Retcode = uproto.ErrDBDecode
+		}
+	}
+
+	po.sendGateOnly(msg.Roleid, uproto.TypeGetAllMailAttachRe, re)
+	if partialOrFullOK {
+		if listBytes, listErr := po.srv.db.CallRPCSync(uproto.TypeDBGetMailList, &uproto.RoleId{Id: msg.Roleid}, 10*time.Second); listErr == nil {
+			var listRes uproto.DBGetMailListRes
+			if decodeProto(listBytes, &listRes) == nil && listRes.Retcode == uproto.ErrSuccess {
+				po.sendGateOnly(msg.Roleid, uproto.TypeGetMailListRe, &uproto.GetMailListRe{
+					Retcode:    uproto.ErrSuccess,
+					Roleid:     msg.Roleid,
+					UclientSid: msg.UclientSid,
+					MailList:   listRes.MailList,
+				})
+			}
+		}
+	}
+	po.sendVDataEndSync(p, msg.Roleid, syncRetcode, dbRes.Vdata)
 }
 
 func (po *PostOffice) HandleDeleteMail(p *PeerConn, body []byte) {
@@ -211,7 +328,7 @@ func (po *PostOffice) HandlePreserveMail(p *PeerConn, body []byte) {
 	po.replyGate(p, msg.Roleid, uproto.TypePreserveMailRe, re)
 }
 
-func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, body []byte) {
+func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, fromLine bool, body []byte) {
 	var msg uproto.PlayerSendMail
 	if err := decodeProto(body, &msg); err != nil {
 		return
@@ -246,11 +363,13 @@ func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, body []byte) {
 		AttachObjPos: msg.AttachObjPos,
 	}
 	var recvID int64
+	var syncVdata uproto.VitalRoleData
 	if err == nil {
 		var dbRes uproto.DBSendMailRes
 		if decodeProto(resBytes, &dbRes) == nil {
 			re.Retcode = dbRes.Retcode
 			recvID = dbRes.ReceiverRoleid
+			syncVdata = dbRes.Vdata
 			if recvID > 0 {
 				re.Receiver = recvID
 			}
@@ -258,7 +377,12 @@ func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, body []byte) {
 			re.Retcode = uproto.ErrDBDecode
 		}
 	}
-	po.replyGate(p, msg.Roleid, uproto.TypePlayerSendMailRe, re)
+	if fromLine {
+		po.sendVDataEndSync(p, msg.Roleid, re.Retcode, syncVdata)
+		po.sendGateOnly(msg.Roleid, uproto.TypePlayerSendMailRe, re)
+	} else {
+		po.replyGate(p, msg.Roleid, uproto.TypePlayerSendMailRe, re)
+	}
 	if re.Retcode == uproto.ErrSuccess && recvID > 0 {
 		if online, ok := po.srv.roles.GetOnline(recvID); ok {
 			go po.announceUnreadToGate(online.GateSID, online.RoleID, online.UclientSid)

@@ -340,7 +340,9 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 	case uproto.TypePreserveMail:
 		go s.postOffice.HandlePreserveMail(p, payload)
 	case uproto.TypePlayerSendMail:
-		go s.postOffice.HandlePlayerSendMail(p, payload)
+		go s.postOffice.HandlePlayerSendMail(p, false, payload)
+	case uproto.TypeGetAllMailAttach:
+		go s.postOffice.HandleGetAllMailAttach(p, payload)
 	case uproto.TypeGetMailAndFriend:
 		go s.postOffice.HandleGetMailAndFriend(p, payload)
 	case uproto.TypeQueryNewNotify:
@@ -624,12 +626,14 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 		go s.postOffice.HandleGetMail(p, payload)
 	case uproto.TypeGetMailAttach:
 		go s.postOffice.HandleGetMailAttach(p, true, payload)
+	case uproto.TypeGGetAllMailAttach:
+		go s.postOffice.HandleGGetAllMailAttach(p, payload)
 	case uproto.TypeDeleteMail:
 		go s.postOffice.HandleDeleteMail(p, payload)
 	case uproto.TypePreserveMail:
 		go s.postOffice.HandlePreserveMail(p, payload)
 	case uproto.TypePlayerSendMail:
-		go s.postOffice.HandlePlayerSendMail(p, payload)
+		go s.postOffice.HandlePlayerSendMail(p, true, payload)
 	case uproto.TypePublicChat:
 		s.handlePublicChat(p, payload)
 	case uproto.TypePrivateChat:

@@ -1,12 +1,29 @@
 package handler
 
 import (
+	"bytes"
 	"encoding/binary"
+	"math"
 	"time"
 
 	"samnet/internal/gnetsrv"
 	"samnet/internal/store"
 	"samnet/internal/uproto"
+)
+
+const (
+	mailAttrUnread         uint8 = 0x01
+	mailAttrAttachObj      uint8 = 0x02
+	mailAttrAttachMoney    uint8 = 0x04
+	mailAttrAttachBindCash uint8 = 0x08
+	mailAttrAttachExp      uint8 = 0x10
+	mailAttrAttachCash     uint8 = 0x20
+	mailAttrAttachRep      uint8 = 0x40
+	mailAttrAttachAll      uint8 = 0x7e
+
+	errMailBagFull    int32 = 0x37  // 55: single-mail claim bag full
+	errMailAllBagFull int32 = 0x132 // 306: bulk claim failed due to full bag
+	errMailAllPartial int32 = 0x133 // 307: bulk claim partial success, stopped on full bag
 )
 
 func (h *Handler) registerMail() {
@@ -133,8 +150,17 @@ func DeliverSystemMail(st *store.Store, receiverRoleID int64, senderName, title,
 			AttachBindCash: bindCash,
 			AttachCash:     cash,
 		}
-		if len(m.AttachObjs) > 0 || money > 0 || bindCash > 0 || cash > 0 {
-			m.Header.Attribute |= 0x02 // has attachment
+		if len(m.AttachObjs) > 0 {
+			m.Header.Attribute |= mailAttrAttachObj
+		}
+		if money > 0 {
+			m.Header.Attribute |= mailAttrAttachMoney
+		}
+		if bindCash > 0 {
+			m.Header.Attribute |= mailAttrAttachBindCash
+		}
+		if cash > 0 {
+			m.Header.Attribute |= mailAttrAttachCash
 		}
 		mb.SysMails = append(mb.SysMails, m)
 		mb.Timestamp = int64(now)
@@ -149,7 +175,245 @@ func clearMailAttachments(m *uproto.Mail) {
 	m.AttachBindCash = 0
 	m.AttachExp = 0
 	m.AttachCash = 0
-	m.Header.Attribute &^= 0x02
+	m.Header.Attribute &^= mailAttrAttachAll
+}
+
+func mailHasAttachments(m *uproto.Mail) bool {
+	return len(m.AttachObjs) > 0 || m.AttachMoney > 0 || m.AttachBindCash > 0 || m.AttachExp > 0 || m.AttachCash > 0
+}
+
+func emptyDeltaVdata(src *uproto.VitalRoleData) uproto.VitalRoleData {
+	var acct []byte
+	if len(src.Accountid) > 0 {
+		acct = append([]byte(nil), src.Accountid...)
+	}
+	return uproto.VitalRoleData{
+		Accountid:  acct,
+		CashTotal:  src.CashTotal,
+		CashUsed:   src.CashUsed,
+		CashSerial: src.CashSerial,
+		Bag: uproto.RoleBag{
+			Money:    src.Bag.Money,
+			BindCash: src.Bag.BindCash,
+		},
+	}
+}
+
+func cloneRoleItems(src []uproto.RoleItem) []uproto.RoleItem {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]uproto.RoleItem, len(src))
+	for i := range src {
+		out[i] = src[i]
+		if src[i].Data != nil {
+			out[i].Data = append([]byte(nil), src[i].Data...)
+		}
+	}
+	return out
+}
+
+func cloneRoleItem(it uproto.RoleItem) uproto.RoleItem {
+	if it.Data != nil {
+		it.Data = append([]byte(nil), it.Data...)
+	}
+	return it
+}
+
+func upsertDeltaItem(list *[]uproto.RoleItem, item uproto.RoleItem) {
+	for i := range *list {
+		if (*list)[i].Pos == item.Pos {
+			(*list)[i] = item
+			return
+		}
+	}
+	*list = append(*list, item)
+}
+
+func addBindCashClamped(cur int32, add int64) int32 {
+	if add <= 0 {
+		return cur
+	}
+	sum := int64(cur) + add
+	if sum > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(sum)
+}
+
+func creditMailCashAndFillVdata(tx *store.Tx, accID []byte, addCash int64, dst *uproto.VitalRoleData) {
+	if len(accID) == 0 {
+		return
+	}
+	accKey := uproto.KeyOctets(accID)
+	aRaw, ok, _ := tx.Get("account", accKey)
+	if !ok {
+		return
+	}
+	var acc uproto.Account
+	if decodeMsg(aRaw, &acc) != nil {
+		return
+	}
+	if addCash > 0 {
+		acc.CashMisc += int32(addCash)
+		_ = tx.Put("account", accKey, encodeMsg(&acc))
+	}
+	dst.CashTotal = acc.CashAdd + acc.CashBuy + acc.CashSell + acc.CashMisc
+	dst.CashUsed = acc.CashUsed
+	dst.CashSerial = acc.CashSerial
+}
+
+type slotDeltaKey struct {
+	loc int32
+	pos int32
+}
+
+// insertMailItemsIntoBag inserts attached items atomically into fullBag (stacking
+// matching items up to MaxCount, then allocating free slots in [0, capacity)).
+// On success, fullBag is updated and deltaBag receives only newly placed/modified
+// slots for VDataEndSync. On bag-full, neither bag is modified and false is returned.
+func insertMailItemsIntoBag(fullBag, deltaBag *uproto.RoleBag, items []uproto.RoleItem) bool {
+	if len(items) == 0 {
+		return true
+	}
+	workNormal := cloneRoleItems(fullBag.NormalBackpack)
+	workEquip := cloneRoleItems(fullBag.EquipBackpack)
+	workServant := cloneRoleItems(fullBag.ServantBackpack)
+
+	target := func(loc int32) (*[]uproto.RoleItem, *[]uproto.RoleItem, int) {
+		switch loc {
+		case 0:
+			return &workNormal, &deltaBag.NormalBackpack, int(fullBag.NormalCapacity)
+		case 1:
+			return &workEquip, &deltaBag.EquipBackpack, int(fullBag.EquipCapacity)
+		case 2:
+			return &workServant, &deltaBag.ServantBackpack, int(fullBag.ServantCapacity)
+		default:
+			return nil, nil, 0
+		}
+	}
+
+	deltas := make(map[slotDeltaKey]uproto.RoleItem, len(items))
+	var deltaOrder []slotDeltaKey
+
+	recordDelta := func(loc, pos int32, it uproto.RoleItem) {
+		k := slotDeltaKey{loc: loc, pos: pos}
+		if _, exists := deltas[k]; !exists {
+			deltaOrder = append(deltaOrder, k)
+		}
+		deltas[k] = cloneRoleItem(it)
+	}
+
+	for _, rawItem := range items {
+		if rawItem.TotalCount <= 0 {
+			continue
+		}
+		workList, _, capacity := target(rawItem.Location)
+		if workList == nil {
+			continue
+		}
+		if capacity <= 0 {
+			return false
+		}
+		slotIdx := make([]int, capacity)
+		for i := range slotIdx {
+			slotIdx[i] = -1
+		}
+		for i := range *workList {
+			pos := int((*workList)[i].Pos)
+			if pos >= 0 && pos < capacity {
+				slotIdx[pos] = i
+			}
+		}
+
+		remTotal := rawItem.TotalCount
+		remMall := rawItem.MallCount
+		if remMall < 0 {
+			remMall = 0
+		} else if remMall > remTotal {
+			remMall = remTotal
+		}
+		maxStack := rawItem.MaxCount
+		if maxStack <= 0 {
+			maxStack = 1
+		}
+
+		// Legacy FetchMailAttach scans slots [0..capacity): stacks into compatible occupied
+		// slots and fills empty slots in a single pass. To prefer stacking cleanly before
+		// consuming empty slots, first try matching existing stacks if any? Actually scanning
+		// occupied stackable slots first prevents splitting across new empty slots unnecessarily,
+		// and fallback empty-slot loop guarantees placing any remainder!
+		for pos := 0; pos < capacity && remTotal > 0; pos++ {
+			idx := slotIdx[pos]
+			if idx < 0 {
+				continue
+			}
+			ex := &(*workList)[idx]
+			if ex.Id != rawItem.Id || ex.Proctype < 0 || ex.Proctype != rawItem.Proctype ||
+				ex.ExpireDate != rawItem.ExpireDate || !bytes.Equal(ex.Data, rawItem.Data) ||
+				ex.MaxCount <= 0 || ex.TotalCount >= ex.MaxCount {
+				continue
+			}
+			add := ex.MaxCount - ex.TotalCount
+			if remTotal < add {
+				add = remTotal
+			}
+			addMall := remMall
+			if addMall > add {
+				addMall = add
+			}
+			if addMall < 0 {
+				addMall = 0
+			}
+			ex.TotalCount += add
+			ex.MallCount += addMall
+			remTotal -= add
+			remMall -= addMall
+			recordDelta(rawItem.Location, int32(pos), *ex)
+		}
+
+		for pos := 0; pos < capacity && remTotal > 0; pos++ {
+			if slotIdx[pos] != -1 {
+				continue
+			}
+			take := maxStack
+			if remTotal < take {
+				take = remTotal
+			}
+			takeMall := remMall
+			if takeMall > take {
+				takeMall = take
+			}
+			if takeMall < 0 {
+				takeMall = 0
+			}
+			placed := cloneRoleItem(rawItem)
+			placed.Pos = int32(pos)
+			placed.TotalCount = take
+			placed.MallCount = takeMall
+			*workList = append(*workList, placed)
+			slotIdx[pos] = len(*workList) - 1
+			remTotal -= take
+			remMall -= takeMall
+			recordDelta(rawItem.Location, int32(pos), placed)
+		}
+
+		if remTotal > 0 {
+			return false
+		}
+	}
+
+	fullBag.NormalBackpack = workNormal
+	fullBag.EquipBackpack = workEquip
+	fullBag.ServantBackpack = workServant
+
+	for _, k := range deltaOrder {
+		_, deltaList, _ := target(k.loc)
+		if deltaList != nil {
+			upsertDeltaItem(deltaList, deltas[k])
+		}
+	}
+	return true
 }
 
 func applyVitalRoleData(tx *store.Tx, roleID int64, v *uproto.VitalRoleData) error {
@@ -181,7 +445,7 @@ func (h *Handler) onDBSendMail(_ gnetsrv.Session, _ uint32, body []byte) ([]byte
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBSendMailRes{Retcode: uproto.ErrDBNotFound, Vdata: req.Vdata}
+	res := uproto.DBSendMailRes{Retcode: uproto.ErrDBNotFound, Vdata: emptyDeltaVdata(&req.Vdata)}
 	now := h.Now()
 
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
@@ -336,7 +600,7 @@ func (h *Handler) onDBGetMailAttach(_ gnetsrv.Session, _ uint32, body []byte) ([
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBGetMailAttachRes{Retcode: uproto.ErrDBNotFound, Vdata: req.Vdata}
+	res := uproto.DBGetMailAttachRes{Retcode: uproto.ErrDBNotFound, Vdata: emptyDeltaVdata(&req.Vdata)}
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
 		key := uproto.KeyI64(req.MailId.Roleid)
 		raw, ok, err := tx.Get("mailbox", key)
@@ -356,24 +620,32 @@ func (h *Handler) onDBGetMailAttach(_ gnetsrv.Session, _ uint32, body []byte) ([
 		if m == nil {
 			return nil
 		}
-		res.Exp = m.AttachExp
-		if m.AttachCash > 0 && len(req.Vdata.Accountid) > 0 {
-			accKey := uproto.KeyOctets(req.Vdata.Accountid)
-			if aRaw, ok, _ := tx.Get("account", accKey); ok {
-				var acc uproto.Account
-				if decodeMsg(aRaw, &acc) == nil {
-					acc.CashMisc += int32(m.AttachCash)
-					_ = tx.Put("account", accKey, encodeMsg(&acc))
-				}
-			}
+		if len(m.AttachObjs) > 0 && !insertMailItemsIntoBag(&req.Vdata.Bag, &res.Vdata.Bag, m.AttachObjs) {
+			res.Retcode = errMailBagFull
+			res.Vdata = emptyDeltaVdata(&req.Vdata)
+			return nil
 		}
+
+		req.Vdata.Bag.Money += m.AttachMoney
+		req.Vdata.Bag.BindCash = addBindCashClamped(req.Vdata.Bag.BindCash, m.AttachBindCash)
+		res.Vdata.Bag.Money = req.Vdata.Bag.Money
+		res.Vdata.Bag.BindCash = req.Vdata.Bag.BindCash
+		res.Exp = m.AttachExp
+		res.NewReceiver = m.Header.Receiver
+		attachCash := m.AttachCash
+
 		clearMailAttachments(m)
+		m.Header.Attribute &^= mailAttrUnread
 		mb.Timestamp = int64(h.Now())
 		if err := tx.Put("mailbox", key, encodeMsg(&mb)); err != nil {
 			res.Retcode = uproto.ErrDBUnknown
 			return err
 		}
-		_ = applyVitalRoleData(tx, req.MailId.Roleid, &req.Vdata)
+		if err := applyVitalRoleData(tx, req.MailId.Roleid, &req.Vdata); err != nil {
+			res.Retcode = uproto.ErrDBUnknown
+			return err
+		}
+		creditMailCashAndFillVdata(tx, req.Vdata.Accountid, attachCash, &res.Vdata)
 		res.Retcode = uproto.ErrSuccess
 		return nil
 	})
@@ -426,7 +698,7 @@ func (h *Handler) onDBGetAllMailAttach(_ gnetsrv.Session, _ uint32, body []byte)
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBGetAllMailAttachRes{Retcode: uproto.ErrSuccess, Vdata: req.Vdata}
+	res := uproto.DBGetAllMailAttachRes{Retcode: uproto.ErrSuccess, Vdata: emptyDeltaVdata(&req.Vdata)}
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
 		key := uproto.KeyI64(req.Roleid)
 		raw, ok, err := tx.Get("mailbox", key)
@@ -443,39 +715,54 @@ func (h *Handler) onDBGetAllMailAttach(_ gnetsrv.Session, _ uint32, body []byte)
 			return nil
 		}
 		var totalCash int64
+		var bagFull bool
 		claimSlice := func(mails []uproto.Mail, isSys bool) {
 			for i := range mails {
 				m := &mails[i]
-				hasAttach := len(m.AttachObjs) > 0 || m.AttachMoney > 0 || m.AttachBindCash > 0 || m.AttachExp > 0 || m.AttachCash > 0
-				if hasAttach {
-					res.Exp += m.AttachExp
-					totalCash += m.AttachCash
-					res.MailIds = append(res.MailIds, m.Header.Id)
-					if isSys {
-						res.GmMailHeaders = append(res.GmMailHeaders, m.Header)
-					}
-					clearMailAttachments(m)
-					m.Header.Attribute &^= 0x01
+				if !mailHasAttachments(m) {
+					continue
+				}
+				if len(m.AttachObjs) > 0 && !insertMailItemsIntoBag(&req.Vdata.Bag, &res.Vdata.Bag, m.AttachObjs) {
+					bagFull = true
+					continue
+				}
+				req.Vdata.Bag.Money += m.AttachMoney
+				req.Vdata.Bag.BindCash = addBindCashClamped(req.Vdata.Bag.BindCash, m.AttachBindCash)
+				res.Exp += m.AttachExp
+				totalCash += m.AttachCash
+				res.MailIds = append(res.MailIds, m.Header.Id)
+				clearMailAttachments(m)
+				m.Header.Attribute &^= mailAttrUnread
+				if isSys {
+					res.GmMailHeaders = append(res.GmMailHeaders, m.Header)
 				}
 			}
 		}
 		claimSlice(mb.Mails, false)
 		claimSlice(mb.SysMails, true)
-		if totalCash > 0 && len(req.Vdata.Accountid) > 0 {
-			accKey := uproto.KeyOctets(req.Vdata.Accountid)
-			if aRaw, ok, _ := tx.Get("account", accKey); ok {
-				var acc uproto.Account
-				if decodeMsg(aRaw, &acc) == nil {
-					acc.CashMisc += int32(totalCash)
-					_ = tx.Put("account", accKey, encodeMsg(&acc))
-				}
-			}
-		}
+
+		res.Vdata.Bag.Money = req.Vdata.Bag.Money
+		res.Vdata.Bag.BindCash = req.Vdata.Bag.BindCash
+
 		if len(res.MailIds) > 0 {
 			mb.Timestamp = int64(h.Now())
-			_ = tx.Put("mailbox", key, encodeMsg(&mb))
+			if err := tx.Put("mailbox", key, encodeMsg(&mb)); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
+			if err := applyVitalRoleData(tx, req.Roleid, &req.Vdata); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
 		}
-		_ = applyVitalRoleData(tx, req.Roleid, &req.Vdata)
+		creditMailCashAndFillVdata(tx, req.Vdata.Accountid, totalCash, &res.Vdata)
+		if bagFull {
+			if len(res.MailIds) > 0 {
+				res.Retcode = errMailAllPartial
+			} else {
+				res.Retcode = errMailAllBagFull
+			}
+		}
 		return nil
 	})
 	return encodeMsg(&res), nil
