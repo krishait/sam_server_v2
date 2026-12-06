@@ -267,6 +267,7 @@ var stateAllowed = map[StateID]map[uint32]bool{
 		828:  true, // GetBlackList
 		830:  true, // GetEnemyList
 		804:  true, // GetTempFriends
+		429:  true, // BlockPlayerMail
 		433:  true, // GetMailAndFriend
 		435:  true, // GetMessage
 		437:  true, // GetNewMessage
@@ -653,6 +654,7 @@ var gateProtoNames = map[uint32]string{
 	423:  "GetExpFromMail",
 	425:  "GetAllMailAttach_Re",
 	428:  "ActivityChgNotify",
+	429:  "BlockPlayerMail",
 	430:  "BlockPlayerMail_Re",
 	433:  "GetMailAndFriend",
 	434:  "GetMailAndFriend_Re",

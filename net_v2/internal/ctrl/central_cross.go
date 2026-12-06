@@ -862,7 +862,7 @@ func (m *CrossManager) HandlePlayerIdentityMatch(p *PeerConn, xid uint32, body [
 		CrossFlag:    ident.Flag,
 		IsGM:         uint8(ident.AuIsGM),
 	})
-	m.srv.roles.SetCached(req.Roleid, res.RoleInfo, res.Friends, req.Accountid)
+	m.srv.roles.SetCached(req.Roleid, res.RoleInfo, res.Friends, uproto.MessageBoard{}, req.Accountid)
 	m.srv.roles.UpdatePvpRecord(req.Roleid, res.PvpladderRecord)
 
 	log.Printf("ctrl[cross] PlayerIdentityMatch ok role=%d flag=%d src=%d usid=%d",

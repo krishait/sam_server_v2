@@ -59,6 +59,9 @@ func (h *Handler) onGetRoleInfo(_ gnetsrv.Session, _ uint32, body []byte) ([]byt
 		if fRaw, ok, _ := tx.Get("friends", key); ok {
 			_ = decodeMsg(fRaw, &res.Friends)
 		}
+		if mbRaw, ok, _ := tx.Get("messageboard", key); ok {
+			_ = decodeMsg(mbRaw, &res.MessageBoard)
+		}
 		if arRaw, ok, _ := tx.Get("auctionrelation", key); ok {
 			_ = decodeMsg(arRaw, &res.AuctionRelation)
 		}

@@ -45,6 +45,7 @@ type Server struct {
 	platform   *PlatformManager
 	camp       *CampManager
 	teams      *TeamManager
+	social     *SocialManager
 
 	gateVersion      atomic.Int32
 	dataDataVer      atomic.Int32
@@ -91,6 +92,7 @@ func NewServer(cfg Config, auth *AuthChecker) *Server {
 	s.platform = newPlatformManager(s)
 	s.camp = newCampManager(s)
 	s.teams = newTeamManager(s)
+	s.social = newSocialManager(s)
 	s.gates = newGateHub(cfg.CtrlListen, cfg.TCPNoDelay, s)
 	s.lines = newLineHub(cfg.LineListen, cfg.TCPNoDelay, s)
 	s.db = newReconnectClient("db", cfg.DBAddr, cfg.TCPNoDelay, s.onDBConnect, s.onDBFrame, s.onDBRPC)
@@ -323,10 +325,40 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 		go s.handleGetGameConfig(p, payload)
 	case uproto.TypeGetPlayerBaseInfo:
 		go s.handleGetPlayerBaseInfo(p, payload)
+	case uproto.TypeBlockPlayerMail:
+		go s.social.HandleBlockPlayerMail(p, payload)
+	case uproto.TypeGetMailAndFriend:
+		go s.social.HandleGetMailAndFriend(p, payload)
+	case uproto.TypeGetMessage:
+		go s.social.HandleGetMessage(p, payload)
+	case uproto.TypeGetNewMessage:
+		go s.social.HandleGetNewMessage(p, payload)
+	case uproto.TypeQueryNewNotify:
+		go s.social.HandleQueryNewNotify(p, payload)
+	case uproto.TypeAddFriend:
+		go s.social.HandleAddFriend(p, payload)
+	case uproto.TypeAddFriendResponse:
+		go s.social.HandleAddFriendResponse(p, payload)
+	case uproto.TypeGetTempFriends:
+		go s.social.HandleGetTempFriends(p, payload)
+	case uproto.TypeDelFriend:
+		go s.social.HandleDelFriend(p, payload)
+	case uproto.TypeGetFriends:
+		go s.social.HandleGetFriends(p, payload)
+	case uproto.TypeAddToBlackList:
+		go s.social.HandleAddToBlackList(p, payload)
+	case uproto.TypeDelFromBlackList:
+		go s.social.HandleDelFromBlackList(p, payload)
+	case uproto.TypeDelEnemy:
+		go s.social.HandleDelEnemy(p, payload)
+	case uproto.TypeDelTempFriend:
+		go s.social.HandleDelTempFriend(p, payload)
+	case uproto.TypeGetExtraInfo:
+		go s.social.HandleGetExtraInfo(p, payload)
 	case uproto.TypeGetBlackList:
-		go s.handleGetBlackList(p, payload)
+		go s.social.HandleGetBlackList(p, payload)
 	case uproto.TypeGetEnemyList:
-		go s.handleGetEnemyList(p, payload)
+		go s.social.HandleGetEnemyList(p, payload)
 	case uproto.TypeCheckNewMail:
 		go s.postOffice.HandleCheckNewMail(p, payload)
 	case uproto.TypeGetMailList:
@@ -343,10 +375,6 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 		go s.postOffice.HandlePlayerSendMail(p, false, payload)
 	case uproto.TypeGetAllMailAttach:
 		go s.postOffice.HandleGetAllMailAttach(p, payload)
-	case uproto.TypeGetMailAndFriend:
-		go s.postOffice.HandleGetMailAndFriend(p, payload)
-	case uproto.TypeQueryNewNotify:
-		s.handleQueryNewNotify(p, payload)
 	case uproto.TypeGetIntimeTop:
 		s.handleGetIntimeTop(p, payload)
 	case uproto.TypeGetLeagueActivity:
@@ -410,7 +438,7 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 	case uproto.TypePublicChat:
 		s.handlePublicChat(p, payload)
 	case uproto.TypePrivateChat:
-		s.handlePrivateChat(p, payload)
+		go s.social.HandlePrivateChat(p, payload)
 	case uproto.TypeGetChargeAwardInfo:
 		s.handleGetChargeAwardInfo(payload)
 	case uproto.TypeGetAccountInviteInfo:
@@ -637,7 +665,11 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 	case uproto.TypePublicChat:
 		s.handlePublicChat(p, payload)
 	case uproto.TypePrivateChat:
-		s.handlePrivateChat(p, payload)
+		go s.social.HandlePrivateChat(p, payload)
+	case uproto.TypeAddEnemy:
+		go s.social.HandleAddEnemy(payload)
+	case uproto.TypeAddTempFriend:
+		go s.social.HandleAddTempFriend(payload)
 	case uproto.TypeWorldChat, uproto.TypeChatBroadCast,
 		uproto.TypeBroadcastProtocol, uproto.TypeMultiSendProtocol,
 		uproto.TypeChatMultiCast, uproto.TypeChatSingleCast,

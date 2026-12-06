@@ -80,6 +80,26 @@ func removeFriend(fl *uproto.FriendList, targetID int64) {
 	fl.Friends = out
 }
 
+func removeBlack(fl *uproto.FriendList, targetID int64) {
+	out := fl.Blacklist[:0]
+	for i := range fl.Blacklist {
+		if fl.Blacklist[i].Roleid != targetID {
+			out = append(out, fl.Blacklist[i])
+		}
+	}
+	fl.Blacklist = out
+}
+
+func removeTempFriend(fl *uproto.FriendList, targetID int64) {
+	out := fl.Tempfriends[:0]
+	for i := range fl.Tempfriends {
+		if fl.Tempfriends[i].Roleid != targetID {
+			out = append(out, fl.Tempfriends[i])
+		}
+	}
+	fl.Tempfriends = out
+}
+
 func (h *Handler) onDBAddFriendModTwoway(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
 	var req uproto.DBAddFriendModTwowayReq
 	if err := decodeMsg(body, &req); err != nil {
@@ -101,6 +121,8 @@ func (h *Handler) onDBAddFriendModTwoway(_ gnetsrv.Session, _ uint32, body []byt
 			_ = decodeMsg(fRaw, &srcFL)
 		}
 		upsertFriend(&srcFL, dstInfo)
+		removeBlack(&srcFL, req.DstRoleid)
+		removeTempFriend(&srcFL, req.DstRoleid)
 		if err := tx.Put("friends", srcKey, encodeMsg(&srcFL)); err != nil {
 			res.Retcode = uproto.ErrDBUnknown
 			return err
@@ -137,6 +159,7 @@ func (h *Handler) onDBDelFriendModTwoway(_ gnetsrv.Session, _ uint32, body []byt
 			var srcFL uproto.FriendList
 			if decodeMsg(fRaw, &srcFL) == nil {
 				removeFriend(&srcFL, req.DstRoleid)
+		removeTempFriend(&srcFL, req.DstRoleid)
 				if err := tx.Put("friends", srcKey, encodeMsg(&srcFL)); err != nil {
 					return err
 				}
@@ -180,6 +203,7 @@ func (h *Handler) onDBAddToBlackModTwoway(_ gnetsrv.Session, _ uint32, body []by
 			_ = decodeMsg(fRaw, &srcFL)
 		}
 		removeFriend(&srcFL, req.DstRoleid)
+		removeTempFriend(&srcFL, req.DstRoleid)
 		found := false
 		bi := uproto.BlackInfo{
 			Roleid: req.DstRoleid,
@@ -248,6 +272,9 @@ func (h *Handler) onDBPutOfflineMessage(_ gnetsrv.Session, _ uint32, body []byte
 		for i := range mb.Messagequeues {
 			if mb.Messagequeues[i].Roleid == req.OppositeRoleid {
 				mb.Messagequeues[i].Messages = append(mb.Messagequeues[i].Messages, req.Message)
+				if n := len(mb.Messagequeues[i].Messages); n > 50 {
+					mb.Messagequeues[i].Messages = mb.Messagequeues[i].Messages[n-50:]
+				}
 				placed = true
 				break
 			}

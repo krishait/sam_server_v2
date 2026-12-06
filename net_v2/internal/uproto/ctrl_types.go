@@ -45,8 +45,15 @@ const (
 	TypeGetAllMailAttach       uint32 = 424
 	TypeGetAllMailAttachRe     uint32 = 425
 	TypeGGetAllMailAttach      uint32 = 426
+	TypeBlockPlayerMail        uint32 = 429
+	TypeBlockPlayerMailRe      uint32 = 430
 	TypeGetMailAndFriend       uint32 = 433
 	TypeGetMailAndFriendRe     uint32 = 434
+	TypeGetMessage             uint32 = 435
+	TypeGetMessageRe           uint32 = 436
+	TypeGetNewMessage          uint32 = 437
+	TypeGetNewMessageRe        uint32 = 438
+	TypeNotifyNewMessage       uint32 = 439
 	TypeQueryNewNotify         uint32 = 440
 	TypeQueryNewNotifyRe       uint32 = 441
 	TypeAnnounceBillClusterid  uint32 = 504
@@ -135,10 +142,33 @@ const (
 	TypeSyncCentralCampInfo          uint32 = 1131
 	TypeInitCentralCampInfo          uint32 = 1132
 	TypeInitCentralCampInfoRe        uint32 = 1133
+	TypeAddFriend              uint32 = 801
+	TypeAddFriendRe            uint32 = 802
+	TypeAddFriendResponse      uint32 = 803
+	TypeGetTempFriends         uint32 = 804
+	TypeDelFriend              uint32 = 805
+	TypeDelFriendRe            uint32 = 806
+	TypeGetFriends             uint32 = 807
+	TypeGetFriendsRe           uint32 = 808
+	TypeGetTempFriendsRe       uint32 = 809
+	TypeFriendStatus           uint32 = 813
+	TypeAddToBlackList         uint32 = 814
+	TypeAddToBlackListRe       uint32 = 815
+	TypeDelFromBlackList       uint32 = 817
+	TypeDelFromBlackListRe     uint32 = 818
+	TypeAddEnemy               uint32 = 819
+	TypeDelEnemy               uint32 = 820
+	TypeDelEnemyRe             uint32 = 821
+	TypeAddTempFriend          uint32 = 822
+	TypeDelTempFriend          uint32 = 823
+	TypeDelTempFriendRe        uint32 = 824
+	TypeGetExtraInfo           uint32 = 825
+	TypeGetExtraInfoRe         uint32 = 826
 	TypeGetBlackList           uint32 = 828
 	TypeGetBlackListRe         uint32 = 829
 	TypeGetEnemyList           uint32 = 830
 	TypeGetEnemyListRe         uint32 = 831
+	TypeSyncSocialInfo         uint32 = 832
 	TypeGetIntimeTop           uint32 = 852
 	TypeGetIntimeTopRe         uint32 = 853
 	TypePVPLadderCommand       uint32 = 857
@@ -281,8 +311,15 @@ func init() {
 		{ID: TypeGetAllMailAttach, Name: "GetAllMailAttach", Kind: "protocol"},
 		{ID: TypeGetAllMailAttachRe, Name: "GetAllMailAttach_Re", Kind: "protocol"},
 		{ID: TypeGGetAllMailAttach, Name: "GGetAllMailAttach", Kind: "protocol"},
+		{ID: TypeBlockPlayerMail, Name: "BlockPlayerMail", Kind: "protocol"},
+		{ID: TypeBlockPlayerMailRe, Name: "BlockPlayerMail_Re", Kind: "protocol"},
 		{ID: TypeGetMailAndFriend, Name: "GetMailAndFriend", Kind: "protocol"},
 		{ID: TypeGetMailAndFriendRe, Name: "GetMailAndFriend_Re", Kind: "protocol"},
+		{ID: TypeGetMessage, Name: "GetMessage", Kind: "protocol"},
+		{ID: TypeGetMessageRe, Name: "GetMessage_Re", Kind: "protocol"},
+		{ID: TypeGetNewMessage, Name: "GetNewMessage", Kind: "protocol"},
+		{ID: TypeGetNewMessageRe, Name: "GetNewMessage_Re", Kind: "protocol"},
+		{ID: TypeNotifyNewMessage, Name: "NotifyNewMessage", Kind: "protocol"},
 		{ID: TypeQueryNewNotify, Name: "QueryNewNotify", Kind: "protocol"},
 		{ID: TypeQueryNewNotifyRe, Name: "QueryNewNotify_Re", Kind: "protocol"},
 		{ID: TypeAnnounceBillClusterid, Name: "AnnounceBillClusterid", Kind: "protocol"},
@@ -371,10 +408,33 @@ func init() {
 		{ID: TypeSyncCentralCampInfo, Name: "SyncCentralCampInfo", Kind: "protocol"},
 		{ID: TypeInitCentralCampInfo, Name: "InitCentralCampInfo", Kind: "protocol"},
 		{ID: TypeInitCentralCampInfoRe, Name: "InitCentralCampInfo_Re", Kind: "protocol"},
+		{ID: TypeAddFriend, Name: "AddFriend", Kind: "protocol"},
+		{ID: TypeAddFriendRe, Name: "AddFriend_Re", Kind: "protocol"},
+		{ID: TypeAddFriendResponse, Name: "AddFriendResponse", Kind: "protocol"},
+		{ID: TypeGetTempFriends, Name: "GetTempFriends", Kind: "protocol"},
+		{ID: TypeDelFriend, Name: "DelFriend", Kind: "protocol"},
+		{ID: TypeDelFriendRe, Name: "DelFriend_Re", Kind: "protocol"},
+		{ID: TypeGetFriends, Name: "GetFriends", Kind: "protocol"},
+		{ID: TypeGetFriendsRe, Name: "GetFriends_Re", Kind: "protocol"},
+		{ID: TypeGetTempFriendsRe, Name: "GetTempFriends_Re", Kind: "protocol"},
+		{ID: TypeFriendStatus, Name: "FriendStatus", Kind: "protocol"},
+		{ID: TypeAddToBlackList, Name: "AddToBlackList", Kind: "protocol"},
+		{ID: TypeAddToBlackListRe, Name: "AddToBlackList_Re", Kind: "protocol"},
+		{ID: TypeDelFromBlackList, Name: "DelFromBlackList", Kind: "protocol"},
+		{ID: TypeDelFromBlackListRe, Name: "DelFromBlackList_Re", Kind: "protocol"},
+		{ID: TypeAddEnemy, Name: "AddEnemy", Kind: "protocol"},
+		{ID: TypeDelEnemy, Name: "DelEnemy", Kind: "protocol"},
+		{ID: TypeDelEnemyRe, Name: "DelEnemy_Re", Kind: "protocol"},
+		{ID: TypeAddTempFriend, Name: "AddTempFriend", Kind: "protocol"},
+		{ID: TypeDelTempFriend, Name: "DelTempFriend", Kind: "protocol"},
+		{ID: TypeDelTempFriendRe, Name: "DelTempFriend_Re", Kind: "protocol"},
+		{ID: TypeGetExtraInfo, Name: "GetExtraInfo", Kind: "protocol"},
+		{ID: TypeGetExtraInfoRe, Name: "GetExtraInfo_Re", Kind: "protocol"},
 		{ID: TypeGetBlackList, Name: "GetBlackList", Kind: "protocol"},
 		{ID: TypeGetBlackListRe, Name: "GetBlackList_Re", Kind: "protocol"},
 		{ID: TypeGetEnemyList, Name: "GetEnemyList", Kind: "protocol"},
 		{ID: TypeGetEnemyListRe, Name: "GetEnemyList_Re", Kind: "protocol"},
+		{ID: TypeSyncSocialInfo, Name: "SyncSocialInfo", Kind: "protocol"},
 		{ID: TypeGetIntimeTop, Name: "GetIntimeTop", Kind: "protocol"},
 		{ID: TypeGetIntimeTopRe, Name: "GetIntimeTop_Re", Kind: "protocol"},
 		{ID: TypePVPLadderCommand, Name: "PVPLadderCommand", Kind: "protocol"},
@@ -6736,5 +6796,685 @@ func (m *TeamChat) Decode(r *gnet.Reader) error {
 	m.TeamID = r.I64()
 	m.Msg = r.Octets()
 	m.Data = r.Octets()
+	return r.Err()
+}
+
+// --- Stage 5: Social, Friends, Blacklist, Enemies & MessageBoard ---
+
+type BlockPlayerMail struct {
+	Roleid       int64
+	TargetRoleid int64
+	UclientSid   uint32
+}
+
+func (m *BlockPlayerMail) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I64(m.TargetRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *BlockPlayerMail) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.TargetRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type BlockPlayerMailRe struct {
+	Retcode      int32
+	Roleid       int64
+	TargetRoleid int64
+	UclientSid   uint32
+	MailIDs      []uint16
+}
+
+func (m *BlockPlayerMailRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.I64(m.TargetRoleid)
+	w.U32(m.UclientSid)
+	w.CompactUint(uint32(len(m.MailIDs)))
+	for _, id := range m.MailIDs {
+		w.U16(id)
+	}
+}
+
+func (m *BlockPlayerMailRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.TargetRoleid = r.I64()
+	m.UclientSid = r.U32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.MailIDs = make([]uint16, n)
+	for i := range m.MailIDs {
+		m.MailIDs[i] = r.U16()
+	}
+	return r.Err()
+}
+
+type GetMessage struct {
+	Roleid         int64
+	OppositeRoleid int64
+	UclientSid     uint32
+}
+
+func (m *GetMessage) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I64(m.OppositeRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *GetMessage) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.OppositeRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetMessageRe struct {
+	Retcode        int32
+	Roleid         int64
+	OppositeRoleid int64
+	Messages       []MessageInfo
+	UclientSid     uint32
+}
+
+func (m *GetMessageRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.I64(m.OppositeRoleid)
+	w.CompactUint(uint32(len(m.Messages)))
+	for i := range m.Messages {
+		m.Messages[i].Encode(w)
+	}
+	w.U32(m.UclientSid)
+}
+
+func (m *GetMessageRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.OppositeRoleid = r.I64()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.Messages = make([]MessageInfo, n)
+	for i := range m.Messages {
+		if err := m.Messages[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetNewMessage struct {
+	Roleid         int64
+	OppositeRoleid int64
+	UclientSid     uint32
+}
+
+func (m *GetNewMessage) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I64(m.OppositeRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *GetNewMessage) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.OppositeRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetNewMessageRe struct {
+	Retcode        int32
+	Roleid         int64
+	OppositeRoleid int64
+	Messages       []MessageInfo
+	UclientSid     uint32
+}
+
+func (m *GetNewMessageRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.Roleid)
+	w.I64(m.OppositeRoleid)
+	w.CompactUint(uint32(len(m.Messages)))
+	for i := range m.Messages {
+		m.Messages[i].Encode(w)
+	}
+	w.U32(m.UclientSid)
+}
+
+func (m *GetNewMessageRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.Roleid = r.I64()
+	m.OppositeRoleid = r.I64()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.Messages = make([]MessageInfo, n)
+	for i := range m.Messages {
+		if err := m.Messages[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type NotifyNewMessage struct {
+	Roleid         int64
+	OppositeRoleid int64
+	UclientSid     uint32
+}
+
+func (m *NotifyNewMessage) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I64(m.OppositeRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *NotifyNewMessage) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.OppositeRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type AddFriend struct {
+	SrcRoleid  int64
+	DstRoleid  int64
+	UclientSid uint32
+	Name       []byte
+}
+
+func (m *AddFriend) Encode(w *gnet.Writer) {
+	w.I64(m.SrcRoleid)
+	w.I64(m.DstRoleid)
+	w.U32(m.UclientSid)
+	w.Octets(m.Name)
+}
+
+func (m *AddFriend) Decode(r *gnet.Reader) error {
+	m.SrcRoleid = r.I64()
+	m.DstRoleid = r.I64()
+	m.UclientSid = r.U32()
+	m.Name = r.Octets()
+	return r.Err()
+}
+
+type AddFriendRe struct {
+	Retcode    int32
+	SrcRoleid  int64
+	UclientSid uint32
+	Friendinfo FriendInfo
+}
+
+func (m *AddFriendRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.SrcRoleid)
+	w.U32(m.UclientSid)
+	m.Friendinfo.Encode(w)
+}
+
+func (m *AddFriendRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.SrcRoleid = r.I64()
+	m.UclientSid = r.U32()
+	if err := m.Friendinfo.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type AddFriendResponse struct {
+	SrcRoleid  int64
+	DstRoleid  int64
+	UclientSid uint32
+}
+
+func (m *AddFriendResponse) Encode(w *gnet.Writer) {
+	w.I64(m.SrcRoleid)
+	w.I64(m.DstRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *AddFriendResponse) Decode(r *gnet.Reader) error {
+	m.SrcRoleid = r.I64()
+	m.DstRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetTempFriends struct {
+	Roleid     int64
+	UclientSid uint32
+}
+
+func (m *GetTempFriends) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *GetTempFriends) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type DelFriend struct {
+	SrcRoleid  int64
+	DstRoleid  int64
+	UclientSid uint32
+}
+
+func (m *DelFriend) Encode(w *gnet.Writer) {
+	w.I64(m.SrcRoleid)
+	w.I64(m.DstRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *DelFriend) Decode(r *gnet.Reader) error {
+	m.SrcRoleid = r.I64()
+	m.DstRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type DelFriendRe struct {
+	Retcode    int32
+	SrcRoleid  int64
+	DstRoleid  int64
+	UclientSid uint32
+}
+
+func (m *DelFriendRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.SrcRoleid)
+	w.I64(m.DstRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *DelFriendRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.SrcRoleid = r.I64()
+	m.DstRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetFriends struct {
+	Roleid     int64
+	UclientSid uint32
+}
+
+func (m *GetFriends) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *GetFriends) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetFriendsRe struct {
+	Retcode    int32
+	Value      []FriendInfo
+	UclientSid uint32
+}
+
+func (m *GetFriendsRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.CompactUint(uint32(len(m.Value)))
+	for i := range m.Value {
+		m.Value[i].Encode(w)
+	}
+	w.U32(m.UclientSid)
+}
+
+func (m *GetFriendsRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.Value = make([]FriendInfo, n)
+	for i := range m.Value {
+		if err := m.Value[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetTempFriendsRe struct {
+	Retcode    int32
+	Value      []TempFriendInfo
+	UclientSid uint32
+}
+
+func (m *GetTempFriendsRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.CompactUint(uint32(len(m.Value)))
+	for i := range m.Value {
+		m.Value[i].Encode(w)
+	}
+	w.U32(m.UclientSid)
+}
+
+func (m *GetTempFriendsRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.Value = make([]TempFriendInfo, n)
+	for i := range m.Value {
+		if err := m.Value[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type FriendStatus struct {
+	Status     int32
+	UclientSid uint32
+	Roleid     int64
+	Name       []byte
+	Level      uint8
+	Prof       uint8
+	Gender     uint8
+}
+
+func (m *FriendStatus) Encode(w *gnet.Writer) {
+	w.I32(m.Status)
+	w.U32(m.UclientSid)
+	w.I64(m.Roleid)
+	w.Octets(m.Name)
+	w.U8(m.Level)
+	w.U8(m.Prof)
+	w.U8(m.Gender)
+}
+
+func (m *FriendStatus) Decode(r *gnet.Reader) error {
+	m.Status = r.I32()
+	m.UclientSid = r.U32()
+	m.Roleid = r.I64()
+	m.Name = r.Octets()
+	m.Level = r.U8()
+	m.Prof = r.U8()
+	m.Gender = r.U8()
+	return r.Err()
+}
+
+type AddToBlackList struct {
+	SrcRoleid  int64
+	DstRoleid  int64
+	UclientSid uint32
+}
+
+func (m *AddToBlackList) Encode(w *gnet.Writer) {
+	w.I64(m.SrcRoleid)
+	w.I64(m.DstRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *AddToBlackList) Decode(r *gnet.Reader) error {
+	m.SrcRoleid = r.I64()
+	m.DstRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type AddToBlackListRe struct {
+	Retcode    int32
+	UclientSid uint32
+	Blackinfo  BlackInfo
+}
+
+func (m *AddToBlackListRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.U32(m.UclientSid)
+	m.Blackinfo.Encode(w)
+}
+
+func (m *AddToBlackListRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.UclientSid = r.U32()
+	if err := m.Blackinfo.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type DelFromBlackList struct {
+	SrcRoleid  int64
+	DstRoleid  int64
+	UclientSid uint32
+}
+
+func (m *DelFromBlackList) Encode(w *gnet.Writer) {
+	w.I64(m.SrcRoleid)
+	w.I64(m.DstRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *DelFromBlackList) Decode(r *gnet.Reader) error {
+	m.SrcRoleid = r.I64()
+	m.DstRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type DelFromBlackListRe struct {
+	Retcode    int32
+	UclientSid uint32
+}
+
+func (m *DelFromBlackListRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.U32(m.UclientSid)
+}
+
+func (m *DelFromBlackListRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type AddEnemy struct {
+	SrcRoleid int64
+	DstRoleid int64
+}
+
+func (m *AddEnemy) Encode(w *gnet.Writer) {
+	w.I64(m.SrcRoleid)
+	w.I64(m.DstRoleid)
+}
+
+func (m *AddEnemy) Decode(r *gnet.Reader) error {
+	m.SrcRoleid = r.I64()
+	m.DstRoleid = r.I64()
+	return r.Err()
+}
+
+type DelEnemy struct {
+	SrcRoleid  int64
+	DstRoleid  int64
+	UclientSid uint32
+}
+
+func (m *DelEnemy) Encode(w *gnet.Writer) {
+	w.I64(m.SrcRoleid)
+	w.I64(m.DstRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *DelEnemy) Decode(r *gnet.Reader) error {
+	m.SrcRoleid = r.I64()
+	m.DstRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type DelEnemyRe struct {
+	Retcode    int32
+	UclientSid uint32
+}
+
+func (m *DelEnemyRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.U32(m.UclientSid)
+}
+
+func (m *DelEnemyRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type AddTempFriend struct {
+	SrcRoleid int64
+	DstRoleid int64
+}
+
+func (m *AddTempFriend) Encode(w *gnet.Writer) {
+	w.I64(m.SrcRoleid)
+	w.I64(m.DstRoleid)
+}
+
+func (m *AddTempFriend) Decode(r *gnet.Reader) error {
+	m.SrcRoleid = r.I64()
+	m.DstRoleid = r.I64()
+	return r.Err()
+}
+
+type DelTempFriend struct {
+	SrcRoleid  int64
+	DstRoleid  int64
+	UclientSid uint32
+}
+
+func (m *DelTempFriend) Encode(w *gnet.Writer) {
+	w.I64(m.SrcRoleid)
+	w.I64(m.DstRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *DelTempFriend) Decode(r *gnet.Reader) error {
+	m.SrcRoleid = r.I64()
+	m.DstRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type DelTempFriendRe struct {
+	Retcode    int32
+	SrcRoleid  int64
+	DstRoleid  int64
+	UclientSid uint32
+}
+
+func (m *DelTempFriendRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I64(m.SrcRoleid)
+	w.I64(m.DstRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *DelTempFriendRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.SrcRoleid = r.I64()
+	m.DstRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetExtraInfo struct {
+	SrcRoleid  int64
+	DstRoleid  int64
+	UclientSid uint32
+}
+
+func (m *GetExtraInfo) Encode(w *gnet.Writer) {
+	w.I64(m.SrcRoleid)
+	w.I64(m.DstRoleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *GetExtraInfo) Decode(r *gnet.Reader) error {
+	m.SrcRoleid = r.I64()
+	m.DstRoleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetExtraInfoRe struct {
+	Retcode    int32
+	UclientSid uint32
+	Extrainfo  ExtraInfo
+}
+
+func (m *GetExtraInfoRe) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.U32(m.UclientSid)
+	m.Extrainfo.Encode(w)
+}
+
+func (m *GetExtraInfoRe) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.UclientSid = r.U32()
+	if err := m.Extrainfo.Decode(r); err != nil {
+		return err
+	}
+	return r.Err()
+}
+
+type SyncSocialInfo struct {
+	Roleid    int64
+	FriendCnt int32
+	EnemyCnt  int32
+}
+
+func (m *SyncSocialInfo) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.FriendCnt)
+	w.I32(m.EnemyCnt)
+}
+
+func (m *SyncSocialInfo) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.FriendCnt = r.I32()
+	m.EnemyCnt = r.I32()
 	return r.Err()
 }

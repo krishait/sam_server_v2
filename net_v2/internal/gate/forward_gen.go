@@ -75,6 +75,7 @@ var c2sForwardRules = map[uint32]c2sForwardRule{
 	830:  {name: "GetEnemyList", validRole: true, roleField: "roleid", hasSID: true, sidWidth: 4, wire: []wireField{{name: "roleid", kind: wireU64}, {name: "uclient_sid", kind: wireU32}}},
 	804:  {name: "GetTempFriends", validRole: true, roleField: "roleid", hasSID: true, sidWidth: 4, wire: []wireField{{name: "roleid", kind: wireU64}, {name: "uclient_sid", kind: wireU32}}},
 	433:  {name: "GetMailAndFriend", validRole: true, roleField: "roleid", hasSID: true, sidWidth: 4, wire: []wireField{{name: "roleid", kind: wireU64}, {name: "friend_ver", kind: wireU32}, {name: "uclient_sid", kind: wireU32}}},
+	429:  {name: "BlockPlayerMail", validRole: true, roleField: "roleid", hasSID: true, sidWidth: 4, wire: []wireField{{name: "roleid", kind: wireU64}, {name: "target_roleid", kind: wireU64}, {name: "uclient_sid", kind: wireU32}}},
 	435:  {name: "GetMessage", validRole: true, roleField: "roleid", hasSID: true, sidWidth: 4, wire: []wireField{{name: "roleid", kind: wireU64}, {name: "opposite_roleid", kind: wireU64}, {name: "uclient_sid", kind: wireU32}}},
 	437:  {name: "GetNewMessage", validRole: true, roleField: "roleid", hasSID: true, sidWidth: 4, wire: []wireField{{name: "roleid", kind: wireU64}, {name: "opposite_roleid", kind: wireU64}, {name: "uclient_sid", kind: wireU32}}},
 	440:  {name: "QueryNewNotify", validRole: true, roleField: "roleid", hasSID: true, sidWidth: 4, wire: []wireField{{name: "roleid", kind: wireU64}, {name: "uclient_sid", kind: wireU32}}},

@@ -35,6 +35,14 @@ const (
 	ErrDBOverwrite              int32 = 59
 	ErrDataNotFind              int32 = 60
 
+	ErrFSUsageExhaust   int32 = 200
+	ErrFSNotInitialized int32 = 201
+	ErrFSNoSpace        int32 = 202
+	ErrFSNoFound        int32 = 203
+	ErrFSErrParam       int32 = 204
+	ErrFSDuplicate      int32 = 205
+	ErrFSTargetOffline  int32 = 206
+
 	BaseStatusDefault  uint8 = 1
 	BaseStatusDeleting uint8 = 2
 	BaseStatusDeleted  uint8 = 4

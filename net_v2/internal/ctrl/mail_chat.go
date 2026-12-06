@@ -483,31 +483,6 @@ func (s *Server) handlePublicChat(p *PeerConn, body []byte) {
 	})
 }
 
-func (s *Server) handlePrivateChat(p *PeerConn, body []byte) {
-	var msg uproto.PrivateChat
-	if err := decodeProto(body, &msg); err != nil {
-		return
-	}
-	var target *OnlineRole
-	if msg.DstRoleid > 0 {
-		target, _ = s.roles.GetOnline(msg.DstRoleid)
-	}
-	if target == nil && len(msg.DstName) > 0 {
-		target, _ = s.roles.FindOnlineByName(msg.DstName)
-		if target != nil {
-			msg.DstRoleid = target.RoleID
-		}
-	}
-	if target != nil {
-		_ = s.gates.SendProtoToGate(target.GateSID, uproto.TypePrivateChat, &msg)
-		if target.GateSID != p.sid {
-			_ = p.SendProto(uproto.TypePrivateChat, &msg)
-		}
-		return
-	}
-	s.gates.BroadcastProto(uproto.TypePrivateChat, &msg)
-}
-
 func (s *Server) handleGetChargeAwardInfo(body []byte) {
 	_ = s.db.SendFrame(uproto.TypeGetChargeAwardInfo, body)
 }
@@ -561,50 +536,6 @@ func (s *Server) handleQueryRedPacketBrief(p *PeerConn, body []byte) {
 	}
 	_ = p.SendProto(uproto.TypeQueryRedPacketBriefRe, &uproto.QueryRedPacketBriefRe{
 		Roleid: msg.Roleid,
-	})
-}
-
-func (po *PostOffice) HandleGetMailAndFriend(p *PeerConn, body []byte) {
-	var msg uproto.GetMailAndFriend
-	if err := decodeProto(body, &msg); err != nil {
-		return
-	}
-	var unreadCount int32
-	if resBytes, err := po.srv.db.CallRPCSync(uproto.TypeDBGetMailList, &uproto.RoleId{Id: msg.Roleid}, 10*time.Second); err == nil {
-		var dbRes uproto.DBGetMailListRes
-		if decodeProto(resBytes, &dbRes) == nil && dbRes.Retcode == uproto.ErrSuccess {
-			for _, h := range dbRes.MailList {
-				if h.Attribute&0x01 != 0 {
-					unreadCount++
-				}
-			}
-		}
-	}
-	var fl uproto.FriendList
-	if c := po.srv.ensureCachedRole(msg.Roleid); c != nil {
-		fl = c.Friends
-	}
-	_ = p.SendProto(uproto.TypeGetMailAndFriendRe, &uproto.GetMailAndFriendRe{
-		Retcode:         uproto.ErrSuccess,
-		Roleid:          msg.Roleid,
-		FriendVer:       msg.FriendVer,
-		UnreadMailCount: unreadCount,
-		TempFriendCount: int32(len(fl.Tempfriends)),
-		BlackCount:      int32(len(fl.Blacklist)),
-		Friends:         fl.Friends,
-		UclientSid:      msg.UclientSid,
-	})
-}
-
-func (s *Server) handleQueryNewNotify(p *PeerConn, body []byte) {
-	var msg uproto.QueryNewNotify
-	if err := decodeProto(body, &msg); err != nil {
-		return
-	}
-	_ = p.SendProto(uproto.TypeQueryNewNotifyRe, &uproto.QueryNewNotifyRe{
-		Roleid:     msg.Roleid,
-		Flag:       0,
-		UclientSid: msg.UclientSid,
 	})
 }
 

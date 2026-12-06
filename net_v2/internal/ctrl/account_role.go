@@ -33,12 +33,13 @@ type AccountSession struct {
 	RoleSlots    []int64
 }
 
-// CachedRole caches NetRoleInfo + FriendList + PvPLadderRecord loaded via GetRoleInfo.
+// CachedRole caches NetRoleInfo + FriendList + MessageBoard + PvPLadderRecord loaded via GetRoleInfo.
 type CachedRole struct {
-	Info      uproto.NetRoleInfo
-	Friends   uproto.FriendList
-	AccountID []byte
-	PvpRecord uproto.PlayerPvpLadderRecord
+	Info         uproto.NetRoleInfo
+	Friends      uproto.FriendList
+	MessageBoard uproto.MessageBoard
+	AccountID    []byte
+	PvpRecord    uproto.PlayerPvpLadderRecord
 }
 
 type oldPosInfo struct {
@@ -215,12 +216,13 @@ func newRoleInfoManager() *RoleInfoManager {
 	}
 }
 
-func (r *RoleInfoManager) SetCached(roleID int64, info uproto.NetRoleInfo, friends uproto.FriendList, aid []byte) {
+func (r *RoleInfoManager) SetCached(roleID int64, info uproto.NetRoleInfo, friends uproto.FriendList, mb uproto.MessageBoard, aid []byte) {
 	r.mu.Lock()
 	cp := &CachedRole{
-		Info:      info,
-		Friends:   friends,
-		AccountID: bytes.Clone(aid),
+		Info:         info,
+		Friends:      friends,
+		MessageBoard: mb,
+		AccountID:    bytes.Clone(aid),
 	}
 	if prev := r.cached[roleID]; prev != nil {
 		if len(cp.AccountID) == 0 {
@@ -230,6 +232,95 @@ func (r *RoleInfoManager) SetCached(roleID int64, info uproto.NetRoleInfo, frien
 	}
 	r.cached[roleID] = cp
 	r.mu.Unlock()
+}
+
+func cloneFriendList(fl uproto.FriendList) uproto.FriendList {
+	out := fl
+	if len(fl.Friends) > 0 {
+		out.Friends = append([]uproto.FriendInfo(nil), fl.Friends...)
+	}
+	if len(fl.Tempfriends) > 0 {
+		out.Tempfriends = append([]uproto.TempFriendInfo(nil), fl.Tempfriends...)
+	}
+	if len(fl.Blacklist) > 0 {
+		out.Blacklist = append([]uproto.BlackInfo(nil), fl.Blacklist...)
+	}
+	if len(fl.Enemylist) > 0 {
+		out.Enemylist = append([]uproto.EnemyInfo(nil), fl.Enemylist...)
+	}
+	return out
+}
+
+func cloneMessageBoard(mb uproto.MessageBoard) uproto.MessageBoard {
+	out := mb
+	if len(mb.Messagequeues) > 0 {
+		out.Messagequeues = make([]uproto.MessageQueue, len(mb.Messagequeues))
+		for i, q := range mb.Messagequeues {
+			out.Messagequeues[i] = q
+			if len(q.Messages) > 0 {
+				out.Messagequeues[i].Messages = append([]uproto.MessageInfo(nil), q.Messages...)
+			}
+		}
+	}
+	return out
+}
+
+func (r *RoleInfoManager) GetFriendsCopy(roleID int64) (uproto.FriendList, bool) {
+	r.mu.RLock()
+	c := r.cached[roleID]
+	if c == nil {
+		r.mu.RUnlock()
+		return uproto.FriendList{}, false
+	}
+	fl := cloneFriendList(c.Friends)
+	r.mu.RUnlock()
+	return fl, true
+}
+
+func (r *RoleInfoManager) UpdateFriends(roleID int64, fn func(*uproto.FriendList)) bool {
+	r.mu.Lock()
+	c := r.cached[roleID]
+	if c == nil {
+		r.mu.Unlock()
+		return false
+	}
+	fn(&c.Friends)
+	r.mu.Unlock()
+	return true
+}
+
+func (r *RoleInfoManager) GetMessageBoardCopy(roleID int64) (uproto.MessageBoard, bool) {
+	r.mu.RLock()
+	c := r.cached[roleID]
+	if c == nil {
+		r.mu.RUnlock()
+		return uproto.MessageBoard{}, false
+	}
+	mb := cloneMessageBoard(c.MessageBoard)
+	r.mu.RUnlock()
+	return mb, true
+}
+
+func (r *RoleInfoManager) UpdateMessageBoard(roleID int64, fn func(*uproto.MessageBoard)) bool {
+	r.mu.Lock()
+	c := r.cached[roleID]
+	if c == nil {
+		r.mu.Unlock()
+		return false
+	}
+	fn(&c.MessageBoard)
+	r.mu.Unlock()
+	return true
+}
+
+func (r *RoleInfoManager) AllOnline() []*OnlineRole {
+	r.mu.RLock()
+	out := make([]*OnlineRole, 0, len(r.online))
+	for _, o := range r.online {
+		out = append(out, o)
+	}
+	r.mu.RUnlock()
+	return out
 }
 
 func (r *RoleInfoManager) UpdatePvpRecord(roleID int64, rec uproto.PlayerPvpLadderRecord) {
@@ -618,7 +709,7 @@ func (s *Server) handleRoleList(p *PeerConn, body []byte) {
 		if uint8(infoRes.Value.Status) == uproto.BaseStatusDeleted {
 			continue
 		}
-		s.roles.SetCached(rid, infoRes.Value, infoRes.Friends, req.Accountid)
+		s.roles.SetCached(rid, infoRes.Value, infoRes.Friends, infoRes.MessageBoard, req.Accountid)
 		s.roles.UpdatePvpRecord(rid, infoRes.PvpladderRecord)
 		_ = p.SendProto(uproto.TypeRoleListRe, &uproto.RoleListRe{
 			Result:     uproto.ErrSuccess,
@@ -673,7 +764,7 @@ func (s *Server) handleCreateRole(p *PeerConn, body []byte) {
 		return
 	}
 	if dbRes.Retcode == uproto.ErrSuccess {
-		s.roles.SetCached(dbRes.Roleid, dbRes.Roleinfo, uproto.FriendList{}, msg.Accountid)
+		s.roles.SetCached(dbRes.Roleid, dbRes.Roleinfo, uproto.FriendList{}, uproto.MessageBoard{}, msg.Accountid)
 		s.acct.AppendRoleSlot(msg.Accountid, dbRes.Roleid)
 	}
 	_ = p.SendProto(uproto.TypeCreateRoleRe, &uproto.CreateRoleReFull{
@@ -765,7 +856,7 @@ func (s *Server) ensureCachedRole(roleID int64) *CachedRole {
 	if decodeProto(resBytes, &infoRes) != nil || infoRes.Retcode != uproto.ErrSuccess {
 		return nil
 	}
-	s.roles.SetCached(roleID, infoRes.Value, infoRes.Friends, nil)
+	s.roles.SetCached(roleID, infoRes.Value, infoRes.Friends, infoRes.MessageBoard, nil)
 	s.roles.UpdatePvpRecord(roleID, infoRes.PvpladderRecord)
 	c, _ := s.roles.GetCached(roleID)
 	return c
@@ -1081,6 +1172,9 @@ func (s *Server) handleEnterWorld(p *PeerConn, body []byte) {
 	if s.teams != nil {
 		s.teams.OnRoleEnterWorld(msg.Roleid)
 	}
+	if s.social != nil {
+		go s.social.OnRoleEnterWorld(msg.Roleid)
+	}
 }
 
 func (s *Server) handleStatusAnnounce(p *PeerConn, body []byte) {
@@ -1372,36 +1466,6 @@ func (s *Server) handleGetPlayerBaseInfo(p *PeerConn, body []byte) {
 			},
 		})
 	}
-}
-
-func (s *Server) handleGetBlackList(p *PeerConn, body []byte) {
-	var msg uproto.GetBlackList
-	if err := decodeProto(body, &msg); err != nil {
-		return
-	}
-	re := &uproto.GetBlackListRe{
-		Retcode:    uproto.ErrSuccess,
-		UclientSid: msg.UclientSid,
-	}
-	if c := s.ensureCachedRole(msg.Roleid); c != nil {
-		re.Value = c.Friends.Blacklist
-	}
-	_ = p.SendProto(uproto.TypeGetBlackListRe, re)
-}
-
-func (s *Server) handleGetEnemyList(p *PeerConn, body []byte) {
-	var msg uproto.GetEnemyList
-	if err := decodeProto(body, &msg); err != nil {
-		return
-	}
-	re := &uproto.GetEnemyListRe{
-		Retcode:    uproto.ErrSuccess,
-		UclientSid: msg.UclientSid,
-	}
-	if c := s.ensureCachedRole(msg.Roleid); c != nil {
-		re.Value = c.Friends.Enemylist
-	}
-	_ = p.SendProto(uproto.TypeGetEnemyListRe, re)
 }
 
 func (s *Server) onGateDisconnectedCleanup(gateSID uint32) {
