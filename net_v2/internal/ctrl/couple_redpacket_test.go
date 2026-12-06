@@ -340,12 +340,13 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 		t.Fatalf("expected ErrEngagementRefuse (450), got %+v", engRef)
 	}
 
-	// 2. Target accepts engagement RPC (872 -> Retcode=0) => ErrSuccess + MarryInfoNotify + SyncCoupleInfoToClient.
+	// 2. Target accepts engagement RPC (872 -> Retcode=0) and GS approves GetEngage (874 -> Retcode=1) => ErrSuccess + MarryInfoNotify + SyncCoupleInfoToClient.
 	_ = e.line.pc.SendProto(uproto.TypeGetEngagedRequest, &uproto.GetEngagedRequest{
 		Requestor: romeoID,
 		Target:    julietID,
 	})
 	replyProxyRPCOnPeer(t, e.gate, &e.stashG, uproto.TypeGetEngagedNotify, 0)
+	replyProxyRPCOnPeer(t, e.line, &e.stashL, uproto.TypeGetEngage, 1)
 	engOkFr := e.waitGate(t, uproto.TypeGetEngagedResponse)
 	var engOk uproto.GetEngagedResponse
 	_ = engOk.Decode(gnet.NewReader(engOkFr.payload))
@@ -438,12 +439,13 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
 	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
 
-	// 6. GetMarriedRequest (883) -> RPC accept -> MarryStatus=3.
+	// 6. GetMarriedRequest (883) -> RPC accept -> GS GetMarried (885) -> MarryStatus=3 + FormMarriageRelation (886).
 	_ = e.line.pc.SendProto(uproto.TypeGetMarriedRequest, &uproto.GetMarriedRequest{
 		Requestor: romeoID,
 		Target:    julietID,
 	})
 	replyProxyRPCOnPeer(t, e.gate, &e.stashG, uproto.TypeGetMarriedNotify, 0)
+	replyProxyRPCOnPeer(t, e.line, &e.stashL, uproto.TypeGetMarried, 1)
 	marFr := e.waitGate(t, uproto.TypeGetMarriedResponse)
 	var marRe uproto.GetMarriedResponse
 	_ = marRe.Decode(gnet.NewReader(marFr.payload))
@@ -459,6 +461,57 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 	_ = e.waitLine(t, uproto.TypeMarryInfoNotify)
 	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
 	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
+
+	formFr := e.waitLine(t, uproto.TypeFormMarriageRelation)
+	var form uproto.FormMarriageRelation
+	if err := form.Decode(gnet.NewReader(formFr.payload)); err != nil {
+		t.Fatal(err)
+	}
+	if form.MarryId != mNot.MarryId || form.MarryStatus != marryStateMarried || form.Roleid != romeoID || form.SpouseId != julietID || form.WeddingIndex != 2 {
+		t.Fatalf("unexpected FormMarriageRelation: %+v (expected marryID=%d)", form, mNot.MarryId)
+	}
+
+	// 6b. GetCoupleLineInfo (895) -> GetCouplePosInfo (896) returns spouse line & coords.
+	type lineInfoRes struct {
+		bytes []byte
+		err   error
+	}
+	lineInfoCh := make(chan lineInfoRes, 1)
+	go func() {
+		b, err := e.line.pc.CallRPCSync(uproto.TypeGetCoupleLineInfo, &uproto.GetCoupleLineInfoReq{
+			Roleid:   romeoID,
+			SpouseId: julietID,
+		}, 4*time.Second)
+		lineInfoCh <- lineInfoRes{b, err}
+	}()
+	posReqFr := waitStashedFrame(t, e.line, &e.stashL, uproto.TypeGetCouplePosInfo)
+	if len(posReqFr.payload) < 4 {
+		t.Fatalf("short GetCouplePosInfo payload")
+	}
+	posXID := binary.BigEndian.Uint32(posReqFr.payload[:4])
+	var posReq uproto.GetCouplePosInfoReq
+	if err := posReq.Decode(gnet.NewReader(posReqFr.payload[4:])); err != nil || posReq.Roleid != julietID {
+		t.Fatalf("unexpected GetCouplePosInfoReq: %+v err=%v", posReq, err)
+	}
+	_ = e.line.pc.SendRPCResponse(uproto.TypeGetCouplePosInfo, posXID, &uproto.GetCouplePosInfoRes{
+		Retcode:    0,
+		WorldTid:   2,
+		X:          10.5,
+		Y:          20.5,
+		Z:          30.5,
+		IsPathMove: 1,
+	})
+	liRes := <-lineInfoCh
+	if liRes.err != nil {
+		t.Fatalf("GetCoupleLineInfo RPC failed: %v", liRes.err)
+	}
+	var gotLineInfo uproto.GetCoupleLineInfoRes
+	if err := gotLineInfo.Decode(gnet.NewReader(liRes.bytes)); err != nil {
+		t.Fatal(err)
+	}
+	if gotLineInfo.Retcode != 0 || gotLineInfo.LineId != 1 || gotLineInfo.WorldTid != 2 || gotLineInfo.X != 10.5 || gotLineInfo.IsPathMove != 1 {
+		t.Fatalf("unexpected GetCoupleLineInfoRes: %+v", gotLineInfo)
+	}
 
 	// 7. SendCoupleModify (894) updates Intimacy.
 	_ = e.line.pc.SendProto(uproto.TypeSendCoupleModify, &uproto.SendCoupleModify{
@@ -542,6 +595,7 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 	// 9. Engage again + RemoveEngagement sponsor -> recover -> confirm.
 	_ = e.line.pc.SendProto(uproto.TypeGetEngagedRequest, &uproto.GetEngagedRequest{Requestor: romeoID, Target: julietID})
 	replyProxyRPCOnPeer(t, e.gate, &e.stashG, uproto.TypeGetEngagedNotify, 0)
+	replyProxyRPCOnPeer(t, e.line, &e.stashL, uproto.TypeGetEngage, 1)
 	_ = e.waitGate(t, uproto.TypeGetEngagedResponse)
 	_ = e.waitLine(t, uproto.TypeMarryInfoNotify)
 	_ = e.waitLine(t, uproto.TypeMarryInfoNotify)

@@ -256,7 +256,7 @@ func (m *CoupleManager) sendEngagedResponse(retcode int32, reqID, targetID int64
 }
 
 // HandleGetEngagedRequest handles GS->Ctrl GetEngagedRequest (871). Run in goroutine.
-func (m *CoupleManager) HandleGetEngagedRequest(_ *PeerConn, body []byte) {
+func (m *CoupleManager) HandleGetEngagedRequest(linePeer *PeerConn, body []byte) {
 	var msg uproto.GetEngagedRequest
 	if err := decodeProto(body, &msg); err != nil {
 		return
@@ -308,6 +308,25 @@ func (m *CoupleManager) HandleGetEngagedRequest(_ *PeerConn, body []byte) {
 		return
 	}
 
+	gsPeer := linePeer
+	if gsPeer == nil && reqOnline.LineID > 0 {
+		gsPeer = m.srv.lines.PeerForLine(reqOnline.LineID)
+	}
+	if gsPeer != nil {
+		engBytes, engErr := gsPeer.CallRPCSync(uproto.TypeGetEngage, &uproto.GetEngageReq{
+			Requestor: msg.Requestor,
+			Target:    msg.Target,
+		}, 10*time.Second)
+		if engErr != nil {
+			m.sendEngagedResponse(uproto.ErrCommunication, msg.Requestor, msg.Target)
+			return
+		}
+		var engRes uproto.GetEngageRes
+		if decodeProto(engBytes, &engRes) != nil || engRes.Retcode == 0 {
+			return
+		}
+	}
+
 	if m.srv.db == nil || !m.srv.db.Connected() {
 		m.sendEngagedResponse(uproto.ErrCommunication, msg.Requestor, msg.Target)
 		return
@@ -350,9 +369,13 @@ func (m *CoupleManager) sendMarriedResponse(retcode int32, reqID, targetID int64
 }
 
 // HandleGetMarriedRequest handles GS->Ctrl GetMarriedRequest (883). Run in goroutine.
-func (m *CoupleManager) HandleGetMarriedRequest(_ *PeerConn, body []byte) {
+func (m *CoupleManager) HandleGetMarriedRequest(linePeer *PeerConn, body []byte) {
 	var msg uproto.GetMarriedRequest
 	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	reqOnline, okReq := m.srv.roles.GetOnline(msg.Requestor)
+	if !okReq {
 		return
 	}
 	cm, ok := m.ensureCoupleLoaded(msg.Requestor)
@@ -367,6 +390,10 @@ func (m *CoupleManager) HandleGetMarriedRequest(_ *PeerConn, body []byte) {
 	tgtOnline, okTgt := m.srv.roles.GetOnline(msg.Target)
 	if !okTgt || tgtOnline.GateSID == 0 {
 		m.sendMarriedResponse(uproto.ErrEngageRoleNotExist, msg.Requestor, msg.Target)
+		return
+	}
+	if reqOnline.LineID != tgtOnline.LineID {
+		m.sendMarriedResponse(uproto.ErrMarryStatus, msg.Requestor, msg.Target)
 		return
 	}
 	if !m.acquirePairLock(msg.Requestor, msg.Target) {
@@ -395,6 +422,26 @@ func (m *CoupleManager) HandleGetMarriedRequest(_ *PeerConn, body []byte) {
 		return
 	}
 
+	gsPeer := linePeer
+	if gsPeer == nil && reqOnline.LineID > 0 {
+		gsPeer = m.srv.lines.PeerForLine(reqOnline.LineID)
+	}
+	if gsPeer != nil {
+		marBytes, marErr := gsPeer.CallRPCSync(uproto.TypeGetMarried, &uproto.GetMarriedReq{
+			Requestor:  msg.Requestor,
+			Target:     msg.Target,
+			UclientSid: reqOnline.UclientSid,
+		}, 10*time.Second)
+		if marErr != nil {
+			m.sendMarriedResponse(uproto.ErrCommunication, msg.Requestor, msg.Target)
+			return
+		}
+		var marRes uproto.GetMarriedRes
+		if decodeProto(marBytes, &marRes) != nil || marRes.Retcode == 0 {
+			return
+		}
+	}
+
 	if m.srv.db == nil || !m.srv.db.Connected() {
 		m.sendMarriedResponse(uproto.ErrCommunication, msg.Requestor, msg.Target)
 		return
@@ -418,7 +465,82 @@ func (m *CoupleManager) HandleGetMarriedRequest(_ *PeerConn, body []byte) {
 	if dbRes.Retcode == uproto.ErrSuccess {
 		m.putCache(dbRes.Member)
 		m.syncToBoth(&dbRes.Member, coupleHandleMarry)
+		m.sendFormMarriageRelation(&dbRes.Member)
 	}
+}
+
+// sendFormMarriageRelation triggers GS's Freedom Harbor ceremony, channel decorations,
+// world broadcast (broad_become_couple), and cruise buffs once marriage succeeds.
+func (m *CoupleManager) sendFormMarriageRelation(cm *uproto.CoupleMember) {
+	if cm == nil {
+		return
+	}
+	if on, ok := m.srv.roles.GetOnline(cm.Husband); ok && on.LineID > 0 {
+		_ = m.srv.lines.SendProtoToLine(on.LineID, uproto.TypeFormMarriageRelation, &uproto.FormMarriageRelation{
+			MarryId:      cm.MarryId,
+			MarryStatus:  cm.MarryStatus,
+			SpouseId:     cm.Wife,
+			Roleid:       cm.Husband,
+			WeddingIndex: cm.WeddingIndex,
+		})
+		return
+	}
+	if on, ok := m.srv.roles.GetOnline(cm.Wife); ok && on.LineID > 0 {
+		_ = m.srv.lines.SendProtoToLine(on.LineID, uproto.TypeFormMarriageRelation, &uproto.FormMarriageRelation{
+			MarryId:      cm.MarryId,
+			MarryStatus:  cm.MarryStatus,
+			SpouseId:     cm.Husband,
+			Roleid:       cm.Wife,
+			WeddingIndex: cm.WeddingIndex,
+		})
+	}
+}
+
+// HandleGetCoupleLineInfo handles GS->Ctrl GetCoupleLineInfo RPC (895) by querying
+// GetCouplePosInfo RPC (896) on the spouse's GS line. Run in goroutine.
+func (m *CoupleManager) HandleGetCoupleLineInfo(linePeer *PeerConn, xid uint32, body []byte) {
+	var req uproto.GetCoupleLineInfoReq
+	if err := decodeProto(body, &req); err != nil {
+		_ = linePeer.SendRPCResponse(uproto.TypeGetCoupleLineInfo, xid, &uproto.GetCoupleLineInfoRes{Retcode: 37})
+		return
+	}
+	spouseOn, ok := m.srv.roles.GetOnline(req.SpouseId)
+	if !ok || spouseOn.LineID <= 0 {
+		_ = linePeer.SendRPCResponse(uproto.TypeGetCoupleLineInfo, xid, &uproto.GetCoupleLineInfoRes{Retcode: 37})
+		return
+	}
+	cm, hasCouple := m.ensureCoupleLoaded(req.SpouseId)
+	if !hasCouple || cm.MarryStatus == marryStateSingle ||
+		!((cm.Husband == req.Roleid && cm.Wife == req.SpouseId) || (cm.Wife == req.Roleid && cm.Husband == req.SpouseId)) {
+		_ = linePeer.SendRPCResponse(uproto.TypeGetCoupleLineInfo, xid, &uproto.GetCoupleLineInfoRes{Retcode: 38})
+		return
+	}
+	spouseLine := m.srv.lines.PeerForLine(spouseOn.LineID)
+	if spouseLine == nil {
+		_ = linePeer.SendRPCResponse(uproto.TypeGetCoupleLineInfo, xid, &uproto.GetCoupleLineInfoRes{Retcode: 37})
+		return
+	}
+	posBytes, err := spouseLine.CallRPCSync(uproto.TypeGetCouplePosInfo, &uproto.GetCouplePosInfoReq{
+		Roleid: req.SpouseId,
+	}, 5*time.Second)
+	if err != nil {
+		_ = linePeer.SendRPCResponse(uproto.TypeGetCoupleLineInfo, xid, &uproto.GetCoupleLineInfoRes{Retcode: 37})
+		return
+	}
+	var posRes uproto.GetCouplePosInfoRes
+	if decodeProto(posBytes, &posRes) != nil {
+		_ = linePeer.SendRPCResponse(uproto.TypeGetCoupleLineInfo, xid, &uproto.GetCoupleLineInfoRes{Retcode: 37})
+		return
+	}
+	_ = linePeer.SendRPCResponse(uproto.TypeGetCoupleLineInfo, xid, &uproto.GetCoupleLineInfoRes{
+		Retcode:    posRes.Retcode,
+		LineId:     spouseOn.LineID,
+		WorldTid:   posRes.WorldTid,
+		X:          posRes.X,
+		Y:          posRes.Y,
+		Z:          posRes.Z,
+		IsPathMove: posRes.IsPathMove,
+	})
 }
 
 // HandleRemoveEngagement handles Gate->Ctrl RemoveEngagement (877). Run in goroutine.

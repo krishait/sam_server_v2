@@ -566,6 +566,12 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 			} else {
 				_ = p.SendRPCResponse(typeID, rawXID, &uproto.GetSnapshotForTitleRes{Retcode: 0})
 			}
+		case uproto.TypeGetCoupleLineInfo:
+			if s.couples != nil {
+				go s.couples.HandleGetCoupleLineInfo(p, rawXID, body)
+			} else {
+				_ = p.SendRPCResponse(typeID, rawXID, &uproto.GetCoupleLineInfoRes{Retcode: 37})
+			}
 		default:
 			s.recordUnknown("line-rpc", typeID, len(body))
 		}

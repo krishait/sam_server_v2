@@ -290,12 +290,15 @@ const (
 	TypeSetOfflineTime             uint32 = 2222
 	TypeGetEngagedRequest          uint32 = 871
 	TypeGetEngagedResponse         uint32 = 873
+	TypeGetEngage                  uint32 = 874 // RPC Ctrl -> GS
 	TypeMarryInfoNotify            uint32 = 876
 	TypeRemoveEngagement           uint32 = 877
 	TypeRemoveEngagementRe         uint32 = 878
 	TypeSelectWedding              uint32 = 880
 	TypeSyncCoupleInfoToClient     uint32 = 882
 	TypeGetMarriedRequest          uint32 = 883
+	TypeGetMarried                 uint32 = 885 // RPC Ctrl -> GS
+	TypeFormMarriageRelation       uint32 = 886 // Ctrl -> GS
 	TypeGetMarriedResponse         uint32 = 887
 	TypeDivorce                    uint32 = 888
 	TypeDivorceRe                  uint32 = 889
@@ -303,6 +306,8 @@ const (
 	TypeGetWeddingIndex            uint32 = 892
 	TypeGetWeddingIndexRe          uint32 = 893
 	TypeSendCoupleModify           uint32 = 894
+	TypeGetCoupleLineInfo          uint32 = 895 // RPC GS -> Ctrl
+	TypeGetCouplePosInfo           uint32 = 896 // RPC Ctrl -> GS
 	TypeSyncSelectWedding          uint32 = 897
 	TypeSyncWeddingInvitation      uint32 = 898
 	TypePlayerSendRedPacket        uint32 = 3001
@@ -605,12 +610,15 @@ func init() {
 		{ID: TypeSetOfflineTime, Name: "SetOfflineTime", Kind: "protocol"},
 		{ID: TypeGetEngagedRequest, Name: "GetEngagedRequest", Kind: "protocol"},
 		{ID: TypeGetEngagedResponse, Name: "GetEngagedResponse", Kind: "protocol"},
+		{ID: TypeGetEngage, Name: "GetEngage", Kind: "rpc", ArgType: "GetEngageReq", ResType: "GetEngageRes"},
 		{ID: TypeMarryInfoNotify, Name: "MarryInfoNotify", Kind: "protocol"},
 		{ID: TypeRemoveEngagement, Name: "RemoveEngagement", Kind: "protocol"},
 		{ID: TypeRemoveEngagementRe, Name: "RemoveEngagement_Re", Kind: "protocol"},
 		{ID: TypeSelectWedding, Name: "SelectWedding", Kind: "protocol"},
 		{ID: TypeSyncCoupleInfoToClient, Name: "SyncCoupleInfoToClient", Kind: "protocol"},
 		{ID: TypeGetMarriedRequest, Name: "GetMarriedRequest", Kind: "protocol"},
+		{ID: TypeGetMarried, Name: "GetMarried", Kind: "rpc", ArgType: "GetMarriedReq", ResType: "GetMarriedRes"},
+		{ID: TypeFormMarriageRelation, Name: "FormMarriageRelation", Kind: "protocol"},
 		{ID: TypeGetMarriedResponse, Name: "GetMarriedResponse", Kind: "protocol"},
 		{ID: TypeDivorce, Name: "Divorce", Kind: "protocol"},
 		{ID: TypeDivorceRe, Name: "Divorce_Re", Kind: "protocol"},
@@ -618,6 +626,8 @@ func init() {
 		{ID: TypeGetWeddingIndex, Name: "GetWeddingIndex", Kind: "protocol"},
 		{ID: TypeGetWeddingIndexRe, Name: "GetWeddingIndex_Re", Kind: "protocol"},
 		{ID: TypeSendCoupleModify, Name: "SendCoupleModify", Kind: "protocol"},
+		{ID: TypeGetCoupleLineInfo, Name: "GetCoupleLineInfo", Kind: "rpc", ArgType: "GetCoupleLineInfoReq", ResType: "GetCoupleLineInfoRes"},
+		{ID: TypeGetCouplePosInfo, Name: "GetCouplePosInfo", Kind: "rpc", ArgType: "GetCouplePosInfoReq", ResType: "GetCouplePosInfoRes"},
 		{ID: TypeSyncSelectWedding, Name: "SyncSelectWedding", Kind: "protocol"},
 		{ID: TypeSyncWeddingInvitation, Name: "SyncWeddingInvitation", Kind: "protocol"},
 		{ID: TypePlayerSendRedPacket, Name: "PlayerSendRedPacket", Kind: "protocol"},
@@ -8639,6 +8649,180 @@ func (m *SyncWeddingInvitation) Encode(w *gnet.Writer) {
 func (m *SyncWeddingInvitation) Decode(r *gnet.Reader) error {
 	m.Roleid = r.I64()
 	m.Cost = r.I32()
+	return r.Err()
+}
+
+type GetEngageReq struct {
+	Requestor int64
+	Target    int64
+}
+
+func (m *GetEngageReq) Encode(w *gnet.Writer) {
+	w.I64(m.Requestor)
+	w.I64(m.Target)
+}
+
+func (m *GetEngageReq) Decode(r *gnet.Reader) error {
+	m.Requestor = r.I64()
+	m.Target = r.I64()
+	return r.Err()
+}
+
+type GetEngageRes struct {
+	Retcode int32
+}
+
+func (m *GetEngageRes) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+}
+
+func (m *GetEngageRes) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	return r.Err()
+}
+
+type GetMarriedReq struct {
+	Requestor  int64
+	Target     int64
+	UclientSid uint32
+}
+
+func (m *GetMarriedReq) Encode(w *gnet.Writer) {
+	w.I64(m.Requestor)
+	w.I64(m.Target)
+	w.U32(m.UclientSid)
+}
+
+func (m *GetMarriedReq) Decode(r *gnet.Reader) error {
+	m.Requestor = r.I64()
+	m.Target = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetMarriedRes struct {
+	Retcode int32
+}
+
+func (m *GetMarriedRes) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+}
+
+func (m *GetMarriedRes) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	return r.Err()
+}
+
+type FormMarriageRelation struct {
+	MarryId      int64
+	MarryStatus  int8
+	SpouseId     int64
+	Roleid       int64
+	WeddingIndex int32
+}
+
+func (m *FormMarriageRelation) Encode(w *gnet.Writer) {
+	w.I64(m.MarryId)
+	w.I8(m.MarryStatus)
+	w.I64(m.SpouseId)
+	w.I64(m.Roleid)
+	w.I32(m.WeddingIndex)
+}
+
+func (m *FormMarriageRelation) Decode(r *gnet.Reader) error {
+	m.MarryId = r.I64()
+	m.MarryStatus = r.I8()
+	m.SpouseId = r.I64()
+	m.Roleid = r.I64()
+	m.WeddingIndex = r.I32()
+	return r.Err()
+}
+
+type GetCoupleLineInfoReq struct {
+	Roleid   int64
+	SpouseId int64
+}
+
+func (m *GetCoupleLineInfoReq) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I64(m.SpouseId)
+}
+
+func (m *GetCoupleLineInfoReq) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.SpouseId = r.I64()
+	return r.Err()
+}
+
+type GetCoupleLineInfoRes struct {
+	Retcode    int32
+	LineId     int32
+	WorldTid   int32
+	X          float32
+	Y          float32
+	Z          float32
+	IsPathMove int8
+}
+
+func (m *GetCoupleLineInfoRes) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I32(m.LineId)
+	w.I32(m.WorldTid)
+	w.F32(m.X)
+	w.F32(m.Y)
+	w.F32(m.Z)
+	w.I8(m.IsPathMove)
+}
+
+func (m *GetCoupleLineInfoRes) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.LineId = r.I32()
+	m.WorldTid = r.I32()
+	m.X = r.F32()
+	m.Y = r.F32()
+	m.Z = r.F32()
+	m.IsPathMove = r.I8()
+	return r.Err()
+}
+
+type GetCouplePosInfoReq struct {
+	Roleid int64
+}
+
+func (m *GetCouplePosInfoReq) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+}
+
+func (m *GetCouplePosInfoReq) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	return r.Err()
+}
+
+type GetCouplePosInfoRes struct {
+	Retcode    int32
+	WorldTid   int32
+	X          float32
+	Y          float32
+	Z          float32
+	IsPathMove int8
+}
+
+func (m *GetCouplePosInfoRes) Encode(w *gnet.Writer) {
+	w.I32(m.Retcode)
+	w.I32(m.WorldTid)
+	w.F32(m.X)
+	w.F32(m.Y)
+	w.F32(m.Z)
+	w.I8(m.IsPathMove)
+}
+
+func (m *GetCouplePosInfoRes) Decode(r *gnet.Reader) error {
+	m.Retcode = r.I32()
+	m.WorldTid = r.I32()
+	m.X = r.F32()
+	m.Y = r.F32()
+	m.Z = r.F32()
+	m.IsPathMove = r.I8()
 	return r.Err()
 }
 
