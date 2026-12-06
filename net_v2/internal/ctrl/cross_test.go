@@ -43,6 +43,16 @@ func dialCrossTestPeer(t *testing.T, addr string) *crossTestPeer {
 				return
 			}
 		}
+		if typeID == uproto.TypePlayerOffline {
+			var off uproto.PlayerOffline
+			if decodeProto(payload, &off) == nil {
+				_ = cp.pc.SendProto(uproto.TypePlayerOfflineRe, &uproto.PlayerOfflineRe{
+					Result: 0,
+					Roleid: off.Roleid,
+					Reason: off.Reason,
+				})
+			}
+		}
 		cp.ch <- crossTestFrame{typeID: typeID, payload: append([]byte(nil), payload...)}
 	})
 	t.Cleanup(func() { cp.pc.Close() })

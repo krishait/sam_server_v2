@@ -152,15 +152,32 @@ func (s *Server) AdminServices() map[string]any {
 
 var errNotOnline = errors.New("персонаж не в грі")
 
-// AdminKick disconnects an online role (cause 32, the client shows "kicked").
+// AdminKick disconnects an online role (cause 32, the client shows "kicked"),
+// clears it synchronously from ctrl, notifies its GS line via PlayerOffline, and
+// blocks premature reconnects until GS acknowledges with PlayerOffline_Re.
 func (s *Server) AdminKick(roleID int64) error {
 	o, ok := s.roles.GetOnline(roleID)
 	if !ok {
 		return errNotOnline
 	}
-	if !s.gates.SendProtoToGate(o.GateSID, uproto.TypeKickoutAccount, &uproto.KickoutAccount{
-		Accountid:  o.AccountID,
-		UclientSid: o.UclientSid,
+	if s.gates.Get(o.GateSID) == nil {
+		return fmt.Errorf("gate для персонажа %d недоступний", roleID)
+	}
+	removed, ok := s.roles.RemoveOnlineIf(roleID, func(cur *OnlineRole) bool {
+		return cur.GateSID == o.GateSID && cur.UclientSid == o.UclientSid
+	})
+	if !ok {
+		return errNotOnline
+	}
+	if len(removed.AccountID) > 0 {
+		s.acct.RemoveIfMatch(removed.AccountID, removed.GateSID, removed.UclientSid)
+	}
+	// Mark offline-pending and kick GS BEFORE notifying the gate so a fast
+	// auto-reconnect cannot race ahead of PlayerOffline_Re.
+	s.finalizeRoleOffline(removed, 32, true)
+	if !s.gates.SendProtoToGate(removed.GateSID, uproto.TypeKickoutAccount, &uproto.KickoutAccount{
+		Accountid:  removed.AccountID,
+		UclientSid: removed.UclientSid,
 		Cause:      32,
 	}) {
 		return fmt.Errorf("gate для персонажа %d недоступний", roleID)

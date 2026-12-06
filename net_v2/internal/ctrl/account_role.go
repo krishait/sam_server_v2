@@ -91,14 +91,161 @@ type PendingLogin struct {
 	SrcClusterID  int32
 }
 
+const defaultOfflineWaitTTL = 20 * time.Second
+
+type offlineWaitEntry struct {
+	AccountKey string
+	RoleID     int64
+	LineID     int32
+	ExpireAt   time.Time
+	done       chan struct{}
+	doneOnce   sync.Once
+}
+
+func (e *offlineWaitEntry) closeDone() {
+	if e != nil {
+		e.doneOnce.Do(func() {
+			close(e.done)
+		})
+	}
+}
+
 // AccountManager manages active client accounts by accountID.
 type AccountManager struct {
-	mu   sync.RWMutex
-	byID map[string]*AccountSession
+	mu          sync.RWMutex
+	byID        map[string]*AccountSession
+	offlineWait map[string]*offlineWaitEntry
 }
 
 func newAccountManager() *AccountManager {
-	return &AccountManager{byID: make(map[string]*AccountSession)}
+	return &AccountManager{
+		byID:        make(map[string]*AccountSession),
+		offlineWait: make(map[string]*offlineWaitEntry),
+	}
+}
+
+// MarkOfflinePending records that an account's role has been sent PlayerOffline
+// and is waiting for GS's PlayerOffline_Re acknowledgement (ForbiddenAccounts).
+func (m *AccountManager) MarkOfflinePending(aid []byte, roleID int64, lineID int32, ttl time.Duration) {
+	if len(aid) == 0 {
+		return
+	}
+	if ttl <= 0 {
+		ttl = defaultOfflineWaitTTL
+	}
+	key := string(aid)
+	entry := &offlineWaitEntry{
+		AccountKey: key,
+		RoleID:     roleID,
+		LineID:     lineID,
+		ExpireAt:   time.Now().Add(ttl),
+		done:       make(chan struct{}),
+	}
+	m.mu.Lock()
+	prev := m.offlineWait[key]
+	m.offlineWait[key] = entry
+	m.mu.Unlock()
+	prev.closeDone()
+}
+
+// IsOfflinePending reports whether aid is still waiting for GS PlayerOffline_Re.
+func (m *AccountManager) IsOfflinePending(aid []byte, now time.Time) bool {
+	if len(aid) == 0 {
+		return false
+	}
+	key := string(aid)
+	m.mu.Lock()
+	e := m.offlineWait[key]
+	if e == nil {
+		m.mu.Unlock()
+		return false
+	}
+	if !now.Before(e.ExpireAt) {
+		delete(m.offlineWait, key)
+		m.mu.Unlock()
+		e.closeDone()
+		return false
+	}
+	m.mu.Unlock()
+	return true
+}
+
+// WaitOfflineClear waits up to maxWait for any pending offline acknowledgement
+// on aid to clear. Returns true once clear, or false if still pending.
+func (m *AccountManager) WaitOfflineClear(aid []byte, maxWait time.Duration) bool {
+	if len(aid) == 0 {
+		return true
+	}
+	key := string(aid)
+	now := time.Now()
+	m.mu.Lock()
+	e := m.offlineWait[key]
+	if e != nil && !now.Before(e.ExpireAt) {
+		delete(m.offlineWait, key)
+		m.mu.Unlock()
+		e.closeDone()
+		return true
+	}
+	var ch <-chan struct{}
+	var waitFor time.Duration
+	if e != nil {
+		ch = e.done
+		waitFor = time.Until(e.ExpireAt)
+		if maxWait > 0 && (waitFor <= 0 || maxWait < waitFor) {
+			waitFor = maxWait
+		}
+	}
+	m.mu.Unlock()
+	if ch == nil {
+		return true
+	}
+	if waitFor > 0 {
+		timer := time.NewTimer(waitFor)
+		defer timer.Stop()
+		select {
+		case <-ch:
+		case <-timer.C:
+		}
+	}
+	return !m.IsOfflinePending(aid, time.Now())
+}
+
+// ClearOfflinePendingByRole clears any offline-pending entry matching roleID
+// (and lineID when known) upon receiving PlayerOffline_Re from GS.
+func (m *AccountManager) ClearOfflinePendingByRole(roleID int64, lineID int32) bool {
+	var cleared []*offlineWaitEntry
+	m.mu.Lock()
+	for k, e := range m.offlineWait {
+		if e.RoleID == roleID && (lineID <= 0 || e.LineID <= 0 || e.LineID == lineID) {
+			delete(m.offlineWait, k)
+			cleared = append(cleared, e)
+		}
+	}
+	m.mu.Unlock()
+	for _, e := range cleared {
+		e.closeDone()
+	}
+	return len(cleared) > 0
+}
+
+// ClearOfflinePendingByLine clears all offline-pending entries targeting lineID
+// when that GS line disconnects.
+func (m *AccountManager) ClearOfflinePendingByLine(lineID int32) {
+	if lineID <= 0 {
+		return
+	}
+	var cleared []*offlineWaitEntry
+	m.mu.Lock()
+	for k, e := range m.offlineWait {
+		if e.LineID == lineID {
+			delete(m.offlineWait, k)
+			cleared = append(cleared, e)
+		}
+	}
+	m.mu.Unlock()
+	for _, e := range cleared {
+		e.closeDone()
+	}
 }
 
 func (m *AccountManager) Get(aid []byte) *AccountSession {
@@ -661,6 +808,11 @@ func (s *Server) handleAccountLogin(p *PeerConn, xid uint32, body []byte) {
 		_ = p.SendRPCResponse(uproto.TypeAccountLogin, xid, &uproto.AccountLoginRes{Retcode: -1})
 		return
 	}
+	if s.acct.IsOfflinePending(req.Accountid, time.Now()) {
+		log.Printf("ctrl[auth] AccountLogin rejected (offline pending) account=%q", printableSafe(req.Accountid))
+		_ = p.SendRPCResponse(uproto.TypeAccountLogin, xid, &uproto.AccountLoginRes{Retcode: 12})
+		return
+	}
 
 	sess := &AccountSession{
 		AccountID:    bytes.Clone(req.Accountid),
@@ -688,15 +840,10 @@ func (s *Server) handleAccountLogin(p *PeerConn, xid uint32, body []byte) {
 			Cause:      32,
 		})
 		if old.RoleID > 0 {
-			if online, ok := s.roles.RemoveOnline(old.RoleID); ok {
-				s.lines.AddPlayer(online.LineID, -1)
-				s.lines.SendProtoToLine(online.LineID, uproto.TypePlayerOffline, &uproto.PlayerOffline{
-					Roleid:     online.RoleID,
-					Reason:     32,
-					GateID:     online.GateID,
-					UclientSid: online.UclientSid,
-				})
-				s.broadcastOnlineNum()
+			if online, ok := s.roles.RemoveOnlineIf(old.RoleID, func(o *OnlineRole) bool {
+				return o.GateSID == old.GateSID && o.UclientSid == old.UclientSid
+			}); ok {
+				s.finalizeRoleOffline(online, 32, true)
 			}
 		}
 	}
@@ -959,6 +1106,18 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 			aid = bytes.Clone(sess.AccountID)
 		}
 	}
+	if len(aid) > 0 && s.acct.IsOfflinePending(aid, time.Now()) {
+		if !s.acct.WaitOfflineClear(aid, 5*time.Second) {
+			log.Printf("ctrl[login] PlayerLogin role=%d refused: previous offline still pending", msg.Roleid)
+			_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+				Result:     12,
+				Roleid:     msg.Roleid,
+				UclientSid: msg.UclientSid,
+				GateID:     msg.GateID,
+			})
+			return
+		}
+	}
 
 	// Login ban (type 100) of the role or of its account (IWEB AddForbidAccount):
 	// tell the client why and close the session.
@@ -1063,6 +1222,18 @@ func (s *Server) handlePlayerReLogin(p *PeerConn, body []byte) {
 	if len(aid) == 0 {
 		if sess := s.acct.FindByRoleID(msg.Roleid); sess != nil {
 			aid = bytes.Clone(sess.AccountID)
+		}
+	}
+	if len(aid) > 0 && s.acct.IsOfflinePending(aid, time.Now()) {
+		if !s.acct.WaitOfflineClear(aid, 5*time.Second) {
+			log.Printf("ctrl[login] PlayerReLogin role=%d refused: previous offline still pending", msg.Roleid)
+			_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+				Result:     12,
+				Roleid:     msg.Roleid,
+				UclientSid: msg.UclientSid,
+				GateID:     msg.GateID,
+			})
+			return
 		}
 	}
 	s.roles.SetPending(&PendingLogin{
@@ -1276,6 +1447,46 @@ func (s *Server) handleEnterWorld(p *PeerConn, body []byte) {
 	}
 }
 
+func (s *Server) finalizeRoleOfflineCore(online *OnlineRole, reason int32, markPending bool) {
+	if online == nil {
+		return
+	}
+	aid := online.AccountID
+	if len(aid) == 0 {
+		if c, ok := s.roles.GetCached(online.RoleID); ok {
+			aid = c.AccountID
+		}
+	}
+	s.onRoleLeagueOffline(online.RoleID)
+	if s.teams != nil {
+		s.teams.OnRoleOffline(online.RoleID)
+	}
+	if s.platform != nil {
+		s.platform.OnPlayerLogout(online.RoleID, aid)
+	}
+	if s.cfg.CentralCS && s.cross != nil {
+		s.cross.OnCrossDisconnect(online.RoleID, aid)
+	}
+	s.lines.AddPlayer(online.LineID, -1)
+	sent := false
+	if online.LineID > 0 {
+		sent = s.lines.SendProtoToLine(online.LineID, uproto.TypePlayerOffline, &uproto.PlayerOffline{
+			Roleid:     online.RoleID,
+			Reason:     reason,
+			GateID:     online.GateID,
+			UclientSid: online.UclientSid,
+		})
+	}
+	if markPending && sent && len(aid) > 0 {
+		s.acct.MarkOfflinePending(aid, online.RoleID, online.LineID, defaultOfflineWaitTTL)
+	}
+}
+
+func (s *Server) finalizeRoleOffline(online *OnlineRole, reason int32, markPending bool) {
+	s.finalizeRoleOfflineCore(online, reason, markPending)
+	s.broadcastOnlineNum()
+}
+
 func (s *Server) handleStatusAnnounce(p *PeerConn, body []byte) {
 	var msg uproto.StatusAnnounce
 	if err := decodeProto(body, &msg); err != nil {
@@ -1288,25 +1499,10 @@ func (s *Server) handleStatusAnnounce(p *PeerConn, body []byte) {
 	if !removed || sess == nil || sess.RoleID <= 0 {
 		return
 	}
-	if online, ok := s.roles.RemoveOnline(sess.RoleID); ok {
-		s.onRoleLeagueOffline(sess.RoleID)
-		if s.teams != nil {
-			s.teams.OnRoleOffline(sess.RoleID)
-		}
-		if s.platform != nil {
-			s.platform.OnPlayerLogout(sess.RoleID, sess.AccountID)
-		}
-		if s.cfg.CentralCS && s.cross != nil {
-			s.cross.OnCrossDisconnect(sess.RoleID, online.AccountID)
-		}
-		s.lines.AddPlayer(online.LineID, -1)
-		_ = s.lines.SendProtoToLine(online.LineID, uproto.TypePlayerOffline, &uproto.PlayerOffline{
-			Roleid:     online.RoleID,
-			Reason:     0,
-			GateID:     online.GateID,
-			UclientSid: online.UclientSid,
-		})
-		s.broadcastOnlineNum()
+	if online, ok := s.roles.RemoveOnlineIf(sess.RoleID, func(o *OnlineRole) bool {
+		return o.GateSID == p.sid && o.UclientSid == msg.UclientSid
+	}); ok {
+		s.finalizeRoleOffline(online, 0, true)
 	}
 }
 
@@ -1316,14 +1512,16 @@ func (s *Server) handlePlayerLogoutFromGate(p *PeerConn, body []byte) {
 		return
 	}
 	s.gates.BindGateID(msg.GateID, p.sid)
-	if online, ok := s.roles.GetOnline(msg.Roleid); ok {
-		_ = s.lines.SendProtoToLine(online.LineID, uproto.TypePlayerOffline, &uproto.PlayerOffline{
-			Roleid:     msg.Roleid,
-			Reason:     0,
-			GateID:     msg.GateID,
-			UclientSid: msg.UclientSid,
-		})
-	} else {
+	if online, ok := s.roles.RemoveOnlineIf(msg.Roleid, func(o *OnlineRole) bool {
+		return o.GateSID == p.sid && o.UclientSid == msg.UclientSid
+	}); ok {
+		if len(online.AccountID) > 0 {
+			s.acct.AttachRole(online.AccountID, online.GateSID, online.UclientSid, 0)
+		}
+		s.finalizeRoleOffline(online, 0, true)
+		return
+	}
+	if _, stillOnline := s.roles.GetOnline(msg.Roleid); !stillOnline {
 		_ = p.SendFrame(uproto.TypePlayerLogout, body)
 	}
 }
@@ -1420,15 +1618,15 @@ func (s *Server) handlePlayerLogoutFromLine(p *PeerConn, body []byte) {
 	}
 }
 
-// isStaleLineLogout reports a PlayerLogout from a GS that no longer owns the
-// role: a different line than the role's current one, a line switch away from
-// that line in progress, or a gate session that does not match (original
-// UserInfo gate/usid check).
-func isStaleLineLogout(o *OnlineRole, pend *PendingLogin, msg *uproto.PlayerLogout, fromLine int32) bool {
-	if msg.GateID > 0 && o.GateID > 0 && msg.GateID != o.GateID {
+// isStaleLineEvent reports an offline/logout/disconnect frame from a GS that
+// no longer owns the role: a different line than the role's current one, a line
+// switch away from that line in progress, or a gate session that does not
+// match (original UserInfo gate/usid check).
+func isStaleLineEvent(o *OnlineRole, pend *PendingLogin, gateID int32, uclientSid uint32, fromLine int32) bool {
+	if gateID > 0 && o.GateID > 0 && gateID != o.GateID {
 		return true
 	}
-	if msg.UclientSid != 0 && o.UclientSid != 0 && msg.UclientSid != o.UclientSid {
+	if uclientSid != 0 && o.UclientSid != 0 && uclientSid != o.UclientSid {
 		return true
 	}
 	if fromLine > 0 && o.LineID > 0 && fromLine != o.LineID {
@@ -1440,12 +1638,34 @@ func isStaleLineLogout(o *OnlineRole, pend *PendingLogin, msg *uproto.PlayerLogo
 	return false
 }
 
-func (s *Server) handleDisconnectPlayerFromLine(_ *PeerConn, body []byte) {
+func isStaleLineLogout(o *OnlineRole, pend *PendingLogin, msg *uproto.PlayerLogout, fromLine int32) bool {
+	return isStaleLineEvent(o, pend, msg.GateID, msg.UclientSid, fromLine)
+}
+
+func (s *Server) handleDisconnectPlayerFromLine(p *PeerConn, body []byte) {
 	var msg uproto.DisconnectPlayer
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
-	if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
+	var fromLine int32
+	if p != nil {
+		fromLine = s.lines.LineIDForPeer(p)
+	}
+	if fromLine <= 0 {
+		fromLine = msg.LineID
+	}
+	pend, _ := s.roles.PeekPending(msg.Roleid)
+	online, ok := s.roles.RemoveOnlineIf(msg.Roleid, func(o *OnlineRole) bool {
+		return !isStaleLineEvent(o, pend, msg.GateID, msg.UclientSid, fromLine)
+	})
+	if !ok {
+		if o, on := s.roles.GetOnline(msg.Roleid); on {
+			log.Printf("ctrl[login] ignore stale DisconnectPlayer role=%d from line=%d (role on line=%d gate=%d usid=%d, msg gate=%d usid=%d)",
+				msg.Roleid, fromLine, o.LineID, o.GateID, o.UclientSid, msg.GateID, msg.UclientSid)
+			return
+		}
+	}
+	if ok {
 		s.onRoleLeagueOffline(msg.Roleid)
 		if s.teams != nil {
 			s.teams.OnRoleOffline(msg.Roleid)
@@ -1484,14 +1704,45 @@ func (s *Server) handlePlayerStatusSyncFromGate(p *PeerConn, body []byte) {
 	}
 }
 
-func (s *Server) handlePlayerStatusSyncFromLine(_ *PeerConn, body []byte) {
+func (s *Server) handlePlayerStatusSyncFromLine(p *PeerConn, body []byte) {
 	var msg uproto.PlayerStatusSync
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	var fromLine int32
+	if p != nil {
+		fromLine = s.lines.LineIDForPeer(p)
+	}
+	if fromLine <= 0 {
+		fromLine = msg.LineID
+	}
 	if msg.Status == 0 {
-		if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
+		pend, _ := s.roles.PeekPending(msg.Roleid)
+		online, ok := s.roles.RemoveOnlineIf(msg.Roleid, func(o *OnlineRole) bool {
+			return !isStaleLineEvent(o, pend, msg.GateID, msg.UclientSid, fromLine)
+		})
+		if !ok {
+			if o, on := s.roles.GetOnline(msg.Roleid); on {
+				log.Printf("ctrl[login] ignore stale PlayerStatusSync(0) role=%d from line=%d (role on line=%d gate=%d usid=%d, msg gate=%d usid=%d)",
+					msg.Roleid, fromLine, o.LineID, o.GateID, o.UclientSid, msg.GateID, msg.UclientSid)
+				return
+			}
+		}
+		if ok {
+			s.onRoleLeagueOffline(msg.Roleid)
+			if s.teams != nil {
+				s.teams.OnRoleOffline(msg.Roleid)
+			}
+			if s.platform != nil {
+				s.platform.OnPlayerLogout(msg.Roleid, online.AccountID)
+			}
+			if s.cfg.CentralCS && s.cross != nil {
+				s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID)
+			}
 			s.lines.AddPlayer(online.LineID, -1)
+			if len(online.AccountID) > 0 {
+				s.acct.AttachRole(online.AccountID, online.GateSID, online.UclientSid, 0)
+			}
 			s.broadcastOnlineNum()
 			_ = s.gates.SendToGate(online.GateSID, uproto.TypePlayerStatusSync, body)
 			return
@@ -1506,19 +1757,18 @@ func (s *Server) handlePlayerStatusSyncFromLine(_ *PeerConn, body []byte) {
 	}
 }
 
-func (s *Server) handlePlayerOfflineRe(_ *PeerConn, body []byte) {
+func (s *Server) handlePlayerOfflineRe(p *PeerConn, body []byte) {
 	var msg uproto.PlayerOfflineRe
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
-	if online, ok := s.roles.RemoveOnline(msg.Roleid); ok {
-		s.onRoleLeagueOffline(msg.Roleid)
-		if s.teams != nil {
-			s.teams.OnRoleOffline(msg.Roleid)
-		}
-		s.lines.AddPlayer(online.LineID, -1)
-		s.broadcastOnlineNum()
+	var fromLine int32
+	if p != nil {
+		fromLine = s.lines.LineIDForPeer(p)
 	}
+	cleared := s.acct.ClearOfflinePendingByRole(msg.Roleid, fromLine)
+	log.Printf("ctrl[login] PlayerOfflineRe role=%d result=%d reason=%d line=%d cleared_pending=%v",
+		msg.Roleid, msg.Result, msg.Reason, fromLine, cleared)
 }
 
 // --- Profile / social info queries ---
@@ -1614,28 +1864,13 @@ func (s *Server) onGateDisconnectedCleanup(gateSID uint32) {
 		return
 	}
 	for _, online := range removedRoles {
-		s.onRoleLeagueOffline(online.RoleID)
-		if s.teams != nil {
-			s.teams.OnRoleOffline(online.RoleID)
-		}
-		if s.platform != nil {
-			s.platform.OnPlayerLogout(online.RoleID, online.AccountID)
-		}
-		if s.cfg.CentralCS && s.cross != nil {
-			s.cross.OnCrossDisconnect(online.RoleID, online.AccountID)
-		}
-		s.lines.AddPlayer(online.LineID, -1)
-		_ = s.lines.SendProtoToLine(online.LineID, uproto.TypePlayerOffline, &uproto.PlayerOffline{
-			Roleid:     online.RoleID,
-			Reason:     0,
-			GateID:     online.GateID,
-			UclientSid: online.UclientSid,
-		})
+		s.finalizeRoleOfflineCore(online, 0, true)
 	}
 	s.broadcastOnlineNum()
 }
 
 func (s *Server) onLineDisconnectedCleanup(lineID int32) {
+	s.acct.ClearOfflinePendingByLine(lineID)
 	if s.worlds != nil {
 		s.worlds.RemoveLine(lineID)
 	}
