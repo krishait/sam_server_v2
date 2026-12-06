@@ -26,11 +26,12 @@ type AccountSession struct {
 	RoleSlots    []int64
 }
 
-// CachedRole caches NetRoleInfo + FriendList loaded via GetRoleInfo.
+// CachedRole caches NetRoleInfo + FriendList + PvPLadderRecord loaded via GetRoleInfo.
 type CachedRole struct {
 	Info      uproto.NetRoleInfo
 	Friends   uproto.FriendList
 	AccountID []byte
+	PvpRecord uproto.PlayerPvpLadderRecord
 }
 
 type oldPosInfo struct {
@@ -185,10 +186,21 @@ func (r *RoleInfoManager) SetCached(roleID int64, info uproto.NetRoleInfo, frien
 		Friends:   friends,
 		AccountID: bytes.Clone(aid),
 	}
-	if prev := r.cached[roleID]; prev != nil && len(cp.AccountID) == 0 {
-		cp.AccountID = prev.AccountID
+	if prev := r.cached[roleID]; prev != nil {
+		if len(cp.AccountID) == 0 {
+			cp.AccountID = prev.AccountID
+		}
+		cp.PvpRecord = prev.PvpRecord
 	}
 	r.cached[roleID] = cp
+	r.mu.Unlock()
+}
+
+func (r *RoleInfoManager) UpdatePvpRecord(roleID int64, rec uproto.PlayerPvpLadderRecord) {
+	r.mu.Lock()
+	if c := r.cached[roleID]; c != nil {
+		c.PvpRecord = rec
+	}
 	r.mu.Unlock()
 }
 
@@ -563,6 +575,7 @@ func (s *Server) handleRoleList(p *PeerConn, body []byte) {
 			continue
 		}
 		s.roles.SetCached(rid, infoRes.Value, infoRes.Friends, req.Accountid)
+		s.roles.UpdatePvpRecord(rid, infoRes.PvpladderRecord)
 		_ = p.SendProto(uproto.TypeRoleListRe, &uproto.RoleListRe{
 			Result:     uproto.ErrSuccess,
 			Handle:     int32(idx),
@@ -709,6 +722,7 @@ func (s *Server) ensureCachedRole(roleID int64) *CachedRole {
 		return nil
 	}
 	s.roles.SetCached(roleID, infoRes.Value, infoRes.Friends, nil)
+	s.roles.UpdatePvpRecord(roleID, infoRes.PvpladderRecord)
 	c, _ := s.roles.GetCached(roleID)
 	return c
 }
@@ -1006,11 +1020,15 @@ func (s *Server) handleSyncRoleData(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	var name []byte
+	var gender uint8
 	s.roles.mu.Lock()
 	if o := s.roles.online[msg.Roleid]; o != nil {
 		o.Prof = msg.Prof
 		o.Level = msg.Level
 		o.VipLevel = msg.VipLevel
+		name = bytes.Clone(o.Name)
+		gender = o.Gender
 	}
 	if c := s.roles.cached[msg.Roleid]; c != nil {
 		c.Info.Prof = msg.Prof
@@ -1019,8 +1037,18 @@ func (s *Server) handleSyncRoleData(body []byte) {
 		c.Info.WorldTid = msg.WorldTid
 		c.Info.LeagueContribution = msg.Contribution
 		c.Info.LeagueContributionTotal = msg.ContributionTotal
+		if len(name) == 0 {
+			name = bytes.Clone(c.Info.Name)
+		}
+		gender = c.Info.Gender
 	}
 	s.roles.mu.Unlock()
+	if s.tops != nil {
+		s.tops.UpdateRoleMeta(msg.Roleid, name, msg.Prof, gender, msg.VipLevel)
+	}
+	if s.pvpLadder != nil {
+		s.pvpLadder.UpdateRoleMeta(msg.Roleid, name, msg.Prof, gender, msg.VipLevel, 0)
+	}
 }
 
 func (s *Server) handlePlayerLogoutFromLine(_ *PeerConn, body []byte) {
@@ -1340,6 +1368,12 @@ func (s *Server) handleRenameRole(p *PeerConn, body []byte) {
 	log.Printf("ctrl[rename] role=%d ret=%d rename_time=%d", msg.Roleid, res.Retcode, res.RenameTime)
 	if res.Retcode == uproto.ErrSuccess {
 		s.roles.OnRenameRole(msg.Roleid, msg.NewName, res.RenameTime)
+		if s.tops != nil {
+			s.tops.OnRenameRole(msg.Roleid, msg.NewName)
+		}
+		if s.pvpLadder != nil {
+			s.pvpLadder.OnRenameRole(msg.Roleid, msg.NewName)
+		}
 		_ = p.SendProto(uproto.TypeSyncRenameRoleInfo, &uproto.SyncRenameRoleInfo{
 			Roleid:     msg.Roleid,
 			OldName:    oldName,

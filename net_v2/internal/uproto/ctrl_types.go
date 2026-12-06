@@ -68,7 +68,15 @@ const (
 	TypeGetEnemyListRe         uint32 = 831
 	TypeGetIntimeTop           uint32 = 852
 	TypeGetIntimeTopRe         uint32 = 853
+	TypePVPLadderCommand       uint32 = 857
+	TypeGetPvpTopSpecRe        uint32 = 859
+	TypePvpLadderEventNotify   uint32 = 861
+	TypeGetPvpladderRecordRe   uint32 = 862
+	TypeSyncCurFightValue      uint32 = 863
+	TypeAddPvpladderChallengeCount uint32 = 864
+	TypeGetPvpladderRecord     uint32 = 865
 	TypeGetSnapshotForTitle    uint32 = 867 // RPC
+	TypeTopTableRefreshNotify  uint32 = 868
 	TypeLeagueChat             uint32 = 110
 	TypeCreateLeagueRe         uint32 = 901
 	TypeDismissLeague          uint32 = 908
@@ -222,7 +230,15 @@ func init() {
 		{ID: TypeGetEnemyListRe, Name: "GetEnemyList_Re", Kind: "protocol"},
 		{ID: TypeGetIntimeTop, Name: "GetIntimeTop", Kind: "protocol"},
 		{ID: TypeGetIntimeTopRe, Name: "GetIntimeTop_Re", Kind: "protocol"},
+		{ID: TypePVPLadderCommand, Name: "PVPLadderCommand", Kind: "protocol"},
+		{ID: TypeGetPvpTopSpecRe, Name: "GetPvpTopSpec_Re", Kind: "protocol"},
+		{ID: TypePvpLadderEventNotify, Name: "PvpLadderEventNotify", Kind: "protocol"},
+		{ID: TypeGetPvpladderRecordRe, Name: "GetPvpladderRecord_Re", Kind: "protocol"},
+		{ID: TypeSyncCurFightValue, Name: "SyncCurFightValue", Kind: "protocol"},
+		{ID: TypeAddPvpladderChallengeCount, Name: "AddPvpladderChallengeCount", Kind: "protocol"},
+		{ID: TypeGetPvpladderRecord, Name: "GetPvpladderRecord", Kind: "protocol"},
 		{ID: TypeGetSnapshotForTitle, Name: "GetSnapshotForTitle", Kind: "rpc", ArgType: "GetSnapshotForTitleReq", ResType: "GetSnapshotForTitleRes"},
+		{ID: TypeTopTableRefreshNotify, Name: "TopTableRefreshNotify", Kind: "protocol"},
 		{ID: TypeLeagueChat, Name: "LeagueChat", Kind: "protocol"},
 		{ID: TypeCreateLeagueRe, Name: "CreateLeague_Re", Kind: "protocol"},
 		{ID: TypeDismissLeague, Name: "DismissLeague", Kind: "protocol"},
@@ -1539,23 +1555,31 @@ func (m *GetSnapshotForTitleReq) Decode(r *gnet.Reader) error {
 }
 
 type GetSnapshotForTitleRes struct {
+	Tables  []TopTable
 	Retcode int32
 }
 
 func (m *GetSnapshotForTitleRes) Encode(w *gnet.Writer) {
-	w.CompactUint(0)
+	w.CompactUint(uint32(len(m.Tables)))
+	for i := range m.Tables {
+		m.Tables[i].Encode(w)
+	}
 	w.I32(m.Retcode)
 }
 
 func (m *GetSnapshotForTitleRes) Decode(r *gnet.Reader) error {
 	n := r.CompactUint()
-	for i := uint32(0); i < n && r.Err() == nil; i++ {
-		_ = r.I32()
-		_ = r.I64()
-		_ = r.I64()
-		cnt := r.CompactUint()
-		for j := uint32(0); j < cnt && r.Err() == nil; j++ {
-			_ = r.Octets()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.Tables = make([]TopTable, n)
+	for i := range m.Tables {
+		if err := m.Tables[i].Decode(r); err != nil {
+			return err
 		}
 	}
 	m.Retcode = r.I32()
@@ -4063,5 +4087,236 @@ func (m *LeagueImpeachApplyRe) Decode(r *gnet.Reader) error {
 	m.StartTime = r.I32()
 	m.Retcode = r.U32()
 	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type PVPLadderCommand struct {
+	Command int32
+	Data    []byte
+}
+
+func (m *PVPLadderCommand) Encode(w *gnet.Writer) {
+	w.I32(m.Command)
+	w.Octets(m.Data)
+}
+
+func (m *PVPLadderCommand) Decode(r *gnet.Reader) error {
+	m.Command = r.I32()
+	m.Data = r.Octets()
+	return r.Err()
+}
+
+type GetPvpTopSpecRe struct {
+	Roleid     int64
+	Tid        int32
+	SelfRank   int32
+	MaxSize    int32
+	PosList    []int32
+	Items      []TopItem
+	UclientSid uint32
+	HighRank   int32
+}
+
+func (m *GetPvpTopSpecRe) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.Tid)
+	w.I32(m.SelfRank)
+	w.I32(m.MaxSize)
+	w.CompactUint(uint32(len(m.PosList)))
+	for _, pos := range m.PosList {
+		w.I32(pos)
+	}
+	w.CompactUint(uint32(len(m.Items)))
+	for i := range m.Items {
+		m.Items[i].Encode(w)
+	}
+	w.U32(m.UclientSid)
+	w.I32(m.HighRank)
+}
+
+func (m *GetPvpTopSpecRe) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Tid = r.I32()
+	m.SelfRank = r.I32()
+	m.MaxSize = r.I32()
+	np := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(np) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.PosList = make([]int32, np)
+	for i := range m.PosList {
+		m.PosList[i] = r.I32()
+	}
+	ni := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(ni) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.Items = make([]TopItem, ni)
+	for i := range m.Items {
+		if err := m.Items[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	m.UclientSid = r.U32()
+	m.HighRank = r.I32()
+	return r.Err()
+}
+
+type PvpLadderEventNotify struct {
+	Attacker         int64
+	Defender         int64
+	AttackerName     []byte
+	DefenderName     []byte
+	AttackerOldCombo int32
+	AttackerNewCombo int32
+	AttackerOldRank  int32
+	AttackerNewRank  int32
+	DefenderOldCombo int32
+	DefenderNewCombo int32
+	DefenderOldRank  int32
+	DefenderNewRank  int32
+	BattleResult     int32
+	UclientSid       uint32
+	IsKO             int8
+}
+
+func (m *PvpLadderEventNotify) Encode(w *gnet.Writer) {
+	w.I64(m.Attacker)
+	w.I64(m.Defender)
+	w.Octets(m.AttackerName)
+	w.Octets(m.DefenderName)
+	w.I32(m.AttackerOldCombo)
+	w.I32(m.AttackerNewCombo)
+	w.I32(m.AttackerOldRank)
+	w.I32(m.AttackerNewRank)
+	w.I32(m.DefenderOldCombo)
+	w.I32(m.DefenderNewCombo)
+	w.I32(m.DefenderOldRank)
+	w.I32(m.DefenderNewRank)
+	w.I32(m.BattleResult)
+	w.U32(m.UclientSid)
+	w.I8(m.IsKO)
+}
+
+func (m *PvpLadderEventNotify) Decode(r *gnet.Reader) error {
+	m.Attacker = r.I64()
+	m.Defender = r.I64()
+	m.AttackerName = r.Octets()
+	m.DefenderName = r.Octets()
+	m.AttackerOldCombo = r.I32()
+	m.AttackerNewCombo = r.I32()
+	m.AttackerOldRank = r.I32()
+	m.AttackerNewRank = r.I32()
+	m.DefenderOldCombo = r.I32()
+	m.DefenderNewCombo = r.I32()
+	m.DefenderOldRank = r.I32()
+	m.DefenderNewRank = r.I32()
+	m.BattleResult = r.I32()
+	m.UclientSid = r.U32()
+	m.IsKO = r.I8()
+	return r.Err()
+}
+
+type GetPvpladderRecord struct {
+	Roleid     int64
+	UclientSid uint32
+}
+
+func (m *GetPvpladderRecord) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.UclientSid)
+}
+
+func (m *GetPvpladderRecord) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type GetPvpladderRecordRe struct {
+	Roleid     int64
+	Combo      int32
+	Events     []PlayerPvpLadderEvent
+	UclientSid uint32
+}
+
+func (m *GetPvpladderRecordRe) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.I32(m.Combo)
+	w.CompactUint(uint32(len(m.Events)))
+	for i := range m.Events {
+		m.Events[i].Encode(w)
+	}
+	w.U32(m.UclientSid)
+}
+
+func (m *GetPvpladderRecordRe) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.Combo = r.I32()
+	n := r.CompactUint()
+	if r.Err() != nil {
+		return r.Err()
+	}
+	if int(n) > r.Remaining() {
+		r.SetErr(gnet.ErrShort)
+		return r.Err()
+	}
+	m.Events = make([]PlayerPvpLadderEvent, n)
+	for i := range m.Events {
+		if err := m.Events[i].Decode(r); err != nil {
+			return err
+		}
+	}
+	m.UclientSid = r.U32()
+	return r.Err()
+}
+
+type SyncCurFightValue struct {
+	Roleid     int64
+	FightValue uint32
+}
+
+func (m *SyncCurFightValue) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+	w.U32(m.FightValue)
+}
+
+func (m *SyncCurFightValue) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	m.FightValue = r.U32()
+	return r.Err()
+}
+
+type AddPvpladderChallengeCount struct {
+	Roleid int64
+}
+
+func (m *AddPvpladderChallengeCount) Encode(w *gnet.Writer) {
+	w.I64(m.Roleid)
+}
+
+func (m *AddPvpladderChallengeCount) Decode(r *gnet.Reader) error {
+	m.Roleid = r.I64()
+	return r.Err()
+}
+
+type TopTableRefreshNotify struct {
+	TopTypeMask int32
+}
+
+func (m *TopTableRefreshNotify) Encode(w *gnet.Writer) {
+	w.I32(m.TopTypeMask)
+}
+
+func (m *TopTableRefreshNotify) Decode(r *gnet.Reader) error {
+	m.TopTypeMask = r.I32()
 	return r.Err()
 }

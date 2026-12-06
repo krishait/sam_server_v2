@@ -447,13 +447,17 @@ func (s *Server) handleQueryNewNotify(p *PeerConn, body []byte) {
 }
 
 func (s *Server) handleGetIntimeTop(p *PeerConn, body []byte) {
+	if s.tops != nil {
+		s.tops.HandleGetIntimeTop(s, p, body)
+		return
+	}
 	var msg uproto.GetIntimeTop
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
 	_ = p.SendProto(uproto.TypeGetIntimeTopRe, &uproto.GetIntimeTopRe{
 		TID:        msg.TID,
-		SelfRank:   -1,
+		SelfRank:   0,
 		UclientSid: msg.UclientSid,
 		MaxSize:    0,
 		PageID:     msg.PageID,

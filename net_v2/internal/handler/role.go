@@ -201,6 +201,10 @@ func (h *Handler) onGetRole(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, e
 		res.Retcode = uproto.ErrSuccess
 		return nil
 	})
+	if res.Retcode == uproto.ErrSuccess && (req.DataMask&0x08) != 0 {
+		topInfo := buildDBUpdateTopInfo(req.Key.Id, &res.Value.Detail)
+		h.Send2Ctrl(uproto.TypeDBUpdateTopInfo, encodeMsg(&topInfo))
+	}
 	return encodeMsg(&res), nil
 }
 
@@ -323,7 +327,71 @@ func (h *Handler) onPutRole(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, e
 			res.Retcode = uproto.ErrDBUnknown
 		}
 	}
+	if res.Retcode == uproto.ErrSuccess {
+		topInfo := buildDBUpdateTopInfo(req.Key.Id, &req.Value.Detail)
+		h.Send2Ctrl(uproto.TypeDBUpdateTopInfo, encodeMsg(&topInfo))
+	}
 	return encodeMsg(&res), nil
+}
+
+func buildDBUpdateTopInfo(roleID int64, det *uproto.RoleDetail) uproto.DBUpdateTopInfo {
+	var pkHours uint32
+	if det.PkValue > 0 {
+		pkHours = (det.PkValue + 3599) / 3600
+	}
+	var campRepu uint32
+	if det.CampRepu > 0 {
+		campRepu = uint32(det.CampRepu)
+	}
+	var horcruxFV uint32
+	if det.HorcruxFightValue > 0 {
+		horcruxFV = uint32(det.HorcruxFightValue)
+	}
+	var unlockHorcrux uint32
+	if det.UnlockHorcruxCnt > 0 {
+		unlockHorcrux = uint32(det.UnlockHorcruxCnt)
+	}
+	var towerNum uint32
+	var towerTime int32
+	// TowerData: int8 version + 3x int32 + uint32 tower_num + optional int32 tower_time (little-endian).
+	if len(det.TowerData) >= 17 {
+		towerNum = binary.LittleEndian.Uint32(det.TowerData[13:17])
+		if towerNum > 0 && len(det.TowerData) >= 21 {
+			towerTime = int32(binary.LittleEndian.Uint32(det.TowerData[17:21]))
+		}
+	}
+	var milFV, bigRank, smallRank uint32
+	if len(det.MilitaryRankData) >= 12 {
+		milFV = binary.LittleEndian.Uint32(det.MilitaryRankData[0:4])
+		bigRank = binary.LittleEndian.Uint32(det.MilitaryRankData[4:8])
+		smallRank = binary.LittleEndian.Uint32(det.MilitaryRankData[8:12])
+	}
+	return uproto.DBUpdateTopInfo{
+		Roleid:             roleID,
+		Level:              det.Level,
+		Exp:                det.Exp,
+		FightValue:         det.FightValue,
+		EquipFightValue:    det.EquipFightValue,
+		SkillFightValue:    det.SkillFightValue,
+		MountFightValue:    det.MountFightValue,
+		WingFightValue:     det.WingFightValue,
+		ServantFightValue:  det.ServantFightValue,
+		UnlockMountCnt:     det.UnlockMountCnt,
+		UnlockWingCnt:      det.UnlockWingCnt,
+		ServantSummonCnt:   det.ServantSummonCnt,
+		Prof:               det.Prof,
+		PkValue:            pkHours,
+		Achievement:        det.AchievementPoint,
+		SpreadRepu:         det.SpreadRepu,
+		CampRepu:           campRepu,
+		TowerNum:           towerNum,
+		TowerTime:          towerTime,
+		HorcruxFightValue:  horcruxFV,
+		UnlockHorcruxCnt:   unlockHorcrux,
+		MilitaryFightValue: milFV,
+		BigMilitaryRank:    bigRank,
+		SmallMilitaryRank:  smallRank,
+	}
 }
 
 func (h *Handler) onGetRoleBase(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {

@@ -118,6 +118,10 @@ func TestReplayServer2Capture(t *testing.T) {
 
 		if c.Kind == "protocol" {
 			if c.Dir == "s2c" {
+				// Skip asynchronous DBUpdateTopInfo pushes that were not included in the capture slice.
+				for len(sess.sent) > 0 && sess.sent[0].ptype == uproto.TypeDBUpdateTopInfo && c.TypeID != uproto.TypeDBUpdateTopInfo {
+					sess.sent = sess.sent[1:]
+				}
 				// Server-pushed notification (e.g. ChargeAwardNotify triggered by GetChargeAwardInfo)
 				if len(sess.sent) == 0 {
 					t.Fatalf("line %d (%s): expected server-pushed frame, got none", lineNo, c.Name)

@@ -1997,3 +1997,332 @@ func TestLeagueFullLifecycle(t *testing.T) {
 	default:
 	}
 }
+
+func TestRankingsAndPvpLadder(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "rank_test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	now := int32(time.Now().Unix())
+	uid1, uid2 := "rank_u1", "rank_u2"
+	r1ID, r2ID := int64(10001), int64(10002)
+	r1Name := uproto.EncodeUTF16LE("AlphaKnight")
+	r2Name := uproto.EncodeUTF16LE("BetaMage")
+	guildID := int64(65539)
+	guildName := uproto.EncodeUTF16LE("StarOrder")
+
+	tower1 := make([]byte, 21)
+	binary.LittleEndian.PutUint32(tower1[13:17], 8)
+	binary.LittleEndian.PutUint32(tower1[17:21], 45)
+	mil1 := make([]byte, 12)
+	binary.LittleEndian.PutUint32(mil1[0:4], 900)
+	binary.LittleEndian.PutUint32(mil1[4:8], 3)
+	binary.LittleEndian.PutUint32(mil1[8:12], 2)
+
+	rep := make([]byte, 24)
+	binary.BigEndian.PutUint32(rep[4:8], 4)
+	binary.BigEndian.PutUint32(rep[12:16], 420) // reputation[1]
+
+	err = st.WriteTx(func(tx *store.Tx) error {
+		for _, r := range []struct {
+			uid  string
+			id   int64
+			name []byte
+			lvl  uint8
+			prof uint8
+			fv   uint32
+		}{
+			{uid1, r1ID, r1Name, 45, 1, 50000},
+			{uid2, r2ID, r2Name, 50, 2, 75000},
+		} {
+			if err := tx.Put("account", uproto.KeyOctets([]byte(r.uid)), encodeMsgForTest(&uproto.Account{
+				Rolelist:   []int64{r.id},
+				CreateTime: now,
+			})); err != nil {
+				return err
+			}
+			if err := tx.Put("base", uproto.KeyI64(r.id), encodeMsgForTest(&uproto.RoleBase{
+				Const0:     1,
+				Id:         r.id,
+				Name:       r.name,
+				Accountid:  []byte(r.uid),
+				CreateTime: now,
+				LeagueId:   guildID,
+				Status:     uproto.BaseStatusDefault,
+			})); err != nil {
+				return err
+			}
+			det := &uproto.RoleDetail{
+				Const0:     1,
+				Id:         r.id,
+				Level:      r.lvl,
+				Prof:       r.prof,
+				Exp:        99999,
+				FightValue: r.fv,
+				PkValue:    3700,
+			}
+			if r.id == r1ID {
+				det.TowerData = tower1
+				det.MilitaryRankData = mil1
+			}
+			if err := tx.Put("detail", uproto.KeyI64(r.id), encodeMsgForTest(det)); err != nil {
+				return err
+			}
+		}
+		if err := tx.Put("leaguename", uproto.KeyOctets(guildName), uproto.KeyI64(guildID)); err != nil {
+			return err
+		}
+		return tx.Put("league", uproto.KeyI64(guildID), encodeMsgForTest(&uproto.LeagueInfo{
+			LeagueId:   guildID,
+			LeagueName: guildName,
+			Level:      3,
+			ChairmanId: r1ID,
+			Reputation: rep,
+			Members: []uproto.LeagueMemberInfo{{
+				Roleid: r1ID,
+				Name:   r1Name,
+				Caste:  5,
+				Level:  45,
+			}},
+		}))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dbLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbAddr := dbLn.Addr().String()
+	_ = dbLn.Close()
+	dbSrv := &gnetsrv.Server{Disp: handler.New(config.Default(), st), MaxFrame: 16 << 20}
+	if err := dbSrv.Listen(dbAddr); err != nil {
+		t.Fatal(err)
+	}
+	defer dbSrv.Close()
+
+	cCfg := DefaultConfig()
+	cCfg.CtrlListen = "127.0.0.1:0"
+	cCfg.LineListen = "127.0.0.1:0"
+	cCfg.DBAddr = dbAddr
+	cCfg.QueryAddr = ""
+	cCfg.BillingAddr = ""
+	cCfg.HestiaAddr = ""
+	ctrlSrv := NewServer(cCfg, NewPermissiveAuthChecker())
+	if err := ctrlSrv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer ctrlSrv.Close()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		ctrlSrv.tops.mu.RLock()
+		loaded := ctrlSrv.tops.loaded
+		ctrlSrv.tops.mu.RUnlock()
+		if _, ok := ctrlSrv.leagues.Get(guildID); ok && loaded {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	gateRaw, err := net.Dial("tcp", ctrlSrv.gates.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gateRaw.Close()
+	gateConn := newPeerConn("mock-gate", 1, gateRaw)
+
+	gsRaw, err := net.Dial("tcp", ctrlSrv.lines.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gsRaw.Close()
+	gsConn := newPeerConn("mock-gs", 1, gsRaw)
+
+	topReCh := make(chan uproto.GetIntimeTopRe, 16)
+	pvpSpecCh := make(chan uproto.GetPvpTopSpecRe, 8)
+	pvpRecCh := make(chan uproto.GetPvpladderRecordRe, 8)
+	pvpEvCh := make(chan uproto.PvpLadderEventNotify, 8)
+	go readPeerFrames(gateConn, func(tid uint32, payload []byte) {
+		switch tid {
+		case uproto.TypeGetIntimeTopRe:
+			var m uproto.GetIntimeTopRe
+			if decodeProto(payload, &m) == nil {
+				topReCh <- m
+			}
+		case uproto.TypeGetPvpTopSpecRe:
+			var m uproto.GetPvpTopSpecRe
+			if decodeProto(payload, &m) == nil {
+				pvpSpecCh <- m
+			}
+		case uproto.TypeGetPvpladderRecordRe:
+			var m uproto.GetPvpladderRecordRe
+			if decodeProto(payload, &m) == nil {
+				pvpRecCh <- m
+			}
+		case uproto.TypePvpLadderEventNotify:
+			var m uproto.PvpLadderEventNotify
+			if decodeProto(payload, &m) == nil {
+				pvpEvCh <- m
+			}
+		}
+	})
+
+	go readPeerFrames(gsConn, func(tid uint32, payload []byte) {
+		if uproto.IsRPC(tid) && len(payload) >= 4 {
+			rawXID := binary.BigEndian.Uint32(payload[:4])
+			if (rawXID & gnet.RPCRequestBit) == 0 {
+				gsConn.resolveRPC(rawXID, payload[4:])
+			}
+		}
+	})
+
+	_ = gateConn.SendProto(uproto.TypeConfigGateRe, &uproto.ConfigGateRe{GateVersion: 17859})
+	_ = gsConn.SendProto(uproto.TypeLineRegister, &uproto.LineRegister{ID: 1, Attr: 0, PlayerLimit: 3000})
+	var gatePeer *PeerConn
+	for deadline := time.Now().Add(2 * time.Second); gatePeer == nil && time.Now().Before(deadline); {
+		ctrlSrv.gates.mu.RLock()
+		for _, p := range ctrlSrv.gates.gates {
+			gatePeer = p
+			break
+		}
+		ctrlSrv.gates.mu.RUnlock()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if gatePeer == nil {
+		t.Fatal("gatePeer not registered")
+	}
+
+	// Mark both roles online on gate 1 / line 1.
+	ctrlSrv.acct.Put(&AccountSession{AccountID: []byte(uid1), AccountKey: uid1, GateSID: gatePeer.sid, GateID: 1, UclientSid: 101})
+	ctrlSrv.acct.Put(&AccountSession{AccountID: []byte(uid2), AccountKey: uid2, GateSID: gatePeer.sid, GateID: 1, UclientSid: 102})
+	ctrlSrv.roles.SetOnline(&OnlineRole{RoleID: r1ID, AccountID: []byte(uid1), AccountKey: uid1, GateSID: gatePeer.sid, GateID: 1, UclientSid: 101, LineID: 1, Name: r1Name, Level: 45, VipLevel: 2, Prof: 1})
+	ctrlSrv.roles.SetOnline(&OnlineRole{RoleID: r2ID, AccountID: []byte(uid2), AccountKey: uid2, GateSID: gatePeer.sid, GateID: 1, UclientSid: 102, LineID: 1, Name: r2Name, Level: 50, VipLevel: 4, Prof: 2})
+
+	// Trigger DB GetRole(DataMask=0x08) for both roles -> handler emits DBUpdateTopInfo (866) to ctrl.
+	dbClient := newReconnectClient("test-db", dbAddr, true, nil, nil, nil)
+	dbClient.Start()
+	defer dbClient.Close()
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline) && !dbClient.Connected(); {
+		time.Sleep(15 * time.Millisecond)
+	}
+	for _, rid := range []int64{r1ID, r2ID} {
+		if _, err := dbClient.CallRPCSync(uproto.TypeGetRole, &uproto.GetRoleReq{Key: uproto.RoleId{Id: rid}, DataMask: 0x08}, 3*time.Second); err != nil {
+			t.Fatalf("GetRole(%d) failed: %v", rid, err)
+		}
+	}
+
+	// Wait until both roles are reflected in level ranking (TID=1).
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+		_ = gateConn.SendProto(uproto.TypeGetIntimeTop, &uproto.GetIntimeTop{Roleid: r1ID, TID: 1, PageID: 0, UclientSid: 101})
+		select {
+		case re := <-topReCh:
+			if re.TID == 1 && len(re.Items) == 2 && re.MaxSize == 2 {
+				goto topsReady
+			}
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	t.Fatal("timed out waiting for DBUpdateTopInfo to populate IntimeTop TID=1")
+topsReady:
+
+	queryTop := func(roleID int64, tid, page int32, sid uint32) uproto.GetIntimeTopRe {
+		t.Helper()
+		_ = gateConn.SendProto(uproto.TypeGetIntimeTop, &uproto.GetIntimeTop{Roleid: roleID, TID: tid, PageID: page, UclientSid: sid})
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+			select {
+			case re := <-topReCh:
+				if re.TID == tid && re.PageID == page {
+					return re
+				}
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		t.Fatalf("timeout waiting GetIntimeTop_Re tid=%d", tid)
+		return uproto.GetIntimeTopRe{}
+	}
+
+	// 1. Level ranking (TID=1): r2 (lvl 50) #1, r1 (lvl 45) #2.
+	t1 := queryTop(r1ID, 1, 0, 101)
+	if t1.SelfRank != 2 || t1.Items[0].Roleid != r2ID || t1.Items[1].Roleid != r1ID {
+		t.Fatalf("unexpected TID=1 ranking: %+v", t1)
+	}
+	// 2. FightValue ranking (TID=2) & snapshot ranking (TID=2002): r2 (75000) #1, r1 (50000) #2.
+	t2 := queryTop(r2ID, 2, 0, 102)
+	if t2.SelfRank != 1 || t2.Items[0].Value != 75000 {
+		t.Fatalf("unexpected TID=2 ranking: %+v", t2)
+	}
+	tSnap := queryTop(r1ID, 2002, 0, 101)
+	if len(tSnap.Items) != 2 || tSnap.SelfRank != 2 {
+		t.Fatalf("unexpected snapshot TID=2002: %+v", tSnap)
+	}
+	// 3. Tower ranking for prof 1 (TID=19) and Military ranking (TID=27).
+	tTower := queryTop(r1ID, 19, 0, 101)
+	if len(tTower.Items) != 1 || tTower.Items[0].Value != 8 || tTower.Items[0].Value2 != -45 {
+		t.Fatalf("unexpected tower TID=19: %+v", tTower)
+	}
+	tMil := queryTop(r1ID, 27, 0, 101)
+	if len(tMil.Items) != 1 || tMil.Items[0].Value != 900 || tMil.Items[0].Show1 != 3 || tMil.Items[0].Show2 != 2 {
+		t.Fatalf("unexpected military TID=27: %+v", tMil)
+	}
+	// 4. League ranking (TID=101): StarOrder with level=3, repu=420, members=1.
+	tGuild := queryTop(r1ID, 101, 0, 101)
+	if tGuild.SelfRank != 1 || len(tGuild.Items) != 1 || tGuild.Items[0].Value != 3 || tGuild.Items[0].Value2 != 420 || tGuild.Items[0].Show1 != 1 {
+		t.Fatalf("unexpected guild TID=101: %+v", tGuild)
+	}
+
+	// 5. GetSnapshotForTitle RPC (mask=0x04) returns non-empty snapshot tables.
+	snapBody, err := gsConn.CallRPCSync(uproto.TypeGetSnapshotForTitle, &uproto.GetSnapshotForTitleReq{TopTypeMask: 0x04}, 2*time.Second)
+	if err != nil {
+		t.Fatalf("GetSnapshotForTitle RPC failed: %v", err)
+	}
+	var snapRes uproto.GetSnapshotForTitleRes
+	if err := decodeProto(snapBody, &snapRes); err != nil || snapRes.Retcode != 0 || len(snapRes.Tables) == 0 {
+		t.Fatalf("unexpected GetSnapshotForTitleRes: %+v err=%v", snapRes, err)
+	}
+
+	// 6. PvPLadder: Cmd=12 -> GetPvpTopSpec_Re (859), then r2 beats r1 (Cmd=10, result=0), verify rank swap + DB record.
+	var data12 [8]byte
+	binary.LittleEndian.PutUint64(data12[:], uint64(r2ID))
+	_ = gsConn.SendProto(uproto.TypePVPLadderCommand, &uproto.PVPLadderCommand{Command: 12, Data: data12[:]})
+	select {
+	case spec := <-pvpSpecCh:
+		if spec.Roleid != r2ID || spec.SelfRank != 2 || len(spec.PosList) == 0 || spec.Items[0].Roleid != r1ID {
+			t.Fatalf("unexpected initial GetPvpTopSpecRe: %+v", spec)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting GetPvpTopSpecRe")
+	}
+
+	var data10 [24]byte
+	binary.LittleEndian.PutUint64(data10[0:8], uint64(r2ID))
+	binary.LittleEndian.PutUint64(data10[8:16], uint64(r1ID))
+	binary.LittleEndian.PutUint32(data10[16:20], 0) // attacker win
+	_ = gsConn.SendProto(uproto.TypePVPLadderCommand, &uproto.PVPLadderCommand{Command: 10, Data: data10[:]})
+	select {
+	case ev := <-pvpEvCh:
+		if ev.Attacker != r2ID || ev.Defender != r1ID || ev.AttackerNewRank != 1 || ev.DefenderNewRank != 2 {
+			t.Fatalf("unexpected PvpLadderEventNotify: %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting PvpLadderEventNotify")
+	}
+
+	tPvp := queryTop(r2ID, 8001, 0, 102)
+	if tPvp.SelfRank != 1 || len(tPvp.Items) != 2 || tPvp.Items[0].Roleid != r2ID || tPvp.Items[1].Roleid != r1ID {
+		t.Fatalf("unexpected PvPLadder TID=8001 after swap: %+v", tPvp)
+	}
+
+	_ = gateConn.SendProto(uproto.TypeGetPvpladderRecord, &uproto.GetPvpladderRecord{Roleid: r2ID, UclientSid: 102})
+	select {
+	case rec := <-pvpRecCh:
+		if rec.Roleid != r2ID || rec.Combo != 1 || len(rec.Events) != 1 || rec.Events[0].Newrank != 1 {
+			t.Fatalf("unexpected GetPvpladderRecordRe: %+v", rec)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting GetPvpladderRecordRe")
+	}
+}

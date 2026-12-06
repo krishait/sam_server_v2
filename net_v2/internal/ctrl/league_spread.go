@@ -326,6 +326,17 @@ func (lm *LeagueManager) Page(pageNum uint32, pageSize int) ([]uproto.LeagueBasi
 	return items, pageTotal
 }
 
+// SnapshotAll returns deep-copied snapshots of all cached leagues.
+func (lm *LeagueManager) SnapshotAll() []uproto.LeagueInfo {
+	lm.mu.RLock()
+	out := make([]uproto.LeagueInfo, 0, len(lm.order))
+	for _, id := range lm.order {
+		out = append(out, cloneLeagueInfo(lm.byID[id]))
+	}
+	lm.mu.RUnlock()
+	return out
+}
+
 // LoadFromDB populates LeagueManager via DBGetAllLeagueInfo RPC pagination
 // and persists any legacy records that lacked required default buffers.
 func (lm *LeagueManager) LoadFromDB(s *Server) {
@@ -363,6 +374,11 @@ func (lm *LeagueManager) LoadFromDB(s *Server) {
 	}
 	for _, lp := range s.lines.Peers() {
 		lm.SyncAllReputationToLine(lp)
+	}
+	if s != nil && s.tops != nil {
+		for _, li := range lm.SnapshotAll() {
+			s.tops.UpdateLeagueTop(s, li)
+		}
 	}
 	if loaded > 0 {
 		log.Printf("ctrl[league] loaded %d leagues from db (upgraded=%d)", loaded, len(toUpgrade))
@@ -703,6 +719,9 @@ func (s *Server) handleGPlayerCreateLeague(p *PeerConn, body []byte) {
 	if dbRes.Retcode == uint32(uproto.ErrSuccess) {
 		normalizeLeagueInfo(&dbRes.LeagueInfo)
 		s.leagues.Put(dbRes.LeagueInfo)
+		if s.tops != nil {
+			s.tops.UpdateLeagueTop(s, dbRes.LeagueInfo)
+		}
 		s.roles.SetLeague(msg.Roleid, dbRes.LeagueInfo.LeagueId, leagueCasteChairman)
 		s.broadcastLeagueReputation(dbRes.LeagueInfo, 0, dbRes.LeagueInfo.Reputation)
 		s.broadcastLeagueReputation(dbRes.LeagueInfo, 1, dbRes.LeagueInfo.IncReputation)
@@ -992,6 +1011,9 @@ func (s *Server) addMemberToLeague(actorRoleID int64, actorUclientSID uint32, li
 		return uproto.LeagueMemberInfo{}, ret
 	}
 	s.leagues.Put(*li)
+	if s.tops != nil {
+		s.tops.UpdateLeagueTop(s, *li)
+	}
 	s.roles.SetLeague(newRoleID, li.LeagueId, leagueCasteMember)
 	s.syncRoleLeagueToGS(newRoleID, li.LeagueId, leagueCasteMember, uint8(li.Level))
 	s.notifyLeagueMembersGate(*li, newRoleID, 0, uproto.TypeLeagueAddMember, func(o *OnlineRole) gnetEncoder {
@@ -1277,6 +1299,9 @@ func (s *Server) handleWithdrawLeague(p *PeerConn, body []byte) {
 			return
 		}
 		s.leagues.Delete(li.LeagueId)
+		if s.tops != nil {
+			s.tops.OnDeleteLeague(li.LeagueId)
+		}
 		s.roles.SetLeague(msg.Roleid, 0, 0)
 		s.syncRoleLeagueToGS(msg.Roleid, 0, 0, 0)
 		re.Retcode = uint32(uproto.ErrSuccess)
@@ -1289,6 +1314,9 @@ func (s *Server) handleWithdrawLeague(p *PeerConn, body []byte) {
 	changes := []uproto.LeagueCasteChange{{Roleid: msg.Roleid, NewCaste: 0}}
 	if ret := s.persistLeagueImmUpdate(msg.Roleid, msg.UclientSid, li, msg.Roleid, changes); ret == uint32(uproto.ErrSuccess) {
 		s.leagues.Put(li)
+		if s.tops != nil {
+			s.tops.UpdateLeagueTop(s, li)
+		}
 		s.roles.SetLeague(msg.Roleid, 0, 0)
 		s.syncRoleLeagueToGS(msg.Roleid, 0, 0, 0)
 		re.Retcode = ret
@@ -1334,6 +1362,9 @@ func (s *Server) handleLeagueExpel(p *PeerConn, body []byte) {
 	changes := []uproto.LeagueCasteChange{{Roleid: msg.TargetPlayerId, NewCaste: 0}}
 	if ret := s.persistLeagueImmUpdate(msg.Roleid, msg.UclientSid, li, msg.TargetPlayerId, changes); ret == uint32(uproto.ErrSuccess) {
 		s.leagues.Put(li)
+		if s.tops != nil {
+			s.tops.UpdateLeagueTop(s, li)
+		}
 		s.roles.SetLeague(msg.TargetPlayerId, 0, 0)
 		s.syncRoleLeagueToGS(msg.TargetPlayerId, 0, 0, 0)
 		if t, okT := s.roles.GetOnline(msg.TargetPlayerId); okT && t.GateSID != 0 {
@@ -1532,6 +1563,9 @@ func (s *Server) handleLeagueUpgrade(p *PeerConn, body []byte) {
 		li.Level++
 		if ret := s.persistLeagueUpdate(li); ret == uint32(uproto.ErrSuccess) {
 			s.leagues.Put(li)
+			if s.tops != nil {
+				s.tops.UpdateLeagueTop(s, li)
+			}
 			for i := range li.Members {
 				s.syncRoleLeagueToGS(li.Members[i].Roleid, li.LeagueId, li.Members[i].Caste, uint8(li.Level))
 			}
@@ -1599,6 +1633,9 @@ func (s *Server) handleGLeagueModifyReputation(body []byte) {
 		li.Reputation = buf
 	}
 	s.leagues.Put(li)
+	if s.tops != nil {
+		s.tops.UpdateLeagueTop(s, li)
+	}
 	s.broadcastLeagueReputation(li, msg.Category, buf)
 	_ = s.persistLeagueUpdate(li)
 }
@@ -1681,6 +1718,9 @@ func (s *Server) handleGPlayerLeagueRename(p *PeerConn, body []byte) {
 	if dbRes.Retcode == uproto.ErrSuccess {
 		normalizeLeagueInfo(&dbRes.LeagueInfo)
 		s.leagues.Put(dbRes.LeagueInfo)
+		if s.tops != nil {
+			s.tops.UpdateLeagueTop(s, dbRes.LeagueInfo)
+		}
 		s.gates.BroadcastProto(uproto.TypeSyncLeagueName, &uproto.SyncLeagueName{
 			Leagueid:   dbRes.LeagueInfo.LeagueId,
 			LeagueName: dbRes.LeagueInfo.LeagueName,

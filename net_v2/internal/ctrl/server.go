@@ -36,6 +36,8 @@ type Server struct {
 	worlds     *WorldManager
 	insts      *InstanceManager
 	leagues    *LeagueManager
+	tops       *IntimeTopManager
+	pvpLadder  *PvpLadderManager
 
 	statsMu     sync.Mutex
 	protoCounts map[uint32]uint64
@@ -57,6 +59,8 @@ func NewServer(cfg Config, auth *AuthChecker) *Server {
 		worlds:      newWorldManager(),
 		insts:       newInstanceManager(),
 		leagues:     newLeagueManager(),
+		tops:        newIntimeTopManager(),
+		pvpLadder:   newPvpLadderManager(),
 		protoCounts: make(map[uint32]uint64),
 		unknownIDs:  make(map[uint32]uint64),
 	}
@@ -98,6 +102,12 @@ func (s *Server) Start() error {
 
 // Close shuts down listeners and outbound clients cleanly.
 func (s *Server) Close() {
+	if s.tops != nil {
+		s.tops.Stop(s)
+	}
+	if s.pvpLadder != nil {
+		s.pvpLadder.FlushToDB(s)
+	}
 	if s.gates != nil {
 		s.gates.Close()
 	}
@@ -322,6 +332,10 @@ func (s *Server) onGateFrame(p *PeerConn, typeID uint32, payload []byte) {
 		s.handlePlatformRegisterInfo(p, payload)
 	case uproto.TypeTokenRefresh:
 		return
+	case uproto.TypeGetPvpladderRecord:
+		if s.pvpLadder != nil {
+			go s.pvpLadder.HandleGetPvpladderRecord(s, p, payload)
+		}
 	default:
 		s.recordUnknown("gate", typeID, len(payload))
 	}
@@ -364,7 +378,12 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 			res := s.commonData.HandleChange(p.sid, &req)
 			_ = p.SendRPCResponse(typeID, rawXID, res)
 		case uproto.TypeGetSnapshotForTitle:
-			_ = p.SendRPCResponse(typeID, rawXID, &uproto.GetSnapshotForTitleRes{Retcode: 0})
+			var req uproto.GetSnapshotForTitleReq
+			if decodeProto(body, &req) == nil && s.tops != nil {
+				_ = p.SendRPCResponse(typeID, rawXID, s.tops.GetSnapshotForTitle(req.TopTypeMask))
+			} else {
+				_ = p.SendRPCResponse(typeID, rawXID, &uproto.GetSnapshotForTitleRes{Retcode: 0})
+			}
 		default:
 			s.recordUnknown("line-rpc", typeID, len(body))
 		}
@@ -427,6 +446,18 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 		go s.handleGLeagueModifyReputation(payload)
 	case uproto.TypeCommonCommand:
 		s.handleCommonCommand(payload)
+	case uproto.TypePVPLadderCommand:
+		if s.pvpLadder != nil {
+			go s.pvpLadder.HandleCommand(s, payload)
+		}
+	case uproto.TypeSyncCurFightValue:
+		if s.pvpLadder != nil {
+			go s.pvpLadder.HandleSyncCurFightValue(s, payload)
+		}
+	case uproto.TypeAddPvpladderChallengeCount:
+		if s.pvpLadder != nil {
+			s.pvpLadder.HandleAddChallengeCount(payload)
+		}
 	case uproto.TypeCommonDataSync:
 		var msg uproto.CommonDataSync
 		if decodeProto(payload, &msg) == nil {
@@ -481,6 +512,8 @@ func (s *Server) onDBConnect(p *PeerConn) {
 	})
 	go s.commonData.LoadFromDB()
 	go s.leagues.LoadFromDB(s)
+	go s.tops.LoadFromDB(s)
+	go s.pvpLadder.LoadFromDB(s)
 }
 
 func (s *Server) onDBFrame(_ *PeerConn, typeID uint32, payload []byte) {
@@ -490,6 +523,14 @@ func (s *Server) onDBFrame(_ *PeerConn, typeID uint32, payload []byte) {
 		return
 	case uproto.TypeChargeAwardNotify:
 		s.handleChargeAwardNotify(payload)
+	case uproto.TypeDBUpdateTopInfo:
+		if s.tops != nil {
+			go s.tops.HandleDBUpdateTopInfo(s, payload)
+		}
+	case uproto.TypeDBUpdateIntimeTop:
+		if s.tops != nil {
+			s.tops.HandleDBUpdateIntimeTop(payload)
+		}
 	default:
 		s.recordUnknown("db", typeID, len(payload))
 	}
