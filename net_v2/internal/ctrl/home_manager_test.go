@@ -162,7 +162,7 @@ func TestHomeIndoorBuyFlow(t *testing.T) {
 	if mg.Retcode != 0 || len(mg.MaidInfoVector) != 1 || mg.MaidInfoVector[0].Tid != 8800 {
 		t.Fatalf("GHomeMaidGet_Re = %+v", mg)
 	}
-	_ = ds.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdG2CHomeActiveMid, P1_64: owner, P2_64: 8800})
+	_ = ds.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdG2CHomeActiveMid, P1_64: 8800, P2_64: owner})
 	fr = waitProtoMatching(t, ds.line, uproto.TypeCommonCommand, func(b []byte) bool {
 		var c uproto.CommonCommand
 		return decodeProto(b, &c) == nil && c.Cmd == commonCmdActiveMaidRe && c.P1_64 == owner

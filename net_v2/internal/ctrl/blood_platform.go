@@ -30,8 +30,8 @@ import (
 //     (PlatformCreateInstance). A refusal or the timeout drops the refuser's
 //     group; the other groups go back to the queue head.
 //
-// Not ported: TeamManager::CreatePlatformTeam (the original makes the packed
-// players one team); open-time limits of the template.
+// The packed players become one platform team (team_platform.go). Not
+// ported: open-time limits of the template.
 
 const (
 	bloodInstanceType   int32 = 10 // DYNAMIC_INSTANCE_CONFIG.type of the blood instance
@@ -451,12 +451,8 @@ func (s *Server) bloodCreateInstance(tid int32, members []uproto.PlatformMemberI
 		req.RoleList = append(req.RoleList, uproto.InstanceRoleInfo{Accountid: m.Accountid, Roleid: m.Roleid, Name: m.Name,
 			Level: m.Level, Prof: m.Prof, Gender: m.Gender, SrcClusterID: m.ClusterID, RandomRegister: m.RandomRegister})
 	}
-	if len(members) > 0 {
-		req.Roleid = members[0].Roleid
-		req.RealCreatorID = members[0].Roleid
-		if s.teams != nil {
-			req.TeamID = s.teams.TeamIDOf(members[0].Roleid)
-		}
+	if s.teams != nil { // TeamManager::CreatePlatformTeam (team_platform.go), roleid 0
+		req.TeamID = s.teams.CreatePlatformTeam(members)
 	}
 	if def := s.ext.blood.Defenders(); len(def) > 0 {
 		w := gnet.NewWriter(1024)

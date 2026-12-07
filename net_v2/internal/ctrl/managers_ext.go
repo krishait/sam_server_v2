@@ -24,8 +24,9 @@ type extManagers struct {
 
 	// 2026-12-07: data_base.bytes templates (gamedata_templ.go)
 	templ  gameTemplates
-	bloodQ *bloodQueue // blood_platform.go
-	home   *homeState  // home_instance.go
+	bloodQ *bloodQueue      // blood_platform.go
+	home   *homeState       // home_instance.go
+	campRw *campRewardState // camp_reward.go
 }
 
 func newExtManagers(s *Server) *extManagers {
@@ -40,6 +41,7 @@ func newExtManagers(s *Server) *extManagers {
 		bg:        newBgState(),
 		bloodQ:    newBloodQueue(),
 		home:      newHomeState(),
+		campRw:    newCampRewardState(),
 	}
 }
 
@@ -94,7 +96,8 @@ func (s *Server) onExtDBConnect() {
 	go s.ext.house.LoadFromDB()
 	go s.ext.blood.LoadFromDB()
 	go s.sendTemplRegister() // spread / VIP / home limits for the DB (gamedata_templ.go)
-	s.onBgDBConnect() // bans, deleted/renamed roles (background_ext.go)
+	s.onBgDBConnect()        // bans, deleted/renamed roles (background_ext.go)
+	go s.campRewardStart()   // weekly camp reward / clear (camp_reward.go)
 }
 
 // onExtRenameRole updates names kept by the extra managers (tower records).

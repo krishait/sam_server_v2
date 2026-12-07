@@ -1112,6 +1112,8 @@ func (s *Server) handleCentralCommonFrame(src string, p *PeerConn, typeID uint32
 		go s.camp.HandleInitCentralCampInfoRe(payload)
 	case uproto.TypeSyncCentralCampInfo:
 		s.camp.HandleSyncCentralCampInfo(payload)
+	case uproto.TypeSyncClearDBToSrc:
+		go s.campHandleSyncClearDBToSrc(payload) // camp_reward.go
 	case uproto.TypeJoinCampToCentral:
 		go s.camp.HandleJoinCampToCentral(p, payload)
 	case uproto.TypeJoinCampToCentralRe:

@@ -52,6 +52,7 @@ type TeamInfo struct {
 	InstTemplID     int32
 	InstTaskID      uint32
 	InstMembers     map[int64]bool
+	PlatformMembers []int64 // packed players of a platform team (team_platform.go)
 }
 
 func (t *TeamInfo) hasMember(roleID int64) bool {
@@ -703,6 +704,7 @@ func (tm *TeamManager) removeMemberLocked(t *TeamInfo, leaverID int64, reason in
 	delete(t.OfflineSince, leaverID)
 	delete(t.InstMembers, leaverID)
 	delete(tm.roleTeam, leaverID)
+	t.removePlatformMember(leaverID) // team_platform.go
 
 	oldLeader := t.LeaderID
 	leaderChanged := false

@@ -21,7 +21,7 @@ import (
 //   - CommonCommand 11 home_decorate {p1_64 owner, p1 on/off} -> reply
 //     CommonCommand 9 {owner, 0, ret, flag}; while on, visitors get 493 on
 //     enter (InstanceManager::EnterHome IsDecorating).
-//   - CommonCommand 12 home_active_maid {p1_64 owner, p2_64 tid} ->
+//   - CommonCommand 12 home_active_maid {p1_64 tid, p2_64 owner} ->
 //     DBHomeMaidActive -> CommonCommand 11 {owner, tid, index, ret}.
 //
 // Gift bags, mines, landmark activation, inventory and debug: home_gift.go.
@@ -164,7 +164,11 @@ func (s *Server) homeDecorHandleFrame(p *PeerConn, typeID uint32, body []byte) b
 // which is the owner's line: the owner is the one decorating / in the home).
 func (s *Server) homeDecorCommonCommand(msg *uproto.CommonCommand) bool {
 	line := int32(0)
-	if o, ok := s.roles.GetOnline(msg.P1_64); ok {
+	role := msg.P1_64
+	if msg.Cmd == commonCmdG2CHomeActiveMid {
+		role = msg.P2_64 // g2c_home_active_maid: HomeActiveMaid(tid = p1_64, owner = p2_64)
+	}
+	if o, ok := s.roles.GetOnline(role); ok {
 		line = o.LineID
 	}
 	switch msg.Cmd {
@@ -185,7 +189,7 @@ func (s *Server) homeDecorCommonCommand(msg *uproto.CommonCommand) bool {
 		}
 		s.homeCC(line, commonCmdDecorateRe, owner, 0, ret, flag)
 	case commonCmdG2CHomeActiveMid:
-		go s.homeActiveMaid(line, msg.P1_64, int32(msg.P2_64))
+		go s.homeActiveMaid(line, msg.P2_64, int32(msg.P1_64))
 	default:
 		return false
 	}
@@ -223,18 +227,19 @@ func (s *Server) homeFurnitureBuy(p *PeerConn, body []byte) {
 		reply(ret, msg.Vdata, nil)
 		return
 	}
-	defer s.homeUnlockOwned(k, msg.Roleid)
 	var res uproto.DBHomeFurnitureBuyRes
 	if s.homeDBCall(uproto.TypeDBHomeFurnitureBuy, &uproto.DBHomeFurnitureBuyReq{Roleid: msg.Roleid, FurnitureInfoVector: msg.FurnitureInfoVector,
 		Price: msg.Price, Cash: msg.Cash, HomeCoin: msg.HomeCoin, Mixtures: msg.Mixtures, WorldId: k.world, HouseId: k.id, Vdata: msg.Vdata}, &res) != 0 {
+		s.homeUnlockOwned(k, msg.Roleid)
 		reply(2, msg.Vdata, nil)
 		return
 	}
-	reply(int32(res.Retcode), res.Vdata, res.FurnitureInfoVector)
 	if res.Retcode == 0 {
 		s.homeSyncFurniture(msg.Roleid, res.FurnitureInfoVector)
 		s.homeUpdateLivable(k, res.LivableValue, res.ComfortLevel)
 	}
+	s.homeUnlockOwned(k, msg.Roleid)
+	reply(int32(res.Retcode), res.Vdata, res.FurnitureInfoVector)
 }
 
 func (s *Server) homeFurniturePut(p *PeerConn, body []byte) {
@@ -250,17 +255,18 @@ func (s *Server) homeFurniturePut(p *PeerConn, body []byte) {
 		reply(ret)
 		return
 	}
-	defer s.homeUnlockOwned(k, msg.Roleid)
 	var res uproto.DBHomeFurniturePutRes
 	if s.homeDBCall(uproto.TypeDBHomeFurniturePut, &uproto.DBHomeFurniturePutReq{Roleid: msg.Roleid, FurnitureInfoVector: msg.FurnitureInfoVector,
 		WorldId: k.world, HouseId: k.id}, &res) != 0 {
+		s.homeUnlockOwned(k, msg.Roleid)
 		reply(2)
 		return
 	}
-	reply(res.Retcode)
 	if res.Retcode == 0 {
 		s.homeUpdateLivable(k, res.LivableValue, res.ComfortLevel)
 	}
+	s.homeUnlockOwned(k, msg.Roleid)
+	reply(res.Retcode)
 }
 
 func (s *Server) homeFurnitureUpgrade(p *PeerConn, body []byte) {
@@ -278,21 +284,22 @@ func (s *Server) homeFurnitureUpgrade(p *PeerConn, body []byte) {
 		reply(ret, msg.Vdata, msg.FurnitureInfo)
 		return
 	}
-	defer s.homeUnlockOwned(k, msg.Roleid)
 	var res uproto.DBHomeFurnitureUpgradeRes
 	if s.homeDBCall(uproto.TypeDBHomeFurnitureUpgrade, &uproto.DBHomeFurnitureUpgradeReq{Roleid: msg.Roleid, FurnitureInfo: msg.FurnitureInfo,
 		DeleteId: msg.Preindex, FirstLocation: msg.FirstLocation, SecondLocation: msg.SecondLocation,
 		FirstMaterialId: uint32(msg.FirstMaterialId), FirstMaterialCount: msg.FirstMaterialCount,
 		SecondMaterialId: uint32(msg.SecondMaterialId), SecondMaterialCount: msg.SecondMaterialCount,
 		WorldId: k.world, HouseId: k.id, Vdata: msg.Vdata}, &res) != 0 {
+		s.homeUnlockOwned(k, msg.Roleid)
 		reply(2, msg.Vdata, msg.FurnitureInfo)
 		return
 	}
-	reply(int32(res.Retcode), res.Vdata, res.FurnitureInfo)
 	if res.Retcode == 0 {
 		s.homeSyncFurniture(msg.Roleid, []uproto.FurnitureInfo{res.FurnitureInfo})
 		s.homeUpdateLivable(k, res.LivableValue, res.ComfortLevel)
 	}
+	s.homeUnlockOwned(k, msg.Roleid)
+	reply(int32(res.Retcode), res.Vdata, res.FurnitureInfo)
 }
 
 func (s *Server) homeMaidGet(p *PeerConn, body []byte) {
@@ -308,14 +315,15 @@ func (s *Server) homeMaidGet(p *PeerConn, body []byte) {
 		reply(homeRetLocked, msg.Vdata, nil)
 		return
 	}
-	defer s.unlockHomeInstance(msg.Roleid)
 	var res uproto.DBHomeMaidGetRes
 	maids := []uproto.MaidInfo{{Tid: msg.Tid}}
 	if s.homeDBCall(uproto.TypeDBHomeMaidGet, &uproto.DBHomeMaidGetReq{Roleid: msg.Roleid, MaidInfoVector: maids, Price: msg.Price,
 		Cash: msg.Cash, HomeCoin: msg.HomeCoin, Vdata: msg.Vdata}, &res) != 0 {
+		s.unlockHomeInstance(msg.Roleid)
 		reply(2, msg.Vdata, nil)
 		return
 	}
+	s.unlockHomeInstance(msg.Roleid)
 	reply(int32(res.Retcode), res.Vdata, res.MaidInfoVector)
 }
 
@@ -341,13 +349,12 @@ func (s *Server) homeIndoorUpdate(p *PeerConn, body []byte) {
 		reply(ret, msg.Vdata)
 		return
 	}
-	defer s.homeUnlockOwned(k, msg.Roleid)
 	var res uproto.DBIndoorUpdateRes
 	if s.homeDBCall(uproto.TypeDBIndoorUpdate, &uproto.DBIndoorUpdateReq{Roleid: msg.Roleid, HomeType: msg.HomeType, Tid: ind.id, Vdata: msg.Vdata}, &res) != 0 {
+		s.homeUnlockOwned(k, msg.Roleid)
 		reply(2, msg.Vdata)
 		return
 	}
-	reply(res.Result, res.Vdata)
 	if res.Result == 0 {
 		s.homeSetRoleIndoor(msg.Roleid, ind.id)
 		m.mu.Lock()
@@ -358,6 +365,10 @@ func (s *Server) homeIndoorUpdate(p *PeerConn, body []byte) {
 		}
 		m.mu.Unlock()
 		s.homeUpdateLivable(k, res.Livable, res.ComfortLevel)
+	}
+	s.homeUnlockOwned(k, msg.Roleid)
+	reply(res.Result, res.Vdata)
+	if res.Result == 0 {
 		go s.homeSyncHost(msg.Roleid, -1)
 	}
 }

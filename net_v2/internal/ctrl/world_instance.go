@@ -688,6 +688,15 @@ func (s *Server) handleInstanceCreateRequest(p *PeerConn, body []byte) {
 	if msg.From == 0 && msg.Roleid > 0 {
 		sendToCreatorLine(uproto.TypeInstanceCreateRe, re)
 	}
+	if msg.From == 1 && msg.TeamID > 0 && s.teams != nil && s.teams.IsPlatformTeam(msg.TeamID) {
+		// platform team (blood): members join the team and enter (team_platform.go)
+		if re.Retcode == 0 && re.InstanceID > 0 {
+			s.teams.OnPlatformInstanceCreate(msg.TeamID, targetLine, re.InstanceID, msg.TID)
+		} else {
+			s.teams.DropPlatformTeam(msg.TeamID)
+		}
+		return
+	}
 	if re.Retcode == 0 && re.InstanceID > 0 {
 		reason := int32(10)
 		if (hasTempl && templ.InstanceType == 5) || msg.WorldType == 5 {
@@ -878,6 +887,7 @@ func (s *Server) handleInstanceLeave(p *PeerConn, body []byte) {
 func (s *Server) handleInstanceDestroy(body []byte) {
 	var msg uproto.InstanceDestroy
 	if decodeProto(body, &msg) == nil && msg.InstanceID > 0 {
+		s.platformTeamInstanceGone(msg.InstanceID) // team_platform.go
 		s.insts.RemoveActive(msg.InstanceID)
 		s.homeOnInstanceGone(msg.InstanceID) // home_instance.go
 	}
@@ -886,6 +896,7 @@ func (s *Server) handleInstanceDestroy(body []byte) {
 func (s *Server) handleInstanceStatusSync(body []byte) {
 	var msg uproto.InstanceStatusSync
 	if decodeProto(body, &msg) == nil && msg.Status == 0 && msg.InstanceID > 0 {
+		s.platformTeamInstanceGone(msg.InstanceID) // team_platform.go
 		s.insts.RemoveActive(msg.InstanceID)
 		s.homeOnInstanceGone(msg.InstanceID) // home_instance.go
 	}

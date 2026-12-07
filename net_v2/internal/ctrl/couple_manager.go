@@ -617,15 +617,17 @@ func (m *CoupleManager) HandleRemoveEngagement(gatePeer *PeerConn, body []byte) 
 		reply(uproto.ErrDBDecode)
 		return
 	}
-	reply(dbRes.Retcode)
 	if dbRes.Retcode == uproto.ErrSuccess {
 		if handle == coupleHandleConfirmRemoveEng {
 			m.removeCache(cm.MarryId)
 		} else {
 			m.putCache(dbRes.Member)
 		}
+		reply(dbRes.Retcode)
 		m.syncToBoth(&dbRes.Member, handle)
+		return
 	}
+	reply(dbRes.Retcode)
 }
 
 // HandleDivorce handles Gate->Ctrl Divorce (888). Run in goroutine.

@@ -1,6 +1,7 @@
 package ctrl
 
 import (
+	"encoding/binary"
 	"fmt"
 	"os"
 	"testing"
@@ -84,6 +85,19 @@ func TestBloodQueueLocal(t *testing.T) {
 	if ia.WaitTeamID != ib.WaitTeamID || len(ia.MemberList) != 2 {
 		t.Fatalf("invites %+v / %+v", ia, ib)
 	}
+	// A is in a normal team with C and D; entering the blood instance moves
+	// A into the platform team (TeamInfo::OnPlatformInstanceCreate)
+	tm := ds.ctrl.teams
+	tm.mu.Lock()
+	oldTeam := &TeamInfo{ID: 991, LeaderID: ps[0].role, Members: []int64{ps[0].role, ps[2].role, ps[3].role},
+		MemberSnapshots: map[int64]uproto.TeamMember{}, MemberStatus: map[int64]uproto.TeamMemberInfo{},
+		OfflineSince: map[int64]time.Time{}, InstMembers: map[int64]bool{}}
+	tm.teams[991] = oldTeam
+	for _, id := range oldTeam.Members {
+		tm.roleTeam[id] = 991
+	}
+	tm.mu.Unlock()
+
 	for _, p := range ps[:2] {
 		_ = ds.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{Roleid: p.role, PlatformType: PlatformTypeBlood, TID: 777, WaitTeamID: ia.WaitTeamID, UclientSid: p.usid})
 	}
@@ -92,9 +106,43 @@ func TestBloodQueueLocal(t *testing.T) {
 	if err := decodeProto(cf.payload[4:], &cr); err != nil { // rpc: xid first
 		t.Fatal(err)
 	}
-	if cr.PlatformType != PlatformTypeBlood || cr.WorldType != bloodWorldType || cr.TID != 777 || len(cr.RoleList) != 2 || cr.From != 1 {
+	if cr.PlatformType != PlatformTypeBlood || cr.WorldType != bloodWorldType || cr.TID != 777 || len(cr.RoleList) != 2 || cr.From != 1 ||
+		cr.CreatorID != 0 || cr.TeamID == 0 || !tm.IsPlatformTeam(cr.TeamID) {
 		t.Fatalf("InstanceCreateReq = %+v", cr)
 	}
+	_ = ds.line.pc.SendRPCResponse(uproto.TypeInstanceCreate, binary.BigEndian.Uint32(cf.payload[:4]), &uproto.InstanceCreateRes{Retcode: 0, InstanceID: 5151})
+	for _, p := range ps[:2] {
+		fr := waitProtoMatching(t, ds.line, uproto.TypePlayerChangeLine, func(b []byte) bool {
+			var c uproto.PlayerChangeLine
+			return decodeProto(b, &c) == nil && c.Roleid == p.role
+		})
+		var c uproto.PlayerChangeLine
+		_ = decodeProto(fr.payload, &c)
+		if c.Reason != platformEnterReason || c.WorldPos.WorldID != 5151 || c.WorldTid != 777 {
+			t.Fatalf("PlayerChangeLine = %+v", c)
+		}
+	}
+	tm.mu.RLock()
+	pt := tm.teams[cr.TeamID]
+	gotA, gotB := tm.roleTeam[ps[0].role], tm.roleTeam[ps[1].role]
+	oldMembers := len(oldTeam.Members)
+	ptType, ptMembers, ptInst := pt.TeamType, len(pt.Members), pt.InstID
+	tm.mu.RUnlock()
+	if gotA != cr.TeamID || gotB != cr.TeamID || ptType != teamTypePlatform || ptMembers != 2 || ptInst != 5151 || oldMembers != 2 {
+		t.Fatalf("platform team: A %d B %d type %d members %d inst %d old team %d", gotA, gotB, ptType, ptMembers, ptInst, oldMembers)
+	}
+	// instance closed: the platform team becomes a normal team
+	ds.ctrl.handleInstanceDestroy(encodeMsgLocal(&uproto.InstanceDestroy{InstanceID: 5151}))
+	tm.mu.RLock()
+	ptType, ptPlat := pt.TeamType, len(pt.PlatformMembers)
+	tm.mu.RUnlock()
+	if ptType != 0 || ptPlat != 0 {
+		t.Fatalf("after close: type %d platform members %d", ptType, ptPlat)
+	}
+	// C and D are no longer in the old team for the rest of the test
+	tm.mu.Lock()
+	tm.dismissLocked(oldTeam, 2)
+	tm.mu.Unlock()
 
 	// second pair: C refuses, D goes back to the queue
 	register(ps[2])
