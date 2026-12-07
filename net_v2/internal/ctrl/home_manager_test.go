@@ -25,6 +25,8 @@ func TestHomeIndoorBuyFlow(t *testing.T) {
 		tmpl.HomeTemplate.IndoorConfigVector = append(tmpl.HomeTemplate.IndoorConfigVector,
 			uproto.IndoorConfig{Type: i, WeeklyMaintainMoney: 10, Tid: []int32{0, 0, 0, 0, 0, 0, 0}, Area: 100})
 	}
+	tmpl.HomeTemplate.HomeOwnerStoreLimit = 10
+	tmpl.HomeTemplate.LivableConfigMap = []uproto.Pair_int32_LivableConfig{{Key: 0, Val: uproto.LivableConfig{LivablePoint: -1, GiftbagRefreshLimit: 5}}}
 	if err := ds.ctrl.db.SendProto(uproto.TypeDBTemplRegister, &tmpl); err != nil {
 		t.Fatal(err)
 	}
@@ -180,6 +182,8 @@ func TestHomeIndoorBuyFlow(t *testing.T) {
 		t.Fatalf("decorate CC = %+v", cc)
 	}
 
+	homeGiftSteps(t, ds, owner, k)
+
 	// takeback after 28 days without maintenance: house back to free
 	m.mu.Lock()
 	hi := m.houses[k]
@@ -202,6 +206,7 @@ func TestHomeIndoorBuyFlow(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	homeLandmarkSteps(t, ds, owner)
 }
 
 // TestHomeRefundMath checks the auction revoke fee split (UpdateHouseInfo 1->0).

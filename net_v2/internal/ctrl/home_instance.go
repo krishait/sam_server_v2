@@ -134,7 +134,7 @@ func (s *Server) homeCommonCommand(p *PeerConn, body []byte) bool {
 	case commonCmdCloseHome:
 		s.homeClose(msg.P1_64, uint32(msg.P2_64), s.lines.LineIDForPeer(p))
 	default:
-		return false
+		return s.homeGiftCommonCommand(p, &msg) // home_gift.go: 13..19
 	}
 	return true
 }

@@ -24,10 +24,10 @@ import (
 //   - CommonCommand 12 home_active_maid {p1_64 owner, p2_64 tid} ->
 //     DBHomeMaidActive -> CommonCommand 11 {owner, tid, index, ret}.
 //
-// Not ported: gift bags / mines (CommonCommand 16..19, DBHomeGiftUpdate),
-// landmark activation (15), inventory query (13), home debug (14), the
-// furniture config checks done by ctrl before the DB call (livable point,
-// special furniture). GS sends the prices; the DB takes the payment.
+// Gift bags, mines, landmark activation, inventory and debug: home_gift.go.
+// Not ported: the furniture config checks done by ctrl before the DB call
+// (livable point, special furniture). GS sends the prices; the DB takes the
+// payment.
 
 const (
 	homeRetDecorating int32 = 493 // 0x1ed

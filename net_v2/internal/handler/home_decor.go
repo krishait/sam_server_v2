@@ -30,6 +30,7 @@ func (h *Handler) registerHomeDecor() {
 	h.rpcHandlers[uproto.TypeDBHomeMaidGet] = h.onDBHomeMaidGet
 	h.rpcHandlers[uproto.TypeDBHomeMaidActive] = h.onDBHomeMaidActive
 	h.rpcHandlers[uproto.TypeDBIndoorUpdate] = h.onDBIndoorUpdate
+	h.registerHomeGift() // home_gift.go
 }
 
 func nextFurnitureIndex(hi *uproto.HomeInstance) int32 {
