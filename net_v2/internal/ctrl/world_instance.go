@@ -609,6 +609,10 @@ func (s *Server) handleInstanceCreateRequest(p *PeerConn, body []byte) {
 		}
 	}
 
+	if !s.pvpLadderInstanceParam(&msg, sendToCreatorLine) { // pvpladder_instance.go
+		return
+	}
+
 	targetLine, worldTid := s.insts.PickHostLine(msg.TID, s.lines)
 	if targetLine <= 0 {
 		if msg.From == 0 && msg.Roleid > 0 {

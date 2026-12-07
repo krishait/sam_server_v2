@@ -58,6 +58,8 @@ type PlatformManager struct {
 	roleRegs     map[int64][]queueKey
 	waitTeams    map[int64]*platformWaitTeam
 	roleWaitTeam map[int64]int64
+
+	battle battleRegs // battlefield / chaos war registered on the central server (platform_battle.go)
 }
 
 func newPlatformManager(srv *Server) *PlatformManager {
@@ -225,6 +227,9 @@ func (m *PlatformManager) HandleRegister(p *PeerConn, body []byte) {
 	if m.srv.bloodHandleRegister(p, &msg) { // blood_platform.go
 		return
 	}
+	if m.battleHandleRegister(p, &msg) { // platform_battle.go
+		return
+	}
 	online, ok := m.srv.roles.GetOnline(msg.Roleid)
 	if !ok || online.LineID <= 0 {
 		_ = p.SendProto(uproto.TypePlatformRegisterRe, &uproto.PlatformRegisterRe{
@@ -332,6 +337,9 @@ func (m *PlatformManager) finishJudge(regID, retcode int32, roleID int64, platfo
 			UclientSid:     req.UclientSid,
 			MemberList:     req.MemberList,
 		})
+		return
+	}
+	if m.battleFinishJudge(pj, tids) { // platform_battle.go
 		return
 	}
 
@@ -761,6 +769,9 @@ func (m *PlatformManager) HandleCancel(p *PeerConn, body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	if m.battleHandleCancel(p, &msg) { // platform_battle.go
+		return
+	}
 	if msg.PlatformType == PlatformTypeBlood && !m.srv.cfg.CentralCS {
 		m.srv.bloodRemoveRole(msg.Roleid) // blood_platform.go
 	}
@@ -853,6 +864,7 @@ func (m *PlatformManager) HandleRegisterInfo(p *PeerConn, body []byte) {
 }
 
 func (m *PlatformManager) OnPlayerLogout(roleID int64, _ []byte) {
+	m.battleOnLogout(roleID) // platform_battle.go
 	m.srv.bloodRemoveRole(roleID) // blood_platform.go
 	m.mu.Lock()
 	removed := m.removeRoleLocked(roleID, -1, 0)
@@ -898,6 +910,7 @@ func (m *PlatformManager) HandleDeQueueNotify(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	m.battle.take(msg.Roleid, msg.PlatformType, msg.TID)
 	m.mu.Lock()
 	m.removeRoleLocked(msg.Roleid, msg.PlatformType, msg.TID)
 	m.mu.Unlock()

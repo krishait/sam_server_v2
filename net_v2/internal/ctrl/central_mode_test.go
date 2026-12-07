@@ -31,6 +31,9 @@ func TestCentralModeAllPlatformTypes(t *testing.T) {
 		if pt == PlatformTypeBlood {
 			continue // blood is a local queue in the original (BloodManager), see blood_test.go
 		}
+		if isCrossRegisterPlatform(pt) {
+			continue // battle / chaos war register on the C++ central (PlatformRegister), see platform_battle_test.go
+		}
 		t.Run(fmt.Sprintf("type%d", pt), func(t *testing.T) {
 			aid := []byte(fmt.Sprintf("uid_pt%d", pt))
 			roleID := int64(510001 + pt)

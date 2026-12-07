@@ -1086,6 +1086,10 @@ func (s *Server) handleCentralCommonFrame(src string, p *PeerConn, typeID uint32
 		s.platform.HandleMoveToCross(p, payload)
 	case uproto.TypePlatformMoveToCrossRe:
 		return
+	case uproto.TypePlatformRegisterRe: // battlefield / chaos war (platform_battle.go)
+		s.platform.battleRegisterReFromCross(payload)
+	case uproto.TypePlatformCancelRe:
+		s.platform.battleCancelReFromCross(payload)
 	case uproto.TypePlatformTeamInvite:
 		s.platform.HandleTeamInviteFromCross(payload)
 	case uproto.TypePlatformTeamInviteRe:
