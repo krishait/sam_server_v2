@@ -162,6 +162,13 @@ func TestCrossDBRPCsLifecycle(t *testing.T) {
 
 	// 5. Modify Cross bag money, DBFetchPlayerDataNoIden -> DBSavePlayerDataNoIden (Flag=2) back home
 	_ = crossSt.WriteTx(func(tx *store.Tx) error {
+		dRaw, _, _ := tx.Get("detail", uproto.KeyI64(roleID))
+		var cd uproto.RoleDetail
+		_ = decodeMsg(dRaw, &cd)
+		cd.WorldTid, cd.Posx, cd.Posz, cd.Level = 186, -174.5, -6.6, 76
+		if err := tx.Put("detail", uproto.KeyI64(roleID), encodeMsg(&cd)); err != nil {
+			return err
+		}
 		return tx.Put("bag", uproto.KeyI64(roleID), encodeMsg(&uproto.RoleBag{Money: 555777}))
 	})
 	retFetchRaw, err := crossH.HandleRPC(nil, uproto.TypeDBFetchPlayerDataNoIden, 5, encodeMsg(&uproto.DBFetchPlayerDataNoIdenReq{
@@ -208,6 +215,16 @@ func TestCrossDBRPCsLifecycle(t *testing.T) {
 		_ = decodeMsg(bgRaw, &bag)
 		if bag.Money != 555777 {
 			t.Fatalf("returned bag.Money = %d, want 555777", bag.Money)
+		}
+		dRaw, _, _ := tx.Get("detail", uproto.KeyI64(roleID))
+		var rd uproto.RoleDetail
+		_ = decodeMsg(dRaw, &rd)
+		// HandCSPlayerData: home world/pos kept, progress (level) taken from cross.
+		if rd.WorldTid != 101 || rd.Posx != 0 || rd.Posz != 0 {
+			t.Fatalf("home position overwritten by cross: world=%d pos=(%v,%v)", rd.WorldTid, rd.Posx, rd.Posz)
+		}
+		if rd.Level != 76 {
+			t.Fatalf("returned level = %d, want 76", rd.Level)
 		}
 		return nil
 	})

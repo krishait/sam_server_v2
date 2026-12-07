@@ -285,6 +285,7 @@ func (h *Handler) savePlayerData(aid []byte, roleID int64, srcClusterID int32, d
 			rb.MarryId = homeRB.MarryId
 			rb.MarryStatus = homeRB.MarryStatus
 			rb.SrcClusterId = homeRB.SrcClusterId
+			rb.MailwholeserverId = homeRB.MailwholeserverId
 			if dataTimestamp > 0 {
 				rb.DataTimestamp = dataTimestamp
 			}
@@ -296,6 +297,17 @@ func (h *Handler) savePlayerData(aid []byte, roleID int64, srcClusterID int32, d
 			rd := data.Detail
 			rd.Const0 = 1
 			rd.Id = roleID
+			// DBSavePlayerData::HandCSPlayerData: the home record keeps where the
+			// role stood before it went to the central server (world + position),
+			// its flowers, league quit state, server stage, activity records and
+			// camp data. Without this the role came back at the cross world's
+			// coordinates, which its home lines do not host (new-player spawn).
+			if dRaw, ok, _ := tx.Get("detail", key); ok {
+				var home uproto.RoleDetail
+				if decodeMsg(dRaw, &home) == nil {
+					keepHomeDetail(&rd, &home)
+				}
+			}
 			if err := tx.Put("detail", key, encodeMsg(&rd)); err != nil {
 				return err
 			}
@@ -557,4 +569,20 @@ func (h *Handler) onPlayerIdentityMatch(_ gnetsrv.Session, _ uint32, body []byte
 		res.Retcode = uproto.ErrDBUnknown
 	}
 	return encodeMsg(&res), nil
+}
+
+// keepHomeDetail copies the RoleDetail fields that HandCSPlayerData takes from
+// the home record when a role returns from the central server (flag 2).
+func keepHomeDetail(rd, home *uproto.RoleDetail) {
+	rd.LeagueReputationModify = home.LeagueReputationModify
+	rd.LeagueQuitType = home.LeagueQuitType
+	rd.ServerStage = home.ServerStage
+	rd.WorldTid = home.WorldTid
+	rd.Posx, rd.Posy, rd.Posz = home.Posx, home.Posy, home.Posz
+	rd.Flowers = home.Flowers
+	rd.CashFlowers = home.CashFlowers
+	rd.WeeklyFlowers = home.WeeklyFlowers
+	rd.WeeklyStamp = home.WeeklyStamp
+	rd.RoleActivityRecord = append([]uproto.RoleActivityRecord(nil), home.RoleActivityRecord...)
+	rd.CampData = bytes.Clone(home.CampData)
 }
