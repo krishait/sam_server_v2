@@ -1326,7 +1326,9 @@ func (c *CampManager) HandleJoinCamp(p *PeerConn, body []byte) {
 	if usid == 0 {
 		usid = online.UclientSid
 	}
+	log.Printf("ctrl[camp] JoinCamp role=%d camp=%d", msg.Roleid, msg.CampID)
 	sendErr := func(rc uint32) {
+		log.Printf("ctrl[camp] JoinCamp role=%d camp=%d refused rc=%d", msg.Roleid, msg.CampID, int32(rc))
 		c.sendToPlayerGateOrPeer(p, msg.Roleid, uproto.TypeJoinCampRe, &uproto.JoinCampRe{
 			Retcode:    rc,
 			Roleid:     msg.Roleid,
@@ -1356,6 +1358,10 @@ func (c *CampManager) HandleJoinCamp(p *PeerConn, body []byte) {
 		sendErr(uint32(uproto.ErrCampNoPermission))
 		return
 	}
+	if online.Level < 50 { // JoinCamp::Handle: role level > 49, else 0x217
+		sendErr(0x217)
+		return
+	}
 	c.mu.RLock()
 	cachedCamp := c.leagueCamp[lid]
 	c.mu.RUnlock()
@@ -1377,7 +1383,7 @@ func (c *CampManager) HandleJoinCamp(p *PeerConn, body []byte) {
 			Roleid:    msg.Roleid,
 			ClusterID: c.srv.cfg.ClusterID,
 			CampID:    msg.CampID,
-			Boom:      int32(len(li.Members)),
+			Boom:      c.leagueBoom(li), // camp_enter.go: League::GetBoom
 			LeagueID:  lid,
 		})
 		return
@@ -1406,6 +1412,7 @@ func (c *CampManager) completeLeagueJoin(p *PeerConn, roleID int64, usid uint32,
 		return
 	}
 
+	log.Printf("ctrl[camp] league %d joined camp %d (role=%d)", li.LeagueId, campID, roleID)
 	nowSec := int32(time.Now().Unix())
 	c.mu.Lock()
 	c.leagueCamp[li.LeagueId] = campID
@@ -1558,6 +1565,7 @@ func (c *CampManager) HandleJoinCampToCentralRe(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	log.Printf("ctrl[camp] JoinCampToCentral_Re role=%d camp=%d rc=%d scores=%+v", msg.Roleid, msg.CampID, msg.Retcode, msg.CampScores)
 	c.mu.Lock()
 	pending, hasPending := c.pendingJoin[msg.Roleid]
 	if hasPending {
@@ -1572,7 +1580,7 @@ func (c *CampManager) HandleJoinCampToCentralRe(body []byte) {
 	if hasPending {
 		if msg.Retcode != 0 {
 			c.sendToPlayerGateOrPeer(nil, pending.RoleID, uproto.TypeJoinCampRe, &uproto.JoinCampRe{
-				Retcode:    ^uint32(0),
+				Retcode:    uint32(msg.Retcode), // the central's code, as JoinCampToCentral_Re::Handle
 				Roleid:     pending.RoleID,
 				UclientSid: pending.UclientSID,
 				CampScores: c.CampScores(),

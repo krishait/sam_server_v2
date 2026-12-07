@@ -473,4 +473,13 @@ func TestCampCrossServerJoinAndSync(t *testing.T) {
 	if !centralCamp2 {
 		t.Fatalf("central CampScores missing camp 2 increment: %+v", cross.ctrl.camp.CampScores())
 	}
+
+	// g2c_enter_camp_instance (CommonCommand 20 {p1_64 role, p1 camp}) goes to the
+	// central as PlayerEnterCamp; its PlayerEnterCamp_Re comes back to the gate.
+	_ = home.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdEnterCampInst, P1_64: leaderID, P1: 2})
+	fr = waitCrossProto(t, home.gate, uproto.TypePlayerEnterCampRe)
+	var ecRe uproto.PlayerEnterCampRe
+	if err := decodeProto(fr.payload, &ecRe); err != nil || ecRe.Roleid != leaderID {
+		t.Fatalf("PlayerEnterCamp_Re = %+v err=%v", ecRe, err)
+	}
 }

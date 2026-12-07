@@ -1399,14 +1399,20 @@ func (s *Server) homeGetVisitorMessage(body []byte) {
 	if decodeProto(body, &msg) != nil {
 		return
 	}
-	o, ok := s.roles.GetOnline(msg.VisitorId)
+	s.homeSendVisitorMessages(msg.OwnerId, msg.VisitorId)
+}
+
+// homeSendVisitorMessages sends HomeGetVisitorMessage_Re (InitHomeGetVisitorMessageRe
+// of the owner's house) to the online role.
+func (s *Server) homeSendVisitorMessages(owner, to int64) {
+	o, ok := s.roles.GetOnline(to)
 	if !ok {
 		return
 	}
 	m := s.ext.house
 	re := &uproto.HomeGetVisitorMessageRe{UclientSid: o.UclientSid}
 	m.mu.Lock()
-	if k, own := m.ownerIndex(msg.OwnerId); own {
+	if k, own := m.ownerIndex(owner); own {
 		hi := m.houses[k]
 		re.High, re.Middle, re.Low = homeGift(&hi, 2), homeGift(&hi, 1), homeGift(&hi, 0)
 		for _, nm := range hi.Messages {
@@ -1442,19 +1448,23 @@ func (s *Server) homeSetVisitorMessage(body []byte) {
 		Content: bytes.Clone(msg.Content), Time: time.Now().Unix()}
 	var res uproto.DBHomeVisitorMessageSetRes
 	if s.homeDBCall(uproto.TypeDBHomeVisitorMessageSet, &uproto.DBHomeVisitorMessageSetReq{Owner: msg.OwnerId, WorldId: k.world,
-		HouseId: k.id, Message: nm}, &res) != 0 || res.Retcode != 0 {
+		HouseId: k.id, Message: nm}, &res) != 0 {
 		return
 	}
-	m.mu.Lock()
-	hi := m.houses[k]
-	msgs := append(append([]uproto.NetVisitorMessage(nil), hi.Messages...), nm)
-	sort.SliceStable(msgs, func(i, j int) bool { return msgs[i].Time > msgs[j].Time })
-	if len(msgs) > 10 {
-		msgs = msgs[:10]
+	if res.Retcode == 0 { // DBHomeVisitorMessageSet::DoResponse: AddNewVisitorMessage
+		m.mu.Lock()
+		hi := m.houses[k]
+		msgs := append(append([]uproto.NetVisitorMessage(nil), hi.Messages...), nm)
+		sort.SliceStable(msgs, func(i, j int) bool { return msgs[i].Time > msgs[j].Time })
+		if len(msgs) > 10 {
+			msgs = msgs[:10]
+		}
+		hi.Messages = msgs
+		m.houses[k] = hi
+		m.mu.Unlock()
 	}
-	hi.Messages = msgs
-	m.houses[k] = hi
-	m.mu.Unlock()
+	// then the fresh message board goes back to the writer (the client waits for it)
+	s.homeSendVisitorMessages(msg.OwnerId, msg.VisitorId)
 }
 
 // homeNormalHouseList is NormalHouseListGet + GetSocialRelation: the owned

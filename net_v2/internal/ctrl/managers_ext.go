@@ -53,6 +53,8 @@ func (s *Server) handleExtGateFrame(p *PeerConn, typeID uint32, payload []byte) 
 	switch typeID {
 	case uproto.TypeHelpSacrifice:
 		go s.handleHelpSacrifice(p, payload)
+	case typeGetPlayerBriefInfo: // brief_info.go
+		go s.handleGetPlayerBriefInfo(p, payload)
 	default:
 		return s.homeHandleFrame(p, typeID, payload) // home_manager.go
 	}
@@ -87,6 +89,9 @@ func (s *Server) handleExtCommonCommand(msg *uproto.CommonCommand) bool {
 		return s.ext.tower.HandleCommonCommand(msg)
 	case commonCmdHelpSacrificeRe:
 		s.handleHelpSacrificeReCommand(msg)
+		return true
+	case commonCmdEnterCampInst: // camp_enter.go
+		go s.sendPlayerEnterCamp(msg.P1_64, uint8(msg.P1))
 		return true
 	}
 	return s.homeHandleCommonCommand(msg) // home_manager.go: revoke auction
