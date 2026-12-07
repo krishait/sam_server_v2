@@ -445,10 +445,22 @@ func TestCampCrossServerJoinAndSync(t *testing.T) {
 	if joinRe.Retcode != uint32(uproto.ErrSuccess) {
 		t.Fatalf("cross JoinCamp retcode = %d, want 0", joinRe.Retcode)
 	}
+	// the GS line gets CampSync but never JoinCampToCentral_Re: gs has no stub for
+	// it and closes its ctrl link (status 0x50000) on an unknown protocol
 	_ = waitProtoMatching(t, home.line, uproto.TypeCampSync, func(b []byte) bool {
 		var cs uproto.CampSync
 		return decodeProto(b, &cs) == nil && cs.Roleid == leaderID && cs.CampID == 2
 	})
+	for drained := false; !drained; {
+		select {
+		case fr := <-home.line.ch:
+			if fr.typeID == uproto.TypeJoinCampToCentralRe {
+				t.Fatal("JoinCampToCentral_Re forwarded to a GS line")
+			}
+		case <-time.After(300 * time.Millisecond):
+			drained = true
+		}
+	}
 	if got := home.ctrl.camp.GetCampID(leaderID); got != 2 {
 		t.Fatalf("home GetCampID = %d, want 2", got)
 	}

@@ -669,7 +669,11 @@ func (h *Handler) onDBGetMailAttach(_ gnetsrv.Session, _ uint32, body []byte) ([
 		res.Vdata.Bag.Money = req.Vdata.Bag.Money
 		res.Vdata.Bag.BindCash = req.Vdata.Bag.BindCash
 		now := int64(h.Now())
-		res.Exp = m.AttachExp
+		if rep, ok := mailReputation(m); ok { // mail_reputation.go
+			res.ReputationInfo = rep
+		} else {
+			res.Exp = m.AttachExp
+		}
 		attachCash := m.AttachCash
 
 		clearMailAttachments(m)
@@ -775,7 +779,11 @@ func (h *Handler) onDBGetAllMailAttach(_ gnetsrv.Session, _ uint32, body []byte)
 				}
 				req.Vdata.Bag.Money += m.AttachMoney
 				req.Vdata.Bag.BindCash = addBindCashClamped(req.Vdata.Bag.BindCash, m.AttachBindCash)
-				res.Exp += m.AttachExp
+				if rep, ok := mailReputation(m); ok { // mail_reputation.go
+					res.Reputations = append(res.Reputations, rep)
+				} else {
+					res.Exp += m.AttachExp
+				}
 				totalCash += m.AttachCash
 				res.MailIds = append(res.MailIds, m.Header.Id)
 				clearMailAttachments(m)
@@ -1006,7 +1014,8 @@ func DeliverMail(st *store.Store, roleID int64, m uproto.Mail, limit int) (uint1
 		m.Header.Id = mailID
 		m.Header.SendTime = now
 		m.Header.Receiver = int64(now)
-		m.Header.Attribute = 1 // unread
+		rep := m.Header.Attribute & mailAttrAttachRep // IWEB reputation mail (mail_reputation.go)
+		m.Header.Attribute = 1 | rep                  // unread
 		if len(m.AttachObjs) > 0 {
 			m.Header.Attribute |= mailAttrAttachObj
 		}
@@ -1016,7 +1025,7 @@ func DeliverMail(st *store.Store, roleID int64, m uproto.Mail, limit int) (uint1
 		if m.AttachBindCash > 0 {
 			m.Header.Attribute |= mailAttrAttachBindCash
 		}
-		if m.AttachExp > 0 {
+		if m.AttachExp > 0 && rep == 0 {
 			m.Header.Attribute |= mailAttrAttachExp
 		}
 		if m.AttachCash > 0 {

@@ -78,7 +78,7 @@ func TestHomeEnterClose(t *testing.T) {
 	}
 
 	// a stranger may enter while access 0x10 is set: straight into the instance
-	cc(commonCmdEnterHome, owner, guest)
+	cc(commonCmdEnterHome, guest, owner)
 	if m := waitEnter(guest); m.WorldPos.WorldID != 4242 {
 		t.Fatalf("guest PlayerChangeLine = %+v", m)
 	}
@@ -89,7 +89,7 @@ func TestHomeEnterClose(t *testing.T) {
 	hi.Access = 0
 	hm.houses[houseKey{55, 3}] = hi
 	hm.mu.Unlock()
-	cc(commonCmdEnterHome, owner, stranger)
+	cc(commonCmdEnterHome, stranger, owner)
 	if m := waitCC(commonCmdEnterHome); m.P1_64 != stranger || m.P2_64 != owner {
 		t.Fatalf("refusal = %+v", m)
 	}

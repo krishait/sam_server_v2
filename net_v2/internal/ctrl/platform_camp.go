@@ -1565,11 +1565,9 @@ func (c *CampManager) HandleJoinCampToCentralRe(body []byte) {
 	}
 	c.mu.Unlock()
 
-	if online, ok := c.srv.roles.GetOnline(msg.Roleid); ok && online.LineID > 0 {
-		_ = c.srv.lines.SendProtoToLine(online.LineID, uproto.TypeJoinCampToCentralRe, &msg)
-	} else {
-		c.srv.lines.BroadcastProto(uproto.TypeJoinCampToCentralRe, &msg, 0)
-	}
+	// Not forwarded to GS lines: gs has no JoinCampToCentral_Re stub and drops its
+	// ctrl link (status 0x50000) on an unknown protocol, which kicked every player
+	// of that line. The original JoinCampToCentral_Re::Handle answers only the gate.
 
 	if hasPending {
 		if msg.Retcode != 0 {

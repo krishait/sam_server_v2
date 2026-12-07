@@ -32,7 +32,6 @@ import (
 
 	"samnet/internal/ctrl"
 	"samnet/internal/gnet"
-	"samnet/internal/handler"
 	"samnet/internal/store"
 	"samnet/internal/uproto"
 )
@@ -270,6 +269,8 @@ func (w *IWEB) dispatch(cmd string, at map[string]string, send func([]byte)) {
 		send(replyOK(cmd, kv{"rolecount", itoa(w.live.OnlineCount())}))
 	case "LineInfo":
 		send(w.lineInfo(at))
+	case "ForbidLine", "AllowLine": // iweb_mail.go
+		send(w.lineSwitch(cmd, at))
 	case "AddForbidTalk", "AddForbidLogin":
 		send(w.addRoleForbid(cmd, at))
 	case "DelForbidTalk", "DelForbidLogin":
@@ -303,68 +304,7 @@ func (w *IWEB) dispatch(cmd string, at map[string]string, send func([]byte)) {
 	}
 }
 
-// --- mail ---
-
-func (w *IWEB) mailToPlayer(at map[string]string, send func([]byte)) {
-	const cmd = "MailToPlayer"
-	roleID, ok := attrInt(at, "playerid")
-	if !ok || roleID <= 0 {
-		send(replyFail(cmd, "invalid playerid"))
-		return
-	}
-	num := func(k string) int64 { v, _ := attrInt(at, k); return v }
-	itemID, itemNum := num("itemid"), num("itemnum")
-	m := uproto.Mail{
-		Header: uproto.MailHeader{
-			SenderType: 2,
-			Title:      uproto.EncodeUTF16LE(at["title"]),
-			SenderName: uproto.EncodeUTF16LE(iwebMailSender),
-		},
-		Context: uproto.EncodeUTF16LE(at["context"]),
-	}
-	if itemID > 0 && itemNum > 0 {
-		if itemNum > 1<<30 {
-			send(replyFail(cmd, "invalid itemnum"))
-			return
-		}
-		it, found := w.items.MailItem(int32(itemID), int32(itemNum))
-		if !found {
-			send(replyFail(cmd, "invalid item"))
-			return
-		}
-		m.AttachObjs = []uproto.RoleItem{it}
-	}
-	if v := num("money"); v > 0 {
-		m.AttachMoney = v
-	}
-	if v := num("bindcash"); v > 0 {
-		m.AttachBindCash = v
-	}
-	if v := num("cash"); v > 0 {
-		m.AttachCash = v
-	}
-	if v := num("exp"); v > 0 {
-		m.AttachExp = v
-	}
-	if num("reputation") > 0 || num("attachvipexp") > 0 {
-		log.Printf("samnet[iweb] MailToPlayer role=%d: reputation/attachvipexp are not supported, ignored", roleID)
-	}
-	// First answer: accepted (as the original after it sent DBSendMail).
-	send(replyOK(cmd))
-	mailID, err := handler.DeliverMail(w.a.store, roleID, m, iwebMailboxLimit)
-	switch {
-	case err == nil:
-		w.live.NotifyNewMail(roleID, mailID)
-		send(replyOK(cmd))
-	case errors.Is(err, handler.ErrMailboxFull):
-		send(replyFail(cmd, "mbox full"))
-	case errors.Is(err, handler.ErrNoRole):
-		send(replyFail(cmd, "invalid char"))
-	default:
-		log.Printf("samnet[iweb] MailToPlayer role=%d: %v", roleID, err)
-		send(replyFail(cmd, "timeout"))
-	}
-}
+// --- mail: iweb_mail.go ---
 
 // --- characters ---
 
@@ -553,7 +493,7 @@ func (w *IWEB) lineInfo(at map[string]string) []byte {
 				kv{"line", itoa(l.LineID)},
 				kv{"max_player_num", itoa(l.Limit)},
 				kv{"rolecount", itoa(l.Players)},
-				kv{"forbid", yesNo(w, false)}, // net_v2 has no ForbidLine yet: lines are always open
+				kv{"forbid", yesNo(w, w.lineForbidden(l.LineID))}, // iweb_mail.go
 			)
 		}
 	}

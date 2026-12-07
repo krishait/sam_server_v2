@@ -23,10 +23,11 @@ type extManagers struct {
 	bg     *bgState
 
 	// 2026-12-07: data_base.bytes templates (gamedata_templ.go)
-	templ  gameTemplates
-	bloodQ *bloodQueue      // blood_platform.go
-	home   *homeState       // home_instance.go
-	campRw *campRewardState // camp_reward.go
+	templ     gameTemplates
+	bloodQ    *bloodQueue      // blood_platform.go
+	home      *homeState       // home_instance.go
+	campRw    *campRewardState // camp_reward.go
+	recentOff *recentOffline   // iweb_mail_ext.go
 }
 
 func newExtManagers(s *Server) *extManagers {
@@ -42,6 +43,7 @@ func newExtManagers(s *Server) *extManagers {
 		bloodQ:    newBloodQueue(),
 		home:      newHomeState(),
 		campRw:    newCampRewardState(),
+		recentOff: newRecentOffline(),
 	}
 }
 
@@ -137,7 +139,10 @@ func (s *Server) onExtRoleOnline(roleID int64) {
 	s.ext.house.EnsureSynced()
 	s.homeOnRoleOnline(roleID) // home_manager.go
 }
-func (s *Server) onExtRoleOffline(roleID int64) { s.ext.spread.OnLogout(roleID) }
+func (s *Server) onExtRoleOffline(roleID int64) {
+	s.ext.spread.OnLogout(roleID)
+	s.iwebNoteOffline(roleID) // iweb_mail_ext.go
+}
 
 // onExtTick runs every 30 s from the team cleanup loop.
 func (s *Server) onExtTick(now time.Time) {

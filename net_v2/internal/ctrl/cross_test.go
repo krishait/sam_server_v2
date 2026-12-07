@@ -277,18 +277,18 @@ func TestDualModeCrossPlatformTransferAndCamp(t *testing.T) {
 		CampID:    1,
 		Boom:      50,
 	})
-	jcRe := waitCrossProto(t, home.line, uproto.TypeJoinCampToCentralRe)
-	var joinRe uproto.JoinCampToCentralRe
-	if decodeProto(jcRe.payload, &joinRe) != nil || joinRe.Retcode != 0 || len(joinRe.CampScores) != 1 || joinRe.CampScores[0].Boom != 50 {
-		t.Fatalf("unexpected JoinCampToCentralRe: %+v", joinRe)
-	}
-	deadline = time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	// The reply is not forwarded to the GS line (gs has no JoinCampToCentral_Re
+	// stub and would drop its ctrl link); the central scores reach home anyway.
+	deadline = time.Now().Add(6 * time.Second)
+	for {
 		home.ctrl.camp.mu.RLock()
 		ci := home.ctrl.camp.camps[1]
 		home.ctrl.camp.mu.RUnlock()
 		if ci.Boom == 50 {
 			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("home camp 1 after JoinCampToCentral = %+v, want boom 50", ci)
 		}
 		time.Sleep(15 * time.Millisecond)
 	}

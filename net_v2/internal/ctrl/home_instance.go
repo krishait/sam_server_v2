@@ -128,7 +128,7 @@ func (s *Server) homeCommonCommand(p *PeerConn, body []byte) bool {
 	}
 	switch msg.Cmd {
 	case commonCmdEnterHome:
-		go s.homeEnter(msg.P1_64, msg.P2_64)
+		go s.homeEnter(msg.P2_64, msg.P1_64) // g2c_enter_home: p1_64 visitor, p2_64 owner
 	case commonCmdPreCloseHom:
 		s.homePreClose(msg.P1_64)
 	case commonCmdCloseHome:
