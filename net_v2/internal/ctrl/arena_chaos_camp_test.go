@@ -482,4 +482,10 @@ func TestCampCrossServerJoinAndSync(t *testing.T) {
 	if err := decodeProto(fr.payload, &ecRe); err != nil || ecRe.Roleid != leaderID {
 		t.Fatalf("PlayerEnterCamp_Re = %+v err=%v", ecRe, err)
 	}
+	if ecRe.Retcode == 0 { // success -> PlayerChangeCS {flag 1, platform 10} to the player's line
+		_ = waitProtoMatching(t, home.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+			var m uproto.PlayerChangeCS
+			return decodeProto(b, &m) == nil && m.Roleid == leaderID && m.Flag == 1 && m.PlatformType == campPlatformType
+		})
+	}
 }

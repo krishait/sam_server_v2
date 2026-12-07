@@ -1828,13 +1828,23 @@ func (c *CampManager) HandlePlayerEnterCampRe(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	log.Printf("ctrl[camp] PlayerEnterCamp_Re role=%d rc=%d cluster=%d", msg.Roleid, msg.Retcode, msg.ClusterID)
 	if online, ok := c.srv.roles.GetOnline(msg.Roleid); ok {
-		if msg.UclientSid == 0 {
-			msg.UclientSid = online.UclientSid
+		// PlayerEnterCamp_Re::Handle (source ctrl): on success the central has the
+		// camp instance ready, so the player is moved there: PlayerChangeCS
+		// {flag 1, platform type 10} to the player's line.
+		if msg.Retcode == 0 && !c.srv.cfg.CentralCS && c.srv.cross != nil {
+			if !c.srv.cross.InitiateChangeCS(msg.Roleid, 1, campPlatformType, 0) {
+				log.Printf("ctrl[camp] PlayerEnterCamp_Re role=%d: ChangeCS not started", msg.Roleid)
+			}
 		}
+		msg.UclientSid = online.UclientSid
 		_ = c.srv.gates.SendProtoToGate(online.GateSID, uproto.TypePlayerEnterCampRe, &msg)
 	}
 }
+
+// campPlatformType is the ChangeCS platform type of the camp battle (0xa).
+const campPlatformType int32 = 10
 
 func mOrZero(v int32) int32 { return v }
 
