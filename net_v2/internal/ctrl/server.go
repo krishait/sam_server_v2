@@ -705,7 +705,9 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 	case uproto.TypeGLeagueModifyReputation:
 		go s.handleGLeagueModifyReputation(payload)
 	case uproto.TypeCommonCommand:
-		s.handleCommonCommand(payload)
+		if !s.homeCommonCommand(p, payload) { // home enter/close 7/8/9 (home_instance.go)
+			s.handleCommonCommand(payload)
+		}
 	case uproto.TypePVPLadderCommand:
 		if s.pvpLadder != nil {
 			go s.pvpLadder.HandleCommand(s, payload)

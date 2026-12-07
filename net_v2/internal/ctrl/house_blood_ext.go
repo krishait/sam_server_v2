@@ -20,8 +20,8 @@ import (
 // Not ported (needs the home templates from data_base, i.e. gamedata, and DB
 // RPCs the Go db does not have yet): home instance enter/close (CommonCommand
 // 7/8/9 -> InstanceManager::EnterHome), auctions, decoration, maids, visitor
-// messages, gift bags, mines, livable top. Tid / HouseType in GHouseInfoGet_Re
-// come from the home config in the original; here Tid = 0, HouseType = HomeType.
+// messages, gift bags, mines, livable top. 2026-12-07: Tid / HouseType in
+// GHouseInfoGet_Re and the home instance enter/close are in home_instance.go.
 type HouseManager struct {
 	srv        *Server
 	mu         sync.Mutex
@@ -119,17 +119,28 @@ func (m *HouseManager) EnsureSynced() {
 	}
 }
 
-func (m *HouseManager) appendHouse(re *uproto.GHouseInfoGetRe, world int32, hi *uproto.HouseInfo) {
+// appendHouse adds one house; Tid / HouseType come from HOME_CONFIG
+// (home_instance.go). False when the house has no config (retcode 485).
+func (m *HouseManager) appendHouse(re *uproto.GHouseInfoGetRe, world int32, hi *uproto.HouseInfo) bool {
+	cfg, ok := m.srv.homeConfig(hi.Id)
+	if !ok {
+		re.Retcode = homeRetNoConfig
+		return false
+	}
+	if cfg.houseType < 0 { // no data_base.bytes
+		cfg.houseType = hi.HomeType
+	}
 	re.WorldId = append(re.WorldId, world)
 	re.HouseId = append(re.HouseId, hi.Id)
 	re.HouseStatu = append(re.HouseStatu, int32(hi.Statu))
 	re.Price = append(re.Price, hi.Price)
 	re.OwnerName = append(re.OwnerName, hi.OwnerName)
-	re.Tid = append(re.Tid, 0)
-	re.HouseType = append(re.HouseType, hi.HomeType)
+	re.Tid = append(re.Tid, uint32(cfg.tid))
+	re.HouseType = append(re.HouseType, cfg.houseType)
 	re.OwnerId = append(re.OwnerId, hi.OwnerId)
 	re.AuctionOverTime = append(re.AuctionOverTime, hi.AuctionOverTime)
 	re.Size++
+	return true
 }
 
 // HandleGHouseInfoGet is GHouseInfoGet::Handle (GetRe from the house cache).
@@ -141,10 +152,11 @@ func (m *HouseManager) HandleGHouseInfoGet(p *PeerConn, body []byte) {
 	re := &uproto.GHouseInfoGetRe{Roleid: msg.Roleid, IsGetAll: msg.IsGetAll}
 	m.mu.Lock()
 	if msg.IsGetAll != 0 {
+	all:
 		for world := homeWorldFirst; world <= homeWorldLast; world++ {
 			for id := int32(0); id < homeHousesQueryMax; id++ {
-				if hi, ok := m.houses[houseKey{world, id}]; ok {
-					m.appendHouse(re, world, &hi)
+				if hi, ok := m.houses[houseKey{world, id}]; ok && !m.appendHouse(re, world, &hi) {
+					break all
 				}
 			}
 		}

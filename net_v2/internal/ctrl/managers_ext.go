@@ -21,6 +21,11 @@ type extManagers struct {
 	forbid *forbidState
 	wsMail *wholeServerMail
 	bg     *bgState
+
+	// 2026-12-07: data_base.bytes templates (gamedata_templ.go)
+	templ  gameTemplates
+	bloodQ *bloodQueue // blood_platform.go
+	home   *homeState  // home_instance.go
 }
 
 func newExtManagers(s *Server) *extManagers {
@@ -33,6 +38,8 @@ func newExtManagers(s *Server) *extManagers {
 		forbid:    newForbidState(),
 		wsMail:    &wholeServerMail{},
 		bg:        newBgState(),
+		bloodQ:    newBloodQueue(),
+		home:      newHomeState(),
 	}
 }
 
@@ -86,6 +93,7 @@ func (s *Server) onExtDBConnect() {
 	go s.ext.tower.LoadFromDB()
 	go s.ext.house.LoadFromDB()
 	go s.ext.blood.LoadFromDB()
+	go s.sendTemplRegister() // spread / VIP / home limits for the DB (gamedata_templ.go)
 	s.onBgDBConnect() // bans, deleted/renamed roles (background_ext.go)
 }
 
@@ -132,4 +140,5 @@ func (s *Server) onExtTick(now time.Time) {
 	s.ext.spread.Tick(now)
 	s.ext.house.EnsureSynced()
 	s.onBgTick(now)
+	s.bloodTick(now)
 }

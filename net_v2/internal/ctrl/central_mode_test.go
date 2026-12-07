@@ -28,6 +28,9 @@ func TestCentralModeAllPlatformTypes(t *testing.T) {
 	}
 
 	for pt := int32(0); pt <= 5; pt++ {
+		if pt == PlatformTypeBlood {
+			continue // blood is a local queue in the original (BloodManager), see blood_test.go
+		}
 		t.Run(fmt.Sprintf("type%d", pt), func(t *testing.T) {
 			aid := []byte(fmt.Sprintf("uid_pt%d", pt))
 			roleID := int64(510001 + pt)

@@ -378,10 +378,11 @@ func (r *Record) resolve(path string) (leaf, error) {
 			return leaf{}, fmt.Errorf("%q is not a struct", part)
 		}
 		fields = children
-		// nested struct fields carry absolute offsets when printed inline by
-		// ptype /o, relative ones when they come from a named type.
-		if len(f.Fields) > 0 {
-			base = off - f.Off // inline children: Off is absolute for element 0
+		// ptype /o prints the fields of an inline struct in the frame of the
+		// enclosing struct, except for an array of inline structs, whose fields
+		// are relative to the element; fields of a named type are relative.
+		if len(f.Fields) > 0 && len(f.Dims) == 0 {
+			base = off - f.Off
 		} else {
 			base = off
 		}

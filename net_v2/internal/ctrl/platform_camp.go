@@ -222,6 +222,9 @@ func (m *PlatformManager) HandleRegister(p *PeerConn, body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	if m.srv.bloodHandleRegister(p, &msg) { // blood_platform.go
+		return
+	}
 	online, ok := m.srv.roles.GetOnline(msg.Roleid)
 	if !ok || online.LineID <= 0 {
 		_ = p.SendProto(uproto.TypePlatformRegisterRe, &uproto.PlatformRegisterRe{
@@ -285,6 +288,9 @@ func (m *PlatformManager) HandleRegister(p *PeerConn, body []byte) {
 func (m *PlatformManager) HandleGSJudgeRe(body []byte) {
 	var msg uproto.GPlatformRegisterJudgeRe
 	if err := decodeProto(body, &msg); err != nil {
+		return
+	}
+	if m.srv.bloodHandleJudgeRe(&msg) { // blood_platform.go
 		return
 	}
 	m.finishJudge(msg.RegID, msg.Retcode, msg.Roleid, msg.PlatformType, []int32{msg.TID})
@@ -653,6 +659,9 @@ func (m *PlatformManager) HandleTeamInviteRe(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	if m.srv.bloodHandleInviteRe(&msg) { // blood_platform.go
+		return
+	}
 	if !m.srv.cfg.CentralCS {
 		log.Printf("ctrl[platform] invite_re -> cross role=%d ret=%d tid=%d wait_team=%d can_cross=%v",
 			msg.Roleid, msg.Retcode, msg.TID, msg.WaitTeamID, m.srv.CanCross())
@@ -752,6 +761,9 @@ func (m *PlatformManager) HandleCancel(p *PeerConn, body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	if msg.PlatformType == PlatformTypeBlood && !m.srv.cfg.CentralCS {
+		m.srv.bloodRemoveRole(msg.Roleid) // blood_platform.go
+	}
 	m.mu.Lock()
 	m.removeRoleLocked(msg.Roleid, msg.PlatformType, msg.TID)
 	m.mu.Unlock()
@@ -841,6 +853,7 @@ func (m *PlatformManager) HandleRegisterInfo(p *PeerConn, body []byte) {
 }
 
 func (m *PlatformManager) OnPlayerLogout(roleID int64, _ []byte) {
+	m.srv.bloodRemoveRole(roleID) // blood_platform.go
 	m.mu.Lock()
 	removed := m.removeRoleLocked(roleID, -1, 0)
 	wtID := m.roleWaitTeam[roleID]

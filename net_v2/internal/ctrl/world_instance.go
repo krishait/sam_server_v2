@@ -879,6 +879,7 @@ func (s *Server) handleInstanceDestroy(body []byte) {
 	var msg uproto.InstanceDestroy
 	if decodeProto(body, &msg) == nil && msg.InstanceID > 0 {
 		s.insts.RemoveActive(msg.InstanceID)
+		s.homeOnInstanceGone(msg.InstanceID) // home_instance.go
 	}
 }
 
@@ -886,5 +887,6 @@ func (s *Server) handleInstanceStatusSync(body []byte) {
 	var msg uproto.InstanceStatusSync
 	if decodeProto(body, &msg) == nil && msg.Status == 0 && msg.InstanceID > 0 {
 		s.insts.RemoveActive(msg.InstanceID)
+		s.homeOnInstanceGone(msg.InstanceID) // home_instance.go
 	}
 }
