@@ -261,6 +261,10 @@ func (s *Server) homeEnter(owner, visitor int64) int32 {
 	if !online {
 		return -1
 	}
+	if visitor != owner && s.homeIsDecorating(owner) { // IsDecorating -> 493 (home_decor.go)
+		s.homeCC(o.LineID, commonCmdEnterHome, visitor, owner, homeRetDecorating, 0)
+		return homeRetDecorating
+	}
 	h := s.home()
 	h.mu.Lock()
 	hi := h.insts[owner]

@@ -50,7 +50,7 @@ func (s *Server) handleExtGateFrame(p *PeerConn, typeID uint32, payload []byte) 
 	case uproto.TypeHelpSacrifice:
 		go s.handleHelpSacrifice(p, payload)
 	default:
-		return false
+		return s.homeHandleFrame(p, typeID, payload) // home_manager.go
 	}
 	return true
 }
@@ -70,7 +70,7 @@ func (s *Server) handleExtLineFrame(p *PeerConn, typeID uint32, payload []byte) 
 		s.ext.house.EnsureSynced()
 		s.ext.house.HandleGHouseInfoGet(p, payload)
 	default:
-		return false
+		return s.homeHandleFrame(p, typeID, payload) // home_manager.go
 	}
 	return true
 }
@@ -85,7 +85,7 @@ func (s *Server) handleExtCommonCommand(msg *uproto.CommonCommand) bool {
 		s.handleHelpSacrificeReCommand(msg)
 		return true
 	}
-	return false
+	return s.homeHandleCommonCommand(msg) // home_manager.go: revoke auction
 }
 
 // onExtDBConnect loads the extra managers' data when the DB link comes up.
@@ -132,6 +132,7 @@ func (s *Server) handleExtDBFrame(typeID uint32, payload []byte) bool {
 func (s *Server) onExtRoleOnline(roleID int64) {
 	s.ext.spread.OnLogin(roleID)
 	s.ext.house.EnsureSynced()
+	s.homeOnRoleOnline(roleID) // home_manager.go
 }
 func (s *Server) onExtRoleOffline(roleID int64) { s.ext.spread.OnLogout(roleID) }
 

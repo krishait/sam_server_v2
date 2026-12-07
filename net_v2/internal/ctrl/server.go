@@ -618,6 +618,7 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 		if s.central != nil && s.central.Connected() {
 			_ = s.central.SendProto(uproto.TypeLoadExchange, s.buildLoadExchange())
 		}
+		s.homeOnLineConnect(req.ID) // open home worlds, CommonCommand 13 (home_manager.go)
 	case uproto.TypeGPlatformRegisterJudgeRe:
 		s.platform.HandleGSJudgeRe(payload)
 	case uproto.TypeGPlatformRandRegisterJudgeRe:

@@ -33,3 +33,23 @@ func TestSpreadTemplatesRealData(t *testing.T) {
 	t.Logf("spread: followers<=%d level<=%d days=%d award %d x%d at level %d",
 		sc.FollowerCountMax, sc.FollowerLevelMax, sc.SpreadLivingDays, sc.SpreadAwardTid, sc.SpreadAwardCount, sc.SpreadAwardLevel)
 }
+
+// TestHomeDBTemplateRealData builds the home part of DBTemplRegister.
+func TestHomeDBTemplateRealData(t *testing.T) {
+	p := os.Getenv("GAMEDATA_BASE")
+	if p == "" {
+		t.Skip("GAMEDATA_BASE not set")
+	}
+	el, err := gamedata.LoadElements(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ht := (&Server{}).homeDBTemplate(el)
+	t.Logf("indoor=%d landmark=%d livable=%d store=%d suites=%d furniture=%d comfort=%d",
+		len(ht.IndoorConfigVector), len(ht.LandmarkInfoMap), len(ht.LivableConfigMap), ht.HomeOwnerStoreLimit,
+		len(ht.FurnitureSuiteMap), len(ht.FurnitureConfigMap), len(ht.ComfortConfigVector))
+	if len(ht.IndoorConfigVector) != 4 || len(ht.LandmarkInfoMap) != 21 || len(ht.LivableConfigMap) != 10 || len(ht.FurnitureConfigMap) == 0 || len(ht.ComfortConfigVector) != 5 {
+		t.Fatalf("home template incomplete")
+	}
+	t.Logf("indoor[0]=%+v livable[1]=%+v comfort=%+v", ht.IndoorConfigVector[0], ht.LivableConfigMap[1], ht.ComfortConfigVector)
+}

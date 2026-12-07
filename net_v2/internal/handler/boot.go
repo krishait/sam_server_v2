@@ -62,6 +62,9 @@ func (h *Handler) onDBTemplRegister(_ gnetsrv.Session, payload []byte) error {
 		h.homeTempl = p.HomeTemplate
 		h.hasHomeTemp = true
 	}
+	if len(p.VipConfig.CashAddRequired) > 0 {
+		h.homeVipCfg = p.VipConfig
+	}
 	h.mu.Unlock()
 	return nil
 }

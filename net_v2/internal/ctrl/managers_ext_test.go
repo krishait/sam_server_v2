@@ -236,16 +236,35 @@ func TestExtHouseSyncAndQuery(t *testing.T) {
 		t.Fatal(err)
 	}
 	ds.ctrl.ext.house.LoadFromDB()
-	s := waitCrossProto(t, ds.line, uproto.TypeSyncHouseInfo)
+	// the load at DB connect syncs first; wait for the one with house 3 owned
+	s := waitProtoMatching(t, ds.line, uproto.TypeSyncHouseInfo, func(b []byte) bool {
+		var m uproto.SyncHouseInfo
+		if decodeProto(b, &m) != nil {
+			return false
+		}
+		for _, hi := range m.HouseInfoVector {
+			if hi.Id == 3 && hi.OwnerId == 70001 {
+				return true
+			}
+		}
+		return false
+	})
 	var sh uproto.SyncHouseInfo
-	if err := decodeProto(s.payload, &sh); err != nil || len(sh.HouseInfoVector) != 1 ||
-		binary.BigEndian.Uint32(sh.WorldIdAndSize[0:4]) != 55 || sh.HouseInfoVector[0].OwnerId != 70001 {
-		t.Fatalf("SyncHouseInfo = %+v err=%v", sh, err)
+	// The DB creates all houses of worlds 55..60 (statu 3), so world 55 holds 520.
+	var got3 *uproto.HouseInfo
+	err := decodeProto(s.payload, &sh)
+	for i := range sh.HouseInfoVector {
+		if sh.HouseInfoVector[i].Id == 3 {
+			got3 = &sh.HouseInfoVector[i]
+		}
+	}
+	if err != nil || binary.BigEndian.Uint32(sh.WorldIdAndSize[0:4]) != 55 || got3 == nil || got3.OwnerId != 70001 {
+		t.Fatalf("SyncHouseInfo world55 houses=%d err=%v", len(sh.HouseInfoVector), err)
 	}
 	_ = ds.line.pc.SendProto(uproto.TypeGHouseInfoGet, &uproto.GHouseInfoGet{Roleid: 70001, IsGetAll: 1})
 	g := waitCrossProto(t, ds.line, uproto.TypeGHouseInfoGetRe)
 	var re uproto.GHouseInfoGetRe
-	if err := decodeProto(g.payload, &re); err != nil || re.Size != 1 || re.WorldId[0] != 55 || re.HouseId[0] != 3 || re.Price[0] != 500 {
-		t.Fatalf("GHouseInfoGetRe = %+v err=%v", re, err)
+	if err := decodeProto(g.payload, &re); err != nil || re.Size != 6*homeHousesQueryMax || re.WorldId[3] != 55 || re.HouseId[3] != 3 || re.Price[3] != 500 {
+		t.Fatalf("GHouseInfoGetRe size=%d err=%v", re.Size, err)
 	}
 }

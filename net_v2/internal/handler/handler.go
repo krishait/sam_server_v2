@@ -32,6 +32,7 @@ type Handler struct {
 	spreadCfg   uproto.SpreadConfig
 	homeTempl   uproto.HomeTemplate
 	hasHomeTemp bool
+	homeVipCfg  uproto.VIPConfig // DBTemplRegister VIP thresholds (home_rpc.go)
 }
 
 func New(cfg config.Config, st *store.Store) *Handler {
@@ -53,6 +54,7 @@ func New(cfg config.Config, st *store.Store) *Handler {
 	h.registerWorld()
 	h.registerAuctionCouple()
 	h.registerCross()
+	h.registerHome() // home_rpc.go (after registerBoot: replaces DBHouseInfoGet)
 	return h
 }
 

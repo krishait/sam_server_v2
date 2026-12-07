@@ -127,8 +127,3 @@ func (s *Server) sendTemplRegister() {
 		m.SpreadConfig.FollowerCountMax, m.SpreadConfig.FollowerLevelMax, m.SpreadConfig.SpreadLivingDays,
 		len(m.SpreadConfig.Spreadchargeawards), len(m.HomeTemplate.IndoorConfigVector), len(m.HomeTemplate.FurnitureConfigMap))
 }
-
-// homeDBTemplate is filled by the home port (home_templ.go).
-func (s *Server) homeDBTemplate(el *gamedata.Elements) uproto.HomeTemplate {
-	return uproto.HomeTemplate{}
-}

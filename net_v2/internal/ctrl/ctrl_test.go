@@ -1720,7 +1720,7 @@ func TestLeagueFullLifecycle(t *testing.T) {
 			}
 		case uproto.TypeCommonCommand:
 			var m uproto.CommonCommand
-			if decodeProto(payload, &m) == nil {
+			if decodeProto(payload, &m) == nil && m.Cmd != commonCmdOpenWorlds { // skip the home open world list (home_manager.go)
 				cmdCh <- m
 			}
 		case uproto.TypeLeagueReputationNotify:
@@ -2122,7 +2122,10 @@ func TestRankingsAndPvpLadder(t *testing.T) {
 		ctrlSrv.tops.mu.RLock()
 		loaded := ctrlSrv.tops.loaded
 		ctrlSrv.tops.mu.RUnlock()
-		if _, ok := ctrlSrv.leagues.Get(guildID); ok && loaded {
+		ctrlSrv.pvpLadder.mu.RLock() // the ladder loads in parallel (slower since the home load at DB connect)
+		ladder := len(ctrlSrv.pvpLadder.table.Items) > 0
+		ctrlSrv.pvpLadder.mu.RUnlock()
+		if _, ok := ctrlSrv.leagues.Get(guildID); ok && loaded && ladder {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)

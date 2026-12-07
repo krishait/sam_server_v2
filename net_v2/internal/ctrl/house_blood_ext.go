@@ -28,6 +28,7 @@ type HouseManager struct {
 	houses     map[houseKey]uproto.HouseInfo
 	loaded     bool
 	syncedPeer *PeerConn
+	extra      *homeExtra // home_manager.go
 }
 
 type houseKey struct{ world, id int32 }
@@ -82,6 +83,7 @@ func (m *HouseManager) LoadFromDB() {
 	m.mu.Unlock()
 	log.Printf("ctrl[house] loaded %d houses", len(houses))
 	m.EnsureSynced()
+	m.srv.homeOnLoaded() // home_manager.go: heartbeat, new worlds, open world list
 }
 
 // EnsureSynced sends SyncHouseInfo to the home line once per connection.

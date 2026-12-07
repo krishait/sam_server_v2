@@ -33,12 +33,45 @@ gamedb; раніше рекорди різних складностей пере
 | Будинки: конфіг | `ctrl/home_instance.go` | `HOME_CONFIG` за `house_id` (будинки > 19 беруть запис −1): у `GHouseInfoGet_Re` `Tid` = id запису, `HouseType` = `landmark_type`; немає конфігу → 485. Без `data_base.bytes` лишається стара поведінка |
 | Будинки: вхід/вихід | `ctrl/home_instance.go` | CommonCommand 7 (`EnterHome`: доступ власник / подружжя / друзі / гільдія / команда / всі за бітами `access`, відмова → CC 7 назад; інстанс tid 9608 `from 3`, тип світу 7 на лінії, що його відкриває; вхід `PlayerChangeLine` reason 25), 8 (попереднє закриття), 9 (закриття → CC 6 з прапором 1/0), `InstanceDestroy` прибирає інстанс |
 
-## Чого ще немає (потрібні RPC будинків у Go db)
+## Садиба, частина 1 (2026-12-07): економіка будинків
 
-- Будинки: аукціон, декор (у вході немає відмови 493 «декорується»), покоївки, повідомлення
-  гостей, подарунки, шахти, топ затишку. У Go DB немає жодного з ~20 home RPC
-  (DBHomeAuction 1505 … DBFurnitureUpgrade 1566), тому `HomeTemplate` у `DBTemplRegister` поки порожній.
+DB (`handler/home_rpc.go`, `handler/home.go`) + ctrl (`ctrl/home_manager.go`, `ctrl/home_templ.go`).
+Статус будинку: 0 вільний, 1 аукціон / куплено (чекає heartbeat), 2 власний, 3 світ ще закритий.
+Валюта садиби — предмет 2523.
+
+| Що | Як в оригіналі |
+|---|---|
+| Завантаження | `DBHouseInfoGet` створює всі будинки світів 55..60 (0..519) зі статусом 3, перераховує затишок; ctrl відкриває перший світ і далі новий, коли вільних пам'ятних будинків лишається мало (`home_world.txt` вбудований), `DBHomeNewWorldOpen`, CommonCommand 13 зі списком світів на всі лінії |
+| Шаблон для DB | `DBTemplRegister.HomeTemplate` з `data_base.bytes` (INDOOR_CONFIG ×4, HOME_CONFIG, рівні затишку, меблі, комфорт) |
+| Аукціон пам'ятних будинків 0..15 | `HomeAuction` 1503 → `DBHomeAuction` → `VDataEndSync` + `HomeAuction_Re`; перевірки 486/483/484/488/482/485/491/293; хто перебитий — лист 9992 з поверненням |
+| Звичайний будинок / перший інтер'єр | `GNormalHouseBuy` 1517 → `DBNormalHouseBuy`; `GIndoorBuy` 1547 → `DBIndoorBuy` (випадковий відкритий світ, перший вільний будинок 20..519) |
+| Heartbeat (кожні 3 с) | статус 1 після завершення → 2 через `DBHomeInfoChange` (старий будинок переможця звільняється, обслуговування й подарунки переносяться); щоденне скидання подарунків; щотижневе списання обслуговування (`DBHomeMaintainMoneyDeduct`, борг → інстанс садиби закривається); 28 днів без оплати → будинок забирається (лист 10074/10303) |
+| Відкликання ставки | CommonCommand 10 від GS → `DBHomeAuctionRevoke`, лист 9993 (мінус комісія), відповідь CC 8 |
+| Обслуговування | `HomeMaintainQuery` 1537, `GHomeMaintainMoneyChange` 1520 (ліміт з INDOOR_CONFIG) |
+| Доступ, оголошення, гості | `HomeAccessQuery/Update` 1541/1539, `HomeAnnouncementQuery/Update` 1535/1533 (≤ 200 байт), `HomeGet/SetVisitorMessage` 1559/1561 (10 останніх) |
+| Список будинків світу | `NormalHouseListGet` 1531 (друг / гільдія / подарунок) |
+| Відлік до нового світу | `HomeWorldOpenCountDown` 1555 (наближено: Now/Limit — вільні пам'ятні будинки й поріг) |
+| Стан для гравця | CommonCommand 10 (SyncHostHouseInfo) на лінію гравця при вході та змінах, CommonCommand 17 затишок, CommonCommand 14 новий власник пам'ятного будинку |
+| GM | `HomeInfoChange` 1506 видає будинок онлайн-гравцю |
+
+## Садиба, частина 2 (2026-12-07): меблі, покоївки, інтер'єр
+
+DB `handler/home_decor.go`, ctrl `ctrl/home_decor.go`. Оплата: монети садиби (2523) і матеріали з сумки (нестача → 490), решта ціни — кристалами з акаунта.
+
+| Що | Як |
+|---|---|
+| Купівля меблів | `HomeFurnitureBuy` 1508 → `DBHomeFurnitureBuy`: нові індекси (max+1), замінені спецмеблі йдуть у сховище (statu 0), перерахунок затишку; `VDataEndSync` + `_Re`, `SyncFurnitureInfo` 1557 на лінію відкритої садиби |
+| Розстановка | `HomeFurniturePut` 1511 → `DBHomeFurniturePut` (невідомий індекс → 51) |
+| Покращення | `HomeFurnitureUpgrade` 1565 → `DBHomeFurnitureUpgrade`: два матеріали, старий предмет видаляється, новий отримує новий індекс |
+| Покоївки | `GHomeMaidGet` 1525 → `DBHomeMaidGet`; CommonCommand 12 → `DBHomeMaidActive` (одна активна) → відповідь CC 11 {власник, tid, індекс, код} |
+| Зміна інтер'єру | `GIndoorUpdate` 1550 → `DBIndoorUpdate`: ціна = нова − стара × agio_rate монетами (нестача → 494), стандартні меблі замінюються |
+| Режим декору | CommonCommand 11 {власник, увімк/вимк} → CC 9 {власник, 0, код, прапор}; поки увімкнено, гості при вході отримують 493 |
+
+## Чого ще немає
+
+- Садиба: подарунки й шахти (CommonCommand 16..19, `DBHomeGiftUpdate`), активація пам'ятки (15,
+  `DBLandmarkActive`), запит запасу будинків (13), debug (14), топ затишку; перевірки конфігу меблів у ctrl
+  (рівень затишку, спецмеблі) — ціни надсилає GS, оплату бере DB.
 - «Кров»: `TeamManager::CreatePlatformTeam` (оригінал робить зібраних гравців однією командою)
   і обмеження часу відкриття шаблону не перенесені.
-- DBReputationUpdate / DBOwnerLeagueIDGet: оригінальний ctrl їх теж не викликає
-  (є лише заглушки й обробники відповіді), тому підключати нема чого.
+- `HomeOpenWorldListGet_Re` оригінал розсилає на гейти з uclient_sid 0 (нікому не доходить) — не надсилається.
