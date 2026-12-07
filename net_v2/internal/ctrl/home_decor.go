@@ -119,7 +119,9 @@ func (s *Server) homeUpdateLivable(k houseKey, livable float32, comfort int32) {
 	m.mu.Unlock()
 	if ok {
 		m.syncSingle(k)
+		s.homeLivableTop(k, livable) // home_top.go
 		s.homeSyncLivable(hi.OwnerId, livable)
+		go s.homeSyncHost(hi.OwnerId, -1)
 	}
 }
 

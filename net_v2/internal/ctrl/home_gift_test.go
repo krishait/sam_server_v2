@@ -46,6 +46,12 @@ func homeGiftSteps(t *testing.T, ds *dualStack, owner int64, k houseKey) {
 		}
 	}
 
+	// livable top 17: livable 42 -> {owner, 42, home type, cfg tid, world}
+	ds.ctrl.homeUpdateLivable(k, 42, 1)
+	if it, ok := homeTopItem(ds, owner); !ok || it.Value != 42 || it.Value2 != 1 || it.Show2 != int64(k.world) {
+		t.Fatalf("livable top item %+v %v", it, ok)
+	}
+
 	// inventory: {6, free normal houses of the open world 55}
 	m.mu.Lock()
 	free := m.freeNormalCount()
@@ -111,6 +117,9 @@ func homeGiftSteps(t *testing.T, ds *dualStack, owner int64, k houseKey) {
 // gets a free normal house again (statu 1); a second try is refused (486).
 func homeLandmarkSteps(t *testing.T, ds *dualStack, owner int64) {
 	m := ds.ctrl.ext.house
+	if it, ok := homeTopItem(ds, owner); ok {
+		t.Fatalf("livable top keeps a taken back house: %+v", it)
+	}
 	_ = ds.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdG2CHomeLandmark, P1_64: owner})
 	cc := waitHomeCC(t, ds, commonCmdHomeLandmarkRe, owner)
 	if cc.P1 != 0 {
@@ -128,4 +137,18 @@ func homeLandmarkSteps(t *testing.T, ds *dualStack, owner int64) {
 	if cc.P1 != homeRetForbid {
 		t.Fatalf("second landmark active CC = %+v", cc)
 	}
+}
+
+func homeTopItem(ds *dualStack, owner int64) (uproto.TopItem, bool) {
+	t := ds.ctrl.tops
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if tbl := t.intimeTables[homeLivableTopID]; tbl != nil {
+		for _, it := range tbl.Items {
+			if it.Roleid == owner {
+				return it, true
+			}
+		}
+	}
+	return uproto.TopItem{}, false
 }

@@ -27,8 +27,8 @@ import (
 // stays statu 1 until the heartbeat turns it into statu 2 (frees the old house
 // of the winner first and carries its maintenance and gift data over).
 //
-// Not ported (batch 2 / not needed): furniture, maids, mines, gift bags,
-// livable top, IntimeTop, the league id map of landmark owners (no consumer).
+// Furniture / maids: home_decor.go; gift bags / mines: home_gift.go; livable
+// top: home_top.go. Not ported: the league id map of landmark owners (no consumer).
 
 const (
 	homeCoinItem        int32 = 2523
@@ -434,8 +434,12 @@ func (m *HouseManager) updateHouse(world int32, ni uproto.HouseInfo) {
 		}
 	}
 	if ni.Statu == homeStatuOwned {
+		s.homeLivableTop(k, ni.LivableValue) // home_top.go
 		go s.homeSyncHost(ni.OwnerId, -1)
 		s.homeSyncLivable(ni.OwnerId, ni.LivableValue)
+	}
+	if ni.Statu == homeStatuFree && old.OwnerId > 0 {
+		s.homeLivableTopOff(old.OwnerId)
 	}
 	if ni.Statu == homeStatuFree && old.OwnerId > 0 && old.OwnerId != ni.OwnerId {
 		go s.homeSyncHost(old.OwnerId, -1)
@@ -1538,6 +1542,7 @@ func (s *Server) homeOnLoaded() {
 	m := s.ext.house
 	m.startHomeLoop()
 	m.checkInventory()
+	go s.homeLivableTopInit() // home_top.go
 	_, data := m.openWorldData()
 	for _, line := range s.lines.LineIDs() {
 		s.lines.SendProtoToLine(line, uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdOpenWorlds, Data: data})
