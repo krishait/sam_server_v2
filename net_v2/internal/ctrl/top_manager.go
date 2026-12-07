@@ -872,9 +872,11 @@ func (pm *PvpLadderManager) LoadFromDB(s *Server) {
 		pm.table = cp
 		pm.mu.Unlock()
 		log.Printf("ctrl[pvpladder] loaded %d entries from db", len(cp.Items))
+		pm.seedRobots(s) // pvpladder_bots.go
 		return
 	}
 	log.Printf("ctrl[pvpladder] no existing ladder table in db (initializing empty)")
+	pm.seedRobots(s)
 }
 
 // FlushToDB persists table 8001 if modified.
@@ -1193,7 +1195,7 @@ func (pm *PvpLadderManager) handleBattleResult(s *Server, attacker, defender int
 
 	var defName []byte
 	var defFV uint32
-	if defender > 0 {
+	if defender > 0 && !isPvpLadderNpc(defender) { // robots have no role record
 		defName, _, _, _, _ = resolveRoleMeta(s, defender, 0)
 		if c := s.ensureCachedRole(defender); c != nil {
 			defFV = c.Info.FightValue
