@@ -33,7 +33,8 @@ type Config struct {
 	DB            string `yaml:"db"`
 	ChargeXML     string `yaml:"charge_xml"`
 	FuncSwitchXML string `yaml:"funcswitch_xml"`
-	// Send funcswitch.xml to ctrl after it announces itself. The old billing never did in practice (broadcast size=0).
+	// Send funcswitch.xml (as the old billing's group map, internal/funcswitch) to ctrl after it announces itself
+	// and after a reload. ctrl uses the group named by gamesys.conf func_switch_group.
 	SendFuncSwitch bool `yaml:"send_funcswitch"`
 
 	Clusters map[int32]string `yaml:"clusters"`

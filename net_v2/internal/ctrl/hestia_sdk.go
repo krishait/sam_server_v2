@@ -440,9 +440,13 @@ func (s *Server) onRecvFunctionSwitchList(raw []byte) {
 		log.Printf("ctrl[billing] SyncFunctionSwitch: bad data (%d bytes): %v", len(raw), err)
 		return
 	}
-	list, ok := groups[funcSwitchGroup]
+	group := s.cfg.FuncSwitchGroup
+	if group == "" {
+		group = funcSwitchGroup
+	}
+	list, ok := groups[group]
 	if !ok {
-		log.Printf("ctrl[billing] cannot find function group %s", funcSwitchGroup)
+		log.Printf("ctrl[billing] cannot find function group %s", group)
 		return
 	}
 	var mask int64

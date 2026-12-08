@@ -16,7 +16,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"sync"
 	"time"
 
@@ -195,13 +194,7 @@ func (b *Billing) Attach(a gnet.AnnounceBillClusterid, s Session) error {
 	}
 	logx.Info("ctrl connected: cluster=%d (%s) from %s allow=%v deny=%v", a.ClusterID, b.Cfg.ClusterName(a.ClusterID), s.Peer(),
 		a.AllowChannels, a.DenyChannels)
-	if b.Cfg.SendFuncSwitch {
-		if data, err := os.ReadFile(b.Cfg.Rel(b.Cfg.FuncSwitchXML)); err == nil {
-			_ = s.Send(gnet.TypeSyncFunctionSwitch, gnet.SyncFunctionSwitch{Data: data}.Encode())
-		} else {
-			logx.Warn("funcswitch: %v", err)
-		}
-	}
+	b.sendFuncSwitch(s) // funcswitch.go
 	b.Kick()
 	return nil
 }

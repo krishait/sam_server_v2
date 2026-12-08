@@ -15,6 +15,7 @@ import (
 	"samsdk/internal/admin"
 	"samsdk/internal/config"
 	"samsdk/internal/core"
+	"samsdk/internal/funcswitch"
 	"samsdk/internal/gnetsrv"
 	"samsdk/internal/goods"
 	"samsdk/internal/logx"
@@ -49,6 +50,14 @@ func main() {
 		for _, w := range warns {
 			fmt.Println("warning:", w)
 		}
+		if cfg.SendFuncSwitch {
+			fs, err := funcswitch.LoadFile(cfg.Rel(cfg.FuncSwitchXML))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "funcswitch.xml:", err)
+				os.Exit(2)
+			}
+			fmt.Printf("funcswitch.xml OK, %d groups, %d functions\n", len(fs.Groups), len(fs.Names))
+		}
 		return
 	}
 	echo := os.Getenv("BILLING_LOG_STDERR") == "1"
@@ -71,6 +80,7 @@ func main() {
 		os.Exit(1)
 	}
 	b := core.New(cfg, st, cat)
+	b.ReloadFuncSwitch() // load funcswitch.xml now so a bad file shows in the log at start
 
 	gs := &gnetsrv.Server{B: b, MaxFrame: cfg.GNet.MaxFrameSize}
 	if err := gs.Listen(cfg.GNet.Listen); err != nil {
@@ -108,6 +118,7 @@ func main() {
 				logx.Info("Charge.xml reloaded (%s): %d goods %v", s, n, w)
 				st.Audit("signal", "reload", fmt.Sprintf("Charge.xml: %d goods", n))
 			}
+			b.ReloadFuncSwitch() // funcswitch.xml too, sent to every ctrl when it changed
 		case syscall.SIGUSR2:
 			logx.Reopen()
 		default:
