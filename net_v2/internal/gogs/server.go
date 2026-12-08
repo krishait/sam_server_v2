@@ -210,6 +210,12 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 			s.count("ctrl.PlayerLogout")
 			go s.leave(m.Roleid)
 		}
+	case uproto.TypePlayerChangeLine: // changeline.go
+		var m uproto.PlayerChangeLine
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.count("ctrl.PlayerChangeLine")
+			go s.handleChangeLine(&m)
+		}
 	case uproto.TypeKeepAlive:
 	default:
 		s.count(fmt.Sprintf("ctrl.%d", typeID))
@@ -237,9 +243,8 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	p := &Player{RoleID: m.Roleid, GateID: m.GateID, UclientSid: m.UclientSid, Name: info.Rolename,
 		Gender: info.Gender, Prof: d.Prof, Level: d.Level, Exp: d.Exp, info: info,
 		WorldTid: d.WorldTid, X: d.Posx, Y: d.Posy, Z: d.Posz, Dir: d.Dir}
-	if m.WorldTid != 0 { // line switch / world change: ctrl gives the place
-		p.WorldTid, p.X, p.Y, p.Z = m.WorldTid, m.X, m.Y, m.Z
-	}
+	var from string // changeline.go: DB place for login type 0, ctrl's otherwise
+	p.WorldTid, p.X, p.Y, p.Z, from = loginPlace(d, m)
 	if p.WorldTid == 0 {
 		p.WorldTid, p.X, p.Y, p.Z = s.cfg.DefaultWorld, s.cfg.DefaultX, s.cfg.DefaultY, s.cfg.DefaultZ
 	}
@@ -250,7 +255,7 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	re.Gender, re.Prof, re.Branch, re.Level = p.Gender, p.Prof, d.Branch, p.Level
 	re.LeagueID, re.LeagueJoinTime = info.LeagueId, info.LeagueJoinTime
 	re.WorldTid, re.X, re.Y, re.Z = p.WorldTid, p.X, p.Y, p.Z
-	log.Printf("gogs: role %d logged in at world %d (%.1f %.1f %.1f)", p.RoleID, p.WorldTid, p.X, p.Y, p.Z)
+	log.Printf("gogs: role %d logged in at world %d (%.1f %.1f %.1f) type %d from %s", p.RoleID, p.WorldTid, p.X, p.Y, p.Z, m.LoginType, from)
 	_ = s.ctrl.send(uproto.TypePlayerLoginRe, re)
 }
 
