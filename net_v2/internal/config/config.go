@@ -22,6 +22,7 @@ type Config struct {
 	AdminPass       string `yaml:"admin_pass"`
 	DBPath          string `yaml:"db_path"`
 	DataDir         string `yaml:"data_dir"`
+	ActTempl        string `yaml:"act_templ"` // act_templ.txt of the original gamedb (pay activities)
 	BackupDir       string `yaml:"backup_dir"`
 	MaxFrameBytes   uint32 `yaml:"max_frame_bytes"`
 	DelRoleTimeout  int32  `yaml:"delrole_timeout"`
@@ -124,6 +125,8 @@ func LoadINI(path string) (Config, error) {
 				}
 			case "address":
 				host = v
+			case "act_templ":
+				cfg.ActTempl = v
 			}
 		case "Role":
 			if k == "delrole_timeout" {

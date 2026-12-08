@@ -76,6 +76,8 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 		ChannelId: p.ChannelId,
 	}
 	var notify *uproto.CashNotify
+	var awards *uproto.ChargeAwardNotify
+	var pay payActivityResult
 	var cashAfter int32
 	err := h.Store.WriteTx(func(tx *store.Tx) error {
 		accKey := uproto.KeyOctets(p.Accountid)
@@ -110,7 +112,17 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 		if len(p.OrderId) > 0 {
 			acc.LastCashOrder = p.OrderId
 		}
-		if p.ActivityTid != 0 {
+		// OnPayActivity (pay_activity.go): a card / gift pack adds a role
+		// activity record and PayActivityNotify; the original never keeps
+		// such an activity in the charge awards (OnChargeAward: cond 1/2/3/31).
+		isPay := false
+		if p.GoodsType == 0 && p.ActivityTid > 0 {
+			if t := h.actTempls()[p.ActivityTid]; t != nil && isPayCond(t.Cond) {
+				isPay = true
+			}
+			pay = h.applyPayActivity(tx, &p)
+		}
+		if p.ActivityTid != 0 && !isPay {
 			acc.ChargeAward = append(acc.ChargeAward, uproto.ChargeAwardInfo{
 				Tid:           p.ActivityTid,
 				AwardValue:    p.Cash,
@@ -135,6 +147,7 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 			CentsAdd:   int32(acc.CentsAdd),
 			CentsDelta: p.Cents,
 		}
+		awards = chargeAwardNotify(&acc, p.Accountid, p.Roleid)
 		return tx.UpsertAccountIndex(accountIndexFromProto(string(p.Accountid), &acc))
 	})
 	if err != nil {
@@ -142,6 +155,8 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 		log.Printf("AddCash: aid=%s sn=%d: %v", p.Accountid, p.Sn, err)
 		re.Retcode = errAddCashDB
 		notify = nil
+		awards = nil
+		pay = payActivityResult{}
 	}
 	// History for the admin panel; a failed log write never affects delivery.
 	if lerr := h.Store.LogAddCash(store.AddCashLogRow{
@@ -155,6 +170,15 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 		_ = s.Send(uproto.TypeCashNotify, encodeMsg(notify))
 		if p.Cash != 0 {
 			h.vipAfterCashAdd(p.Roleid, notify.CashAdd) // vip_house.go: CtrlVipLevelChange
+		}
+		if awards != nil { // SendChargeAwardNotify
+			_ = s.Send(uproto.TypeChargeAwardNotify, encodeMsg(awards))
+		}
+		if pay.notify != nil { // ctrl passes it to the role's line
+			_ = s.Send(uproto.TypePayActivityNotify, encodeMsg(pay.notify))
+		}
+		if pay.mailTid != 0 { // SendActivityMail
+			_ = s.Send(uproto.TypeDBCallSendTemplateMail, encodeMsg(&uproto.DBCallSendTemplateMail{PlayerList: []int64{p.Roleid}, MailTid: pay.mailTid}))
 		}
 	}
 	return s.Send(uproto.TypeAddCashRe, encodeMsg(&re))

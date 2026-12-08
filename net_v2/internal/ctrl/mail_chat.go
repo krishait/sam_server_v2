@@ -506,19 +506,27 @@ func (s *Server) handleChargeAwardNotify(body []byte) {
 	if err := decodeProto(body, &notify); err != nil {
 		return
 	}
+	// ChargeAwardNotify::Handle: an online role gets it with its uclient_sid
+	// (gamedb sends 0 after AddCash); nobody online -> dropped (the original
+	// never broadcasts it).
 	if notify.Roleid > 0 {
 		if online, ok := s.roles.GetOnline(notify.Roleid); ok {
+			if online.GateSID == 0 { // offline robot: no client
+				return
+			}
+			if notify.UclientSid == 0 && online.UclientSid != 0 {
+				notify.UclientSid = online.UclientSid
+				body = encodeMsgLocal(&notify)
+			}
 			_ = s.gates.SendToGate(online.GateSID, uproto.TypeChargeAwardNotify, body)
 			return
 		}
 	}
 	if len(notify.Accountid) > 0 {
-		if sess := s.acct.Get(notify.Accountid); sess != nil && sess.GateSID != 0 {
+		if sess := s.acct.Get(notify.Accountid); sess != nil && sess.GateSID != 0 && notify.UclientSid != 0 {
 			_ = s.gates.SendToGate(sess.GateSID, uproto.TypeChargeAwardNotify, body)
-			return
 		}
 	}
-	s.gates.BroadcastFrame(uproto.TypeChargeAwardNotify, body)
 }
 
 func (s *Server) handleGetAccountInviteInfo(p *PeerConn, body []byte) {
