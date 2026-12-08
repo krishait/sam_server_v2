@@ -82,6 +82,8 @@ func (s *Server) handleExtLineFrame(p *PeerConn, typeID uint32, payload []byte) 
 	case uproto.TypeGHouseInfoGet:
 		s.ext.house.EnsureSynced()
 		s.ext.house.HandleGHouseInfoGet(p, payload)
+	case uproto.TypeDebugCommand:
+		s.handleGSDebugCommand(p, payload) // gs_debug_cmd.go
 	default:
 		if s.smallLineFrame(p, typeID, payload) { // small_protos.go
 			return true
@@ -105,6 +107,9 @@ func (s *Server) handleExtCommonCommand(msg *uproto.CommonCommand) bool {
 		return true
 	case commonCmdEnterCampInst: // camp_enter.go
 		go s.sendPlayerEnterCamp(msg.P1_64, uint8(msg.P1))
+		return true
+	}
+	if s.handleCommonCmdExt(msg) { // common_cmd_ext.go: remote message, offline robot, chaos maze enter
 		return true
 	}
 	return s.homeHandleCommonCommand(msg) // home_manager.go: revoke auction

@@ -160,6 +160,12 @@ func (s *Server) AdminKick(roleID int64) error {
 	if !ok {
 		return errNotOnline
 	}
+	if s.isRobotRole(roleID) { // offline_robot.go: may have no client
+		if !s.robotKickout(roleID, 32) {
+			return errNotOnline
+		}
+		return nil
+	}
 	if s.gates.Get(o.GateSID) == nil {
 		return fmt.Errorf("gate для персонажа %d недоступний", roleID)
 	}

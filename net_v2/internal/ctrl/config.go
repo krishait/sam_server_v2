@@ -43,6 +43,7 @@ type Config struct {
 	TaskDataVersion          int32
 	TaskStructVersion        int32
 	TeamPlatformNeedCrossSec int
+	GSDebugCommands          bool // [CtrlServer] gs_debug_commands: run gs DebugCommand (gs_debug_cmd.go)
 
 	AllowChannels map[int32]bool
 	DenyChannels  map[int32]bool
@@ -104,6 +105,7 @@ func LoadConfig(path string) (Config, error) {
 		cfg.CentralCS = parseIntDef(cs["centralcs"], 0) != 0
 		cfg.ReturnCS = parseIntDef(cs["is_return_server"], 0) != 0
 		cfg.TCPNoDelay = parseIntDef(cs["tcp_nodelay"], 0) != 0
+		cfg.GSDebugCommands = parseIntDef(cs["gs_debug_commands"], 0) != 0
 
 		addr := defStr(cs["address"], "0.0.0.0")
 		port := defStr(cs["port"], "31100")

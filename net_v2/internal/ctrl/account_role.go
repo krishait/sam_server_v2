@@ -73,6 +73,7 @@ type OnlineRole struct {
 	Prof          uint8
 	OldPos        oldPosInfo
 	CurInstanceID uint32
+	Robot         bool // offline hosting (RoleInfo+0x58), offline_robot.go
 }
 
 // PendingLogin tracks a PlayerLogin / PlayerReLogin / line-switch waiting for PlayerLogin_Re from GS.
@@ -1506,6 +1507,9 @@ func (s *Server) handleStatusAnnounce(p *PeerConn, body []byte) {
 	if msg.Status != 0 {
 		return
 	}
+	if s.robotKeepOnStatusAnnounce(msg.Accountid, p.sid, msg.UclientSid) { // offline_robot.go
+		return
+	}
 	sess, removed := s.acct.RemoveIfMatch(msg.Accountid, p.sid, msg.UclientSid)
 	if !removed || sess == nil || sess.RoleID <= 0 {
 		return
@@ -1873,6 +1877,7 @@ func (s *Server) handleGetPlayerBaseInfo(p *PeerConn, body []byte) {
 }
 
 func (s *Server) onGateDisconnectedCleanup(gateSID uint32) {
+	s.robotDetachGate(gateSID) // offline_robot.go: robots stay in gs
 	s.acct.PopByGateSID(gateSID)
 	removedRoles := s.roles.PopOnlineByGateSID(gateSID)
 	if len(removedRoles) == 0 {
