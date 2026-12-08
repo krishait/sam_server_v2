@@ -55,27 +55,33 @@ func (h *Handler) onGetInfoForPVPLadder(_ gnetsrv.Session, _ uint32, body []byte
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.GetInfoForPVPLadderRes{Retcode: uproto.ErrDBNotFound}
+	// Original gamedb GetInfoForPVPLadder::DoRequest: retcode is always 0. A
+	// missing base/detail/bag record (pvp ladder robots, which have no role)
+	// leaves that part empty, and Roleid comes from the base record (0 when
+	// missing). The gs fails the ladder fight on any non-zero retcode.
+	res := uproto.GetInfoForPVPLadderRes{Retcode: uproto.ErrSuccess}
 	key := uproto.KeyI64(req.Roleid)
 	_ = h.Store.ReadTx(func(tx *store.Tx) error {
-		bRaw, ok, _ := tx.Get("base", key)
-		dRaw, ok2, _ := tx.Get("detail", key)
-		if !ok || !ok2 {
-			return nil
-		}
 		var rb uproto.RoleBase
 		var rd uproto.RoleDetail
-		if decodeMsg(bRaw, &rb) != nil || decodeMsg(dRaw, &rd) != nil {
-			res.Retcode = uproto.ErrDBDecode
-			return nil
-		}
 		var bag uproto.RoleBag
+		if bRaw, ok, _ := tx.Get("base", key); ok {
+			if decodeMsg(bRaw, &rb) != nil {
+				res.Retcode = uproto.ErrDBDecode
+				return nil
+			}
+		}
+		if dRaw, ok, _ := tx.Get("detail", key); ok {
+			if decodeMsg(dRaw, &rd) != nil {
+				res.Retcode = uproto.ErrDBDecode
+				return nil
+			}
+		}
 		if bgRaw, ok, _ := tx.Get("bag", key); ok {
 			_ = decodeMsg(bgRaw, &bag)
 		}
-		res.Retcode = uproto.ErrSuccess
 		res.Value = uproto.InfoForPVPLadder{
-			Roleid:           req.Roleid,
+			Roleid:           rb.Id,
 			Gender:           rb.Gender,
 			Level:            rd.Level,
 			Prof:             rd.Prof,
