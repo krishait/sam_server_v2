@@ -538,6 +538,8 @@ var journalActions = []struct{ prefix, name string }{
 	{"/api/transfer/execute", "перенесення персонажа"},
 	{"/api/roletools/move", "переміщення персонажа"},
 	{"/api/roletools/gate-debug", "debug-команди гравців"},
+	{"/api/roletools/gm", "GM-команда персонажу"},
+	{"/api/roletools/item-mail", "предмет поштою"},
 	{"/api/merge/execute", "об'єднання серверів"},
 	{"/api/backup", "бекап"},
 	{"/backup", "бекап"},

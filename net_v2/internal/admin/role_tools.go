@@ -92,6 +92,7 @@ func (a *Admin) roleToolRoutes() {
 	a.mux.HandleFunc("/api/roletools/pos", a.handleRoleToolPos)
 	a.mux.HandleFunc("/api/roletools/move", a.handleRoleToolMove)
 	a.mux.HandleFunc("/api/roletools/gate-debug", a.handleGateDebug) // gate_debug.go
+	a.gmToolRoutes()                                                 // gm_tools.go
 }
 
 // --- move ---

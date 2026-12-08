@@ -554,6 +554,7 @@ async function inspectRole(id) {
         </div>
       </div>
       <div id="roleMove" class="card" style="background:var(--panel2);margin-bottom:10px"></div>
+      <div id="roleGM" class="card" style="background:var(--panel2);margin-bottom:10px"></div>
       <div class="card" style="background:var(--panel2);margin-bottom:10px">
         <h3>Бан і мовчанка ${r.online ? '<span class="pill">у грі</span>' : '<span class="pill warn">не в грі</span>'}</h3>
         <div id="roleForbids">${forbidListHTML(r.forbid_active, r.role_id)}</div>
@@ -578,6 +579,7 @@ async function inspectRole(id) {
     `;
     loadRoleCash(r.account_id);
     loadRoleMove(r.role_id);
+    loadRoleGM(r.role_id, r.online);
   } catch (e) { toast(e.message, true); }
 }
 
@@ -607,6 +609,78 @@ async function loadRoleMove(id) {
       </div>
       <div class="muted">${how}</div>`;
   } catch (e) { box.innerHTML = '<span class="muted">Переміщення недоступне: ' + esc(e.message) + '</span>'; }
+}
+
+// --- GM-команди й предмет поштою (gm_tools.go) ---
+let gmPresets = [];
+async function loadRoleGM(id, online) {
+  const box = document.getElementById('roleGM');
+  if (!box) return;
+  try { gmPresets = (await api('/api/roletools/gm')).presets || []; } catch (e) { gmPresets = []; }
+  const opts = gmPresets.map((p, i) => `<option value="${i}">${esc(p.name)} (${p.cmd})</option>`).join('') + '<option value="-1">Інша команда (id і числа)</option>';
+  box.innerHTML = `
+    <h3>GM-команди ${online ? '<span class="pill">у грі</span>' : '<span class="pill warn">не в грі</span>'}</h3>
+    <div class="muted">Команда йде в gs так, ніби гравець ввів її сам. Працює лише для персонажа в грі і з увімкненим debug у gs. Блокування debug-команд гравців на неї не діє.</div>
+    <div class="row">
+      <div class="field"><label>Дія</label><select id="gmPreset" onchange="gmRenderArgs()">${opts}</select></div>
+      <span id="gmArgs" class="row" style="margin:0"></span>
+      <button class="btn warn" onclick="sendGM(${id})" ${online ? '' : 'disabled'}>Виконати</button>
+    </div>
+    <div id="gmNote" class="muted"></div>
+    <h3 style="margin-top:12px">Предмет поштою</h3>
+    <div class="row">
+      <div class="field"><label>id предмета</label><input id="imItem" type="number" min="1"></div>
+      <div class="field"><label>Кількість</label><input id="imCount" type="number" min="1" value="1"></div>
+      <div class="field"><label>Заголовок</label><input id="imTitle" type="text" value="Подарунок від адміністрації"></div>
+      <button class="btn ok" onclick="sendItemMail(${id})">Надіслати</button>
+    </div>
+    <div class="muted">Працює і для персонажа не в грі. Кількість не більша за стек предмета.</div>`;
+  gmRenderArgs();
+}
+
+function gmRenderArgs() {
+  const i = Number(document.getElementById('gmPreset').value);
+  const p = gmPresets[i];
+  const args = document.getElementById('gmArgs');
+  if (!p) {
+    args.innerHTML = `<div class="field"><label>id команди</label><input id="gmCmd" type="number" min="241" max="65535"></div>
+      <div class="field"><label>Числа через пробіл (до 10)</label><input id="gmRaw" type="text" placeholder="1 2 3"></div>`;
+    document.getElementById('gmNote').textContent = 'Формат: u16 id + i32 на кожне число. gs перевіряє точний розмір кожної команди.';
+    return;
+  }
+  args.innerHTML = (p.args || []).map((a, k) => `<div class="field"><label>${esc(a.name)}</label><input id="gmA${k}" type="number" value="${a.def}"></div>`).join('');
+  document.getElementById('gmNote').textContent = p.note || '';
+}
+
+async function sendGM(id) {
+  const i = Number(document.getElementById('gmPreset').value);
+  const p = gmPresets[i];
+  let cmd, args;
+  if (p) {
+    cmd = p.cmd;
+    args = (p.args || []).map((_, k) => Number(document.getElementById('gmA' + k).value || 0));
+  } else {
+    cmd = Number(document.getElementById('gmCmd').value || 0);
+    const raw = document.getElementById('gmRaw').value.trim();
+    args = raw ? raw.split(/[\s,]+/).map(Number) : [];
+    if (args.some(isNaN)) { toast('Числа введено з помилкою', true); return; }
+  }
+  if (!confirm(`Надіслати персонажу ${id} команду ${cmd} ${args.join(' ')}?`)) return;
+  try {
+    const r = await postJSON('/api/roletools/gm', {role_id:id, cmd, args});
+    toast(`Команду передано на лінію ${r.line_id}`);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function sendItemMail(id) {
+  const item_id = Number(document.getElementById('imItem').value || 0);
+  const count = Number(document.getElementById('imCount').value || 0);
+  const title = document.getElementById('imTitle').value;
+  if (!confirm(`Надіслати персонажу ${id} предмет ${item_id} x${count}?`)) return;
+  try {
+    const r = await postJSON('/api/roletools/item-mail', {role_id:id, item_id, count, title});
+    toast(`Лист #${r.mail_id} з предметом надіслано`);
+  } catch (e) { toast(e.message, true); }
 }
 
 // --- debug-команди гравців (gate_debug.go) ---
