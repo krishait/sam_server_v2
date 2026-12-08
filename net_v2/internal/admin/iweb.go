@@ -67,6 +67,7 @@ type IWEB struct {
 
 	loopMu sync.Mutex
 	loops  []*loopBull
+	ext    iwebAdminExt // iweb_ext.go: time mails
 	stop   chan struct{}
 	wg     sync.WaitGroup
 }
@@ -115,6 +116,7 @@ func (a *Admin) StartIWEB(live IWEBLive) (*IWEB, error) {
 	w.wg.Add(2)
 	go w.acceptLoop()
 	go w.loopBullTicker()
+	w.startExt() // iweb_ext.go: time mails
 	log.Printf("samnet[iweb] listening on %s (items=%d)", ln.Addr(), len(w.items))
 	return w, nil
 }
@@ -299,6 +301,9 @@ func (w *IWEB) dispatch(cmd string, at map[string]string, send func([]byte)) {
 	case "GetServerInfo":
 		send(replyOK(cmd, kv{"cluster_id", itoa(w.clusterID)}, kv{"game_id", itoa(w.gameID)}))
 	default:
+		if w.dispatchExt(cmd, at, send) { // iweb_ext.go
+			return
+		}
 		log.Printf("samnet[iweb] unknown command %q", cmd)
 		send(replyFail(cmd, "unknown command"))
 	}
@@ -474,14 +479,7 @@ func (w *IWEB) getAccID(at map[string]string) []byte {
 }
 
 func (w *IWEB) queryRoleInfo(at map[string]string) []byte {
-	const cmd = "QueryRoleInfo"
-	roleID, _ := attrInt(at, "roleid")
-	r, ok := w.loadRole(roleID)
-	if roleID <= 0 || !ok {
-		return replyFail(cmd, "invalid char")
-	}
-	return []byte(`<cmd_command cmd_data="QueryRoleInfo" return="true" cash="` + itoa(accountCash(&r.acc)) +
-		`" bind_cash="` + itoa(r.bag.BindCash) + `" money="` + itoa(r.bag.Money) + `" item_info="" />`)
+	return w.queryDeductRole("QueryRoleInfo", at, false) // iweb_ext.go
 }
 
 func (w *IWEB) lineInfo(at map[string]string) []byte {
@@ -919,6 +917,8 @@ func loadHints(path string, dst map[string]string) error {
 				// stack: iweb, Section, Name[, Language]
 				var key string
 				switch {
+				case len(stack) == 2: // <iweb><ShutDownServerHint><Hint/>
+					key = stack[1]
 				case len(stack) == 3:
 					key = stack[1] + "/" + stack[2]
 				case len(stack) == 4 && stack[3] == "Simplified_Chinese":

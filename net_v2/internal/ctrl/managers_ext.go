@@ -33,6 +33,7 @@ type extManagers struct {
 	leagueAct leagueActState    // league_activity.go (2026-12-08)
 	hestiaSDK hestiaSDKState    // hestia_sdk.go (2026-12-08)
 	status    serverStatusState // server_status.go (2026-12-08)
+	iwebExt   iwebExtState      // iweb_ext2.go (2026-12-08)
 }
 
 func newExtManagers(s *Server) *extManagers {

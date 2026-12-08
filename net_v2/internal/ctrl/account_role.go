@@ -810,6 +810,10 @@ func (s *Server) handleAccountLogin(p *PeerConn, xid uint32, body []byte) {
 		_ = p.SendRPCResponse(uproto.TypeAccountLogin, xid, &uproto.AccountLoginRes{Retcode: -1})
 		return
 	}
+	if s.loginClosedGlobal() { // iweb_ext2.go: ShutDownServer countdown
+		_ = p.SendRPCResponse(uproto.TypeAccountLogin, xid, &uproto.AccountLoginRes{Retcode: loginRetGlobalForbid})
+		return
+	}
 	s.hestiaRememberProvider(req.Accountid, req.ProviderKey) // hestia_sdk.go
 	if s.acct.IsOfflinePending(req.Accountid, time.Now()) {
 		log.Printf("ctrl[auth] AccountLogin rejected (offline pending) account=%q", printableSafe(req.Accountid))
