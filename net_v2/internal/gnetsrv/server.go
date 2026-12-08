@@ -194,6 +194,9 @@ func (s *Server) dispatchFrame(c *conn, ptype uint32, payload []byte) {
 		if xerr != nil {
 			herr = xerr
 		} else if !isReq {
+			if rh, ok := s.Disp.(RPCResponseHandler); ok { // rpc_response.go
+				rh.HandleRPCResponse(c, ptype, xid, body)
+			}
 			return
 		} else {
 			res, err := s.Disp.HandleRPC(c, ptype, xid, body)

@@ -874,8 +874,11 @@ func (s *Server) onDBFrame(_ *PeerConn, typeID uint32, payload []byte) {
 	}
 }
 
-func (s *Server) onDBRPC(_ *PeerConn, typeID uint32, _ uint32, body []byte) {
+func (s *Server) onDBRPC(p *PeerConn, typeID uint32, xid uint32, body []byte) {
 	s.recordProto(typeID)
+	if s.handleDBRPCExt(p, typeID, xid, body) { // home_vip.go
+		return
+	}
 	s.recordUnknown("db-rpc", typeID, len(body))
 }
 

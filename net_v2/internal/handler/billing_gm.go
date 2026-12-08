@@ -153,6 +153,9 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 	}
 	if notify != nil {
 		_ = s.Send(uproto.TypeCashNotify, encodeMsg(notify))
+		if p.Cash != 0 {
+			h.vipAfterCashAdd(p.Roleid, notify.CashAdd) // vip_house.go: CtrlVipLevelChange
+		}
 	}
 	return s.Send(uproto.TypeAddCashRe, encodeMsg(&re))
 }

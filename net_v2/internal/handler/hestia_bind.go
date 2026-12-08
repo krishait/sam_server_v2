@@ -93,10 +93,7 @@ func (h *Handler) onHestiaAwardCashAndVIP(_ gnetsrv.Session, payload []byte) err
 	}
 	if notify != nil {
 		h.Send2Ctrl(uproto.TypeCashNotify, encodeMsg(notify))
-		// The original also sends CtrlVipLevelChange(roleid, CalcVipLevel(value))
-		// so that ctrl refreshes the VIP level shown on the owner's house; net_v2
-		// gamedb has no RPC channel to ctrl for that, the house keeps its level
-		// until the next house reload.
+		h.sendCtrlVipLevelChange(p.Roleid, h.calcVipLevel(vipValue)) // vip_house.go
 		log.Printf("HestiaAwardCashAndVIP: role=%d cash_add=%d vip value=%d", p.Roleid, notify.CashAdd, vipValue)
 	}
 	return nil
