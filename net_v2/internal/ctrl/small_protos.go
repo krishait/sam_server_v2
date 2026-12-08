@@ -97,7 +97,7 @@ func (s *Server) smallGateFrame(p *PeerConn, typeID uint32, body []byte) bool {
 	case uproto.TypeInviteAccountFriend:
 		s.handleInviteAccountFriend(body)
 	default:
-		return false
+		return s.leagueActGateFrame(p, typeID, body) // league_activity.go
 	}
 	return true
 }
@@ -118,7 +118,7 @@ func (s *Server) smallLineFrame(_ *PeerConn, typeID uint32, body []byte) bool {
 	case uproto.TypePlayerBindPartner:
 		s.handlePlayerBindPartner(body)
 	default:
-		return false
+		return s.leagueActLineFrame(typeID, body) // league_activity.go
 	}
 	return true
 }

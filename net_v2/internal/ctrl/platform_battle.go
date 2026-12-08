@@ -227,6 +227,7 @@ func (m *PlatformManager) battleCancelReFromCross(body []byte) {
 		return
 	}
 	m.battle.take(msg.Roleid, msg.PlatformType, msg.TID)
+	log.Printf("ctrl[battle] central cancel_re role=%d type=%d tid=%d", msg.Roleid, msg.PlatformType, msg.TID)
 	if o, ok := m.srv.roles.GetOnline(msg.Roleid); ok {
 		msg.GateSid = o.GateSID
 		msg.UclientSid = o.UclientSid
@@ -239,7 +240,9 @@ func (m *PlatformManager) battleHandleCancel(p *PeerConn, msg *uproto.PlatformCa
 	if !isCrossRegisterPlatform(msg.PlatformType) || m.srv.cfg.CentralCS {
 		return false
 	}
-	if regs := m.battle.take(msg.Roleid, msg.PlatformType, msg.TID); len(regs) > 0 && m.srv.CanCross() {
+	regs := m.battle.take(msg.Roleid, msg.PlatformType, msg.TID)
+	log.Printf("ctrl[battle] cancel role=%d type=%d tid=%d registered=%d cross=%v", msg.Roleid, msg.PlatformType, msg.TID, len(regs), m.srv.CanCross())
+	if len(regs) > 0 && m.srv.CanCross() {
 		if msg.PlatformType == PlatformTypeArena {
 			m.arenaOnLeave(msg.Roleid)
 		}
@@ -278,7 +281,9 @@ func (m *PlatformManager) battleOnLogout(roleID int64) {
 
 // battleOnDequeue: the central server took the role out of its queue.
 func (m *PlatformManager) battleOnDequeue(roleID int64, platformType, tid int32) {
-	if len(m.battle.take(roleID, platformType, tid)) > 0 && platformType == PlatformTypeArena {
+	regs := m.battle.take(roleID, platformType, tid)
+	log.Printf("ctrl[battle] dequeue role=%d type=%d tid=%d registered=%d", roleID, platformType, tid, len(regs))
+	if len(regs) > 0 && platformType == PlatformTypeArena {
 		m.arenaOnLeave(roleID)
 	}
 }

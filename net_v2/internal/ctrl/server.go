@@ -555,6 +555,7 @@ func (s *Server) onLineConnect(p *PeerConn) {
 func (s *Server) onLineDisconnect(lineID int32) {
 	log.Printf("ctrl[LineHub] gs line disconnected line=%d", lineID)
 	s.onLineDisconnectedCleanup(lineID)
+	s.leagueActOnLineDisconnect(lineID) // league_activity.go
 }
 
 func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {

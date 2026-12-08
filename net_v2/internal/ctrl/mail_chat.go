@@ -562,41 +562,13 @@ func (s *Server) handleGetIntimeTop(p *PeerConn, body []byte) {
 }
 
 func (s *Server) handleGetLeagueActivity(p *PeerConn, body []byte) {
-	var msg uproto.GetLeagueActivity
-	if err := decodeProto(body, &msg); err != nil {
-		return
-	}
-	_ = p.SendProto(uproto.TypeGetLeagueActivityRe, &uproto.GetLeagueActivityRe{
-		Retcode:      uproto.ErrSuccess,
-		Roleid:       msg.Roleid,
-		UclientSid:   msg.UclientSid,
-		ActivityType: msg.ActivityType,
-	})
+	s.handleLeagueActivityGet(p, body) // league_activity.go
 }
 
 func (s *Server) handleGetAllMapOwnerLeague(p *PeerConn, body []byte) {
-	var msg uproto.GetAllMapOwnerLeague
-	if err := decodeProto(body, &msg); err != nil {
-		return
-	}
-	_ = p.SendProto(uproto.TypeGetAllMapOwnerLeagueRe, &uproto.GetAllMapOwnerLeagueRe{
-		Retcode:    uproto.ErrSuccess,
-		Roleid:     msg.Roleid,
-		UclientSid: msg.UclientSid,
-	})
+	s.handleAllMapOwnerLeague(p, body) // league_activity.go
 }
 
 func (s *Server) handleGetLeagueActivityCfg(p *PeerConn, body []byte) {
-	var msg uproto.GetLeagueActivityCfg
-	if err := decodeProto(body, &msg); err != nil {
-		return
-	}
-	_ = p.SendProto(uproto.TypeGetLeagueActivityCfgRe, &uproto.GetLeagueActivityCfgRe{
-		Retcode:    uproto.ErrSuccess,
-		Roleid:     msg.Roleid,
-		UclientSid: msg.UclientSid,
-		ActType:    msg.ActType,
-		RemainTime: 0,
-	})
+	s.handleLeagueActivityCfg(p, body) // league_activity.go
 }
-

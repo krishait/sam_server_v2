@@ -29,7 +29,8 @@ type extManagers struct {
 	campRw    *campRewardState // camp_reward.go
 	recentOff *recentOffline   // iweb_mail_ext.go
 
-	small smallProtoState // small_protos.go (2026-12-08)
+	small     smallProtoState // small_protos.go (2026-12-08)
+	leagueAct leagueActState  // league_activity.go (2026-12-08)
 }
 
 func newExtManagers(s *Server) *extManagers {
@@ -98,6 +99,9 @@ func (s *Server) handleExtCommonCommand(msg *uproto.CommonCommand) bool {
 	case commonCmdHelpSacrificeRe:
 		s.handleHelpSacrificeReCommand(msg)
 		return true
+	case commonCmdLeagueActivity: // g2c_league_activity (league_activity.go)
+		s.handleLeagueActivityCC(msg)
+		return true
 	case commonCmdEnterCampInst: // camp_enter.go
 		go s.sendPlayerEnterCamp(msg.P1_64, uint8(msg.P1))
 		return true
@@ -113,6 +117,7 @@ func (s *Server) onExtDBConnect() {
 	go s.sendTemplRegister() // spread / VIP / home limits for the DB (gamedata_templ.go)
 	s.onBgDBConnect()        // bans, deleted/renamed roles (background_ext.go)
 	go s.campRewardStart()   // weekly camp reward / clear (camp_reward.go)
+	s.leagueActStart()       // guild activity timers (league_activity.go)
 }
 
 // onExtRenameRole updates names kept by the extra managers (tower records).
