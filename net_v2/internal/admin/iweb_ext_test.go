@@ -70,6 +70,7 @@ func (g *fakeC2SGate) SetForbidC2SCmd(id int32, on bool)                     { g
 func startTestIWEBExt(t *testing.T) (*IWEB, *fakeIWEBExtLive, *store.Store, *fakeC2SGate) {
 	t.Helper()
 	w, live, st := startTestIWEB(t)
+	w.a.cfg.BackupDir = t.TempDir() // DeductRoleAward makes an auto backup
 	fx := &fakeIWEBExtLive{fakeIWEBLive: live}
 	w.live = fx
 	w.a.live = fx
