@@ -85,6 +85,8 @@ type Server struct {
 	stats map[string]int
 
 	npcs *npcSystem // npc.go (nil = no NPCs)
+
+	trans *transportSys // transport.go (nil = moves between locations refused)
 }
 
 // New makes a line; Start connects it.
@@ -98,6 +100,7 @@ func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, spec: gsproto.Default(), world: newWorld(cfg.ViewRadius),
 		gateIDs: map[*link]int32{}, stats: map[string]int{}}
 	s.npcs = newNPCSystem(cfg)
+	s.trans = newTransport(cfg)
 	s.ctrl = newLink("ctrl", cfg.CtrlAddr, s.onCtrlConnect, s.onCtrlFrame)
 	if cfg.DBAddr != "" {
 		s.db = newLink("db", cfg.DBAddr, nil, nil)
@@ -458,6 +461,8 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.refreshNPCs(p)
 	case "get_all_data":
 		s.sendSelf(p)
+	case "transport":
+		s.handleTransport(p, msg.Fields) // transport.go
 	default:
 		s.handleNPCCmd(p, name, msg.Fields) // npc.go
 	}

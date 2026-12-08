@@ -103,3 +103,17 @@ gs_data_root: /data/server2/config         # data_base.bytes і папки ка�
 У лозі при першому вході в світ: `world W (jN/): K NPCs and monsters; not spawned: [...]` (скільки областей пропущено і чому). Статус щохвилини показує `npc_worlds` і `npcs`.
 
 Тест на справжніх даних: `GOGS_GS_CONF=.../server2/game/gs.conf GOGS_GS_DATA=.../server2/config GOGS_GS_EXT=.../server2/game/ext6.conf go test ./internal/gogs/ -run NPCRealData -v`.
+
+### Переходи між локаціями (2026-12-08, `internal/gogs/transport.go`)
+
+На лінії 6 можна переходити між локаціями (карта світу, автоперехід до іншої локації). Клієнт шле `transport` {світ, номер точки}, і gogs робить те саме, що оригінальний gs (PlayerImpl::Transport, World::PlaneSwitch):
+
+- Точка прибуття — `<transPoint id=...>` світу з `InstanceInfoConfig.xml` (gs.conf `[Script] scene_xml_cfg`, відносно gs.conf; якщо файлу там немає — у `gs_data_root`, потім у `../config`). Потрібен точний номер точки, як у gs.
+- Місце = точка + випадковий напрям × `radius`, висота точки + 0.05.
+- Світ має бути типу 1 у gs.conf (звичайна локація). Інакше, або якщо точки немає, клієнт отримує `transport_re` 0x17 (як у gs). У світах 5, 7, 15, 16, 54 точок у файлі немає, тож туди перехід відмовляється і в оригіналі.
+- Успіх: `transport_re` 0, потім `object_notify_pos` {x, y, z, dir, inst_id = новий світ, reason 1}. Клієнт завантажує сцену нового світу. Гравці старого світу отримують `object_leave_slice`, нового — `player_enter_slice`, а NPC нового світу приходять заново.
+- gogs приймає всі світи типу 1 з gs.conf сам і не просить ctrl перевести гравця на іншу лінію.
+
+Окремий ключ у `gogs.yaml` не потрібен: досить `gs_conf` (і `gs_data_root`). У лозі: `transport: N worlds in gs.conf, M landing points in ...` при старті та `role R transport world A -> B point P (x, y, z)` на кожен перехід. Статус лічить `transport.ok` і `transport.refused`.
+
+Тест на справжніх даних: `GOGS_GS_CONF=.../server2/game/gs.conf GOGS_GS_DATA=.../server2/config go test ./internal/gogs/ -run TransportRealData -v`.
