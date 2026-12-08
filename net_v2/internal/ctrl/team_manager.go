@@ -788,6 +788,9 @@ func (tm *TeamManager) HandleTeamAbdicate(p *PeerConn, body []byte) {
 		})
 	}
 	tm.broadcastLineTeamStatus(teamID, msg.CandidateID, msg.CandidateID, teamType, TeamStatusAbdicate, uint8(len(members)), 0)
+	if tm.srv.platform != nil {
+		tm.srv.platform.arenaOnTeamChangeLeader(teamID, oldLeader, msg.CandidateID) // platform_arena.go
+	}
 }
 
 // HandleTeamInstanceReset processes C2S TeamInstanceReset (613).

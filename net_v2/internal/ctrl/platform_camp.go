@@ -60,6 +60,7 @@ type PlatformManager struct {
 	roleWaitTeam map[int64]int64
 
 	battle battleRegs // battlefield / chaos war registered on the central server (platform_battle.go)
+	arena  arenaState // 3v3 arena register requests (platform_arena.go)
 }
 
 func newPlatformManager(srv *Server) *PlatformManager {
@@ -296,6 +297,9 @@ func (m *PlatformManager) HandleGSJudgeRe(body []byte) {
 		return
 	}
 	if m.srv.bloodHandleJudgeRe(&msg) { // blood_platform.go
+		return
+	}
+	if m.arenaJudgeRe(&msg) { // platform_arena.go
 		return
 	}
 	m.finishJudge(msg.RegID, msg.Retcode, msg.Roleid, msg.PlatformType, []int32{msg.TID})
@@ -889,7 +893,8 @@ func (m *PlatformManager) OnPlayerLogout(roleID int64, _ []byte) {
 	}
 }
 
-func (m *PlatformManager) OnTeamDismissedOrLeft(roleID, _ int64) {
+func (m *PlatformManager) OnTeamDismissedOrLeft(roleID, teamID int64) {
+	m.arenaOnTeamGone(teamID) // platform_arena.go
 	m.mu.Lock()
 	removed := m.removeRoleLocked(roleID, -1, 0)
 	m.mu.Unlock()
@@ -910,7 +915,7 @@ func (m *PlatformManager) HandleDeQueueNotify(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
-	m.battle.take(msg.Roleid, msg.PlatformType, msg.TID)
+	m.battleOnDequeue(msg.Roleid, msg.PlatformType, msg.TID)
 	m.mu.Lock()
 	m.removeRoleLocked(msg.Roleid, msg.PlatformType, msg.TID)
 	m.mu.Unlock()

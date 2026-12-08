@@ -304,7 +304,7 @@ func TestDualModeCrossPlatformTransferAndCamp(t *testing.T) {
 	// 3. PlatformRegister -> GPlatformRegisterJudge -> Re -> MoveToCross -> PlatformTeamInvite -> Re -> ChangeCS -> PlayerChangeCS
 	_ = home.gate.pc.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{
 		Roleid:       roleID,
-		PlatformType: 1,
+		PlatformType: 0, // team platform: the arena (1) registers on the C++ central (platform_arena.go)
 		TID:          301,
 		UclientSid:   9001,
 	})
@@ -317,7 +317,7 @@ func TestDualModeCrossPlatformTransferAndCamp(t *testing.T) {
 		Retcode:      0,
 		Roleid:       roleID,
 		RegID:        judgeReq.RegID,
-		PlatformType: 1,
+		PlatformType: 0,
 		TID:          301,
 	})
 	regReFr := waitCrossProto(t, home.gate, uproto.TypePlatformRegisterRe)

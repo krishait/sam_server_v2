@@ -1538,6 +1538,9 @@ func (s *Server) handleSyncRoleData(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	if s.platform != nil {
+		s.platform.arenaOnSyncRoleData(msg.Roleid, msg.WorldType) // platform_arena.go
+	}
 	var name []byte
 	var gender uint8
 	s.roles.mu.Lock()

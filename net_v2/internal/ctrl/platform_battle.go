@@ -36,7 +36,7 @@ var battleLevelBrackets = [7]uint8{20, 25, 40, 50, 60, 70, 200} // 0x994060 / 0x
 const errPlatformCannotCross = 0x98
 
 func isCrossRegisterPlatform(t int32) bool {
-	return t == PlatformTypeBattle || t == PlatformTypeChaosWar
+	return t == PlatformTypeArena || t == PlatformTypeBattle || t == PlatformTypeChaosWar // arena: platform_arena.go
 }
 
 // battlePool is BattleManager::ChooseInstance / ChaosWarManager::ChooseInstance.
@@ -108,6 +108,9 @@ func (b *battleRegs) has(roleID int64, platformType, tid int32) bool {
 func (m *PlatformManager) battleHandleRegister(p *PeerConn, msg *uproto.PlatformRegister) bool {
 	if !isCrossRegisterPlatform(msg.PlatformType) || m.srv.cfg.CentralCS {
 		return false
+	}
+	if msg.PlatformType == PlatformTypeArena {
+		return m.arenaHandleRegister(p, msg)
 	}
 	fail := func(ret int32) {
 		_ = p.SendProto(uproto.TypePlatformRegisterRe, &uproto.PlatformRegisterRe{
@@ -194,6 +197,7 @@ func (m *PlatformManager) battleRegisterReFromCross(body []byte) {
 	}
 	log.Printf("ctrl[battle] central register_re role=%d ret=%d type=%d tid=%d pool=%d members=%d",
 		msg.Roleid, msg.Retcode, msg.PlatformType, msg.TID, msg.PoolID, len(msg.MemberList))
+	m.arenaOnCentralRegisterRe(&msg)
 	ids := []int64{msg.Roleid}
 	for _, mem := range msg.MemberList {
 		if mem.Roleid != msg.Roleid && (mem.ClusterID == 0 || mem.ClusterID == m.srv.cfg.ClusterID) {
@@ -236,6 +240,9 @@ func (m *PlatformManager) battleHandleCancel(p *PeerConn, msg *uproto.PlatformCa
 		return false
 	}
 	if regs := m.battle.take(msg.Roleid, msg.PlatformType, msg.TID); len(regs) > 0 && m.srv.CanCross() {
+		if msg.PlatformType == PlatformTypeArena {
+			m.arenaOnLeave(msg.Roleid)
+		}
 		for _, k := range regs {
 			_ = m.srv.central.SendProto(uproto.TypePlatformPlayerLeave, &uproto.PlatformPlayerLeave{
 				ClusterID: m.srv.cfg.ClusterID, PlatformType: k.PlatformType, TID: k.TID, Roleid: msg.Roleid, Flag: 1,
@@ -266,5 +273,12 @@ func (m *PlatformManager) battleOnLogout(roleID int64) {
 		_ = m.srv.central.SendProto(uproto.TypePlatformPlayerLogout, &uproto.PlatformPlayerLogout{
 			ClusterID: m.srv.cfg.ClusterID, PlatformType: k.PlatformType, Roleid: roleID, Flag: 1,
 		})
+	}
+}
+
+// battleOnDequeue: the central server took the role out of its queue.
+func (m *PlatformManager) battleOnDequeue(roleID int64, platformType, tid int32) {
+	if len(m.battle.take(roleID, platformType, tid)) > 0 && platformType == PlatformTypeArena {
+		m.arenaOnLeave(roleID)
 	}
 }
