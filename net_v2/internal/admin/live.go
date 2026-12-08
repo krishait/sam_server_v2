@@ -536,6 +536,7 @@ var journalActions = []struct{ prefix, name string }{
 	{"/api/live/announce", "оголошення"},
 	{"/api/announcements/delete", "видалити оголошення"},
 	{"/api/transfer/execute", "перенесення персонажа"},
+	{"/api/roletools/move", "переміщення персонажа"},
 	{"/api/merge/execute", "об'єднання серверів"},
 	{"/api/backup", "бекап"},
 	{"/backup", "бекап"},

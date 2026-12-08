@@ -41,6 +41,8 @@ type Admin struct {
 	gslog     *gslog.Recorder
 	live      Live
 	liveOnce  sync.Once
+	gate      LineInjector // role_tools.go
+	backups   backupState  // role_tools.go
 }
 
 func New(cfg config.Config, st *store.Store, srv *gnetsrv.Server) *Admin {
@@ -98,6 +100,7 @@ func (a *Admin) routes() {
 	a.liveRoutes()
 	a.worldViewRoutes() // world_views.go: read-only arena / chaos maze / camp / tower
 	a.opsRoutes()       // ops.go: account bans, whole-server mail, DBDebugCommand
+	a.roleToolRoutes()  // role_tools.go: move role, automatic backups
 	a.mux.HandleFunc("/stats", a.handleStats)
 	a.mux.HandleFunc("/backup", a.handleBackup)
 
@@ -554,6 +557,9 @@ func (a *Admin) handleRoleRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	if !a.roleWriteGuard(w, r, roleID, parts[1]) {
 		return
 	}
 	switch parts[1] {

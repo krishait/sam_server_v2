@@ -362,7 +362,9 @@ func main() {
 		}
 		if gateMgr != nil {
 			adm.SetExtraStats("gate", gateMgr.Stats)
+			adm.SetGate(gateMgr)
 		}
+		adm.StartBackupSchedule()
 		if gsRec != nil {
 			adm.SetGSLog(gsRec)
 		}

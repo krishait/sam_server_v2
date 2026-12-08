@@ -510,6 +510,23 @@ func TestGateEndToEndFlow(t *testing.T) {
 		t.Fatalf("bad C2SLineData: %+v err=%v", c2sLD, err)
 	}
 
+	// Admin panel: a gs command injected for the role goes out the same way.
+	mgr := &Manager{servers: []*GateServer{srv}}
+	if _, _, err := mgr.AdminInjectLineData(roleID+1, []byte{1, 2}); err != ErrRoleNotOnGate {
+		t.Fatalf("inject for unknown role: %v", err)
+	}
+	if gid, lid, err := mgr.AdminInjectLineData(roleID, []byte("admin-cmd")); err != nil || gid != srv.cfg.ID || lid != 5 {
+		t.Fatalf("inject: gate %d line %d err %v", gid, lid, err)
+	}
+	fr, err = linePeer.recv(3 * time.Second)
+	if err != nil || fr.typeID != uproto.TypeC2SLineData {
+		t.Fatalf("expected injected C2SLineData on line, got %d err=%v", fr.typeID, err)
+	}
+	c2sLD = uproto.C2SLineData{}
+	if err := c2sLD.Decode(gnet.NewReader(fr.payload)); err != nil || c2sLD.Roleid != roleID || c2sLD.UclientSid != cliSID || string(c2sLD.Data) != "admin-cmd" {
+		t.Fatalf("bad injected C2SLineData: %+v err=%v", c2sLD, err)
+	}
+
 	_ = linePeer.send(uproto.TypeS2CLineData, &uproto.C2SLineData{
 		Roleid:     roleID,
 		UclientSid: cliSID,

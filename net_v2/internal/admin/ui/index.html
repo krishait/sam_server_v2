@@ -552,6 +552,7 @@ async function inspectRole(id) {
           <button class="btn sec" onclick="renameRole(${r.role_id})">Перейменувати</button>
         </div>
       </div>
+      <div id="roleMove" class="card" style="background:var(--panel2);margin-bottom:10px"></div>
       <div class="card" style="background:var(--panel2);margin-bottom:10px">
         <h3>Бан і мовчанка ${r.online ? '<span class="pill">у грі</span>' : '<span class="pill warn">не в грі</span>'}</h3>
         <div id="roleForbids">${forbidListHTML(r.forbid_active, r.role_id)}</div>
@@ -575,6 +576,47 @@ async function inspectRole(id) {
       </div>
     `;
     loadRoleCash(r.account_id);
+    loadRoleMove(r.role_id);
+  } catch (e) { toast(e.message, true); }
+}
+
+// --- Переміщення персонажа (role_tools.go) ---
+async function loadRoleMove(id) {
+  const box = document.getElementById('roleMove');
+  if (!box) return;
+  try {
+    const p = await api('/api/roletools/pos?role_id=' + id);
+    let worlds = [];
+    try { worlds = (await api('/api/roletools/worlds')).worlds || []; } catch (e) {}
+    const st = p.state || {};
+    const where = st.pending ? '<span class="pill warn">входить у гру</span>'
+      : st.online ? `<span class="pill">у грі, лінія ${st.line_id}${st.instance ? ', підземелля' : ''}</span>` : '<span class="pill warn">не в грі</span>';
+    const opts = worlds.map(w => `<option value="${w.world_tid}" ${w.world_tid===p.world_tid?'selected':''}>${w.world_tid} (лінії ${w.lines.join(',')}, гравців ${w.players})</option>`).join('');
+    const how = st.online
+      ? 'Персонаж у грі: gs отримає команду trans, ніби гравець ввів її сам (працює лише з увімкненим debug у gs).'
+      : 'Персонаж не в грі: нове місце запишеться в базу, перед цим буде автоматичний бекап. Висоту gs виставить сам при вході.';
+    box.innerHTML = `
+      <h3>Переміщення ${where}</h3>
+      <div class="muted">Зараз у базі: світ <b>${p.world_tid}</b>, x ${p.x}, y ${p.y}, z ${p.z}${st.online ? ' (у грі позиція може бути новішою)' : ''}</div>
+      <div class="row">
+        <div class="field"><label>Світ</label>${worlds.length ? `<select id="mvWorld">${opts}</select>` : `<input id="mvWorld" type="number" value="${p.world_tid}">`}</div>
+        <div class="field"><label>X</label><input id="mvX" type="number" value="${Math.round(p.x)}"></div>
+        <div class="field"><label>Z</label><input id="mvZ" type="number" value="${Math.round(p.z)}"></div>
+        <button class="btn warn" onclick="moveRole(${id})" ${st.pending ? 'disabled' : ''}>Перемістити</button>
+      </div>
+      <div class="muted">${how}</div>`;
+  } catch (e) { box.innerHTML = '<span class="muted">Переміщення недоступне: ' + esc(e.message) + '</span>'; }
+}
+
+async function moveRole(id) {
+  const world = Number(document.getElementById('mvWorld').value);
+  const x = Number(document.getElementById('mvX').value || 0);
+  const z = Number(document.getElementById('mvZ').value || 0);
+  if (!confirm(`Перемістити персонажа ${id} у світ ${world} (${x}, ${z})?`)) return;
+  try {
+    const r = await postJSON('/api/roletools/move', {role_id:id, world_tid:world, x, z});
+    toast(r.mode === 'online' ? `Команду передано на лінію ${r.line_id}` : `Записано в базу (було: світ ${r.old.world_tid}). Бекап: ${r.backup}`);
+    setTimeout(() => loadRoleMove(id), r.mode === 'online' ? 2500 : 0);
   } catch (e) { toast(e.message, true); }
 }
 
