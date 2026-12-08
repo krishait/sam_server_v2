@@ -28,6 +28,8 @@ type extManagers struct {
 	home      *homeState       // home_instance.go
 	campRw    *campRewardState // camp_reward.go
 	recentOff *recentOffline   // iweb_mail_ext.go
+
+	small smallProtoState // small_protos.go (2026-12-08)
 }
 
 func newExtManagers(s *Server) *extManagers {
@@ -56,6 +58,9 @@ func (s *Server) handleExtGateFrame(p *PeerConn, typeID uint32, payload []byte) 
 	case typeGetPlayerBriefInfo: // brief_info.go
 		go s.handleGetPlayerBriefInfo(p, payload)
 	default:
+		if s.smallGateFrame(p, typeID, payload) { // small_protos.go
+			return true
+		}
 		return s.homeHandleFrame(p, typeID, payload) // home_manager.go
 	}
 	return true
@@ -76,6 +81,9 @@ func (s *Server) handleExtLineFrame(p *PeerConn, typeID uint32, payload []byte) 
 		s.ext.house.EnsureSynced()
 		s.ext.house.HandleGHouseInfoGet(p, payload)
 	default:
+		if s.smallLineFrame(p, typeID, payload) { // small_protos.go
+			return true
+		}
 		return s.homeHandleFrame(p, typeID, payload) // home_manager.go
 	}
 	return true

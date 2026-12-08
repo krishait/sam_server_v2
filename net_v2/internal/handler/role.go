@@ -379,6 +379,7 @@ func (h *Handler) onGetRoleBase(_ gnetsrv.Session, _ uint32, body []byte) ([]byt
 			return nil
 		}
 		res.Retcode = uproto.ErrSuccess
+		fillRoleBaseExtras(tx, req.Id, &res) // role_base_ext.go
 		return nil
 	})
 	return encodeMsg(&res), nil

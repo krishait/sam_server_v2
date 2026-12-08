@@ -589,6 +589,8 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 			} else {
 				_ = p.SendRPCResponse(typeID, rawXID, &uproto.GetCoupleLineInfoRes{Retcode: 37})
 			}
+		case uproto.TypeQueryRemotePlayer: // small_protos.go
+			go s.handleQueryRemotePlayer(p, rawXID, body)
 		default:
 			s.recordUnknown("line-rpc", typeID, len(body))
 		}
@@ -1002,6 +1004,9 @@ func (s *Server) onHestiaFrame(_ *PeerConn, typeID uint32, payload []byte) {
 		}
 		s.gates.BroadcastFrame(typeID, payload)
 	default:
+		if s.smallHestiaFrame(typeID, payload) { // small_protos.go
+			return
+		}
 		s.recordUnknown("hestia", typeID, len(payload))
 	}
 }

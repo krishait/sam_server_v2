@@ -1284,6 +1284,7 @@ func (m *SocialManager) HandlePrivateChat(p *PeerConn, body []byte) {
 	} else if c, ok := m.srv.roles.GetCached(msg.SrcRoleid); ok && len(msg.SrcName) == 0 {
 		msg.SrcName = bytes.Clone(c.Info.Name)
 	}
+	m.srv.privateChatEmotion(&msg) // SetChatEmotion (small_protos.go)
 
 	var isTwoWay bool
 	if m.srv.ensureCachedRole(msg.DstRoleid) != nil {
