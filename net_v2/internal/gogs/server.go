@@ -56,6 +56,11 @@ type Config struct {
 	ViewRadius     float32 `yaml:"view_radius"`
 	SaveRoles      bool    `yaml:"save_roles"` // PutRole at logout (position only changes)
 	RPCTimeout     time.Duration
+
+	// npc.go: NPCs and monsters from the original map data (off when empty)
+	GSConf     string `yaml:"gs_conf"`      // the C++ gs.conf (worlds, data paths)
+	GSExtConf  string `yaml:"gs_ext_conf"`  // extN.conf of this line ([SpawnController] disable)
+	GSDataRoot string `yaml:"gs_data_root"` // folder with data_base.bytes and the map folders (default: from gs.conf)
 }
 
 // DefaultConfig is line 6 with the server 2 versions left to the config file.
@@ -78,6 +83,8 @@ type Server struct {
 
 	smu   sync.Mutex
 	stats map[string]int
+
+	npcs *npcSystem // npc.go (nil = no NPCs)
 }
 
 // New makes a line; Start connects it.
@@ -90,6 +97,7 @@ func New(cfg Config) *Server {
 	}
 	s := &Server{cfg: cfg, spec: gsproto.Default(), world: newWorld(cfg.ViewRadius),
 		gateIDs: map[*link]int32{}, stats: map[string]int{}}
+	s.npcs = newNPCSystem(cfg)
 	s.ctrl = newLink("ctrl", cfg.CtrlAddr, s.onCtrlConnect, s.onCtrlFrame)
 	if cfg.DBAddr != "" {
 		s.db = newLink("db", cfg.DBAddr, nil, nil)
@@ -248,6 +256,11 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	if p.WorldTid == 0 {
 		p.WorldTid, p.X, p.Y, p.Z = s.cfg.DefaultWorld, s.cfg.DefaultX, s.cfg.DefaultY, s.cfg.DefaultZ
 	}
+	if p.Y == 0 { // npc.go: no height given, stand on the terrain
+		if y, ok := s.npcs.groundY(p.WorldTid, p.X, p.Z); ok {
+			p.Y, from = y, from+", terrain height"
+		}
+	}
 	if p.Level == 0 {
 		p.Level = 1
 	}
@@ -268,6 +281,7 @@ func (s *Server) leave(roleID int64) {
 	for _, o := range watchers {
 		s.sendCmd(o, "object_leave_slice", map[string]any{"id": roleID})
 	}
+	s.npcs.forget(roleID)
 	if s.cfg.SaveRoles {
 		if err := s.putRole(p); err != nil {
 			log.Printf("gogs: save role=%d: %v", roleID, err)
@@ -419,6 +433,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	if d, first := s.world.markReady(p); first {
 		s.sendSelf(p)
 		s.applyDiff(p, d, nil)
+		s.refreshNPCs(p)
 	}
 	id := binary.LittleEndian.Uint16(m.Data)
 	msg := s.spec.Decode(gsproto.C2S, m.Data)
@@ -440,8 +455,11 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		d := s.world.move(p, int32(world), x, y, z, uint8(dir))
 		s.applyDiff(p, d, map[string]any{"id": p.RoleID, "x": x, "y": y, "z": z,
 			"flags": flags, "use_time": useTime, "speed": speed, "face_dir": dir})
+		s.refreshNPCs(p)
 	case "get_all_data":
 		s.sendSelf(p)
+	default:
+		s.handleNPCCmd(p, name, msg.Fields) // npc.go
 	}
 }
 
@@ -470,7 +488,8 @@ func (s *Server) StatusLines() []string {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	out := []string{fmt.Sprintf("line %d: ctrl=%v db=%v players=%d", s.cfg.LineID, s.ctrl.connected(), s.db != nil && s.db.connected(), s.world.Count())}
+	nw, nn := s.npcs.Count()
+	out := []string{fmt.Sprintf("line %d: ctrl=%v db=%v players=%d npc_worlds=%d npcs=%d", s.cfg.LineID, s.ctrl.connected(), s.db != nil && s.db.connected(), s.world.Count(), nw, nn)}
 	for _, k := range keys {
 		out = append(out, fmt.Sprintf("  %s: %d", k, st[k]))
 	}

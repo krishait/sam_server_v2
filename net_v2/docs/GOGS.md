@@ -77,3 +77,29 @@ gogs -config gogs.yaml            # статус у лог щохвилини (-
 
 - **Вхід.** Як в оригінальному gs: при `PlayerLogin` з `login_type` 0 (звичайний вхід і ручна зміна лінії) місце береться з ролі в БД (C++ gs зберігає роль перед переходом). Світ і позиція з `PlayerLogin` беруться лише для інших типів (4 — зміна світу тощо). Ctrl при ручній зміні лінії шле порожню позицію, тому раніше персонаж з'являвся в (0, 0, 0). Рельєфу в gogs немає: нульова висота в тому самому світі береться з БД. У лозі видно, звідки взято місце: `logged in at world W (x y z) type T from db|ctrl`.
 - **Вихід.** `PlayerChangeLine` (140) від ctrl: гравець виходить зі світу (роль зберігається лише з `save_roles: true`), ctrl отримує `PlayerChangeLine_Re` {0, role, sid, нова лінія, позиція й світ від ctrl, reason}. Для reason входу в інстанс (2, 5, 8, 10, 12, 14, 16, 19, 21, 23, 25, 29, 30) aux_data = {світ, x, y, z} місця, звідки гравець пішов. Раніше відповіді не було, ctrl чекав, і клієнт виходив лише через перепідключення.
+
+### NPC і монстри, етап 1 (2026-12-08, `internal/gogs/npc.go`)
+
+Лінія розставляє NPC і монстрів з оригінальних даних карт і показує їх гравцям поруч. Вони стоять на місці: руху, бою, смерті й появи знову ще немає.
+
+Налаштування в `gogs.yaml` (без `gs_conf` NPC вимкнені):
+
+```yaml
+gs_conf: /data/server2/game/gs.conf        # світи (World_XX: tid, path), назви файлів даних
+gs_ext_conf: /data/server2/game/ext6.conf  # [SpawnController] disable цієї лінії
+gs_data_root: /data/server2/config         # data_base.bytes і папки карт (j2/, j3/ ...); без нього шлях з gs.conf
+```
+
+Як в оригінальному gs (World::InitObjGen, SpawnerManager::LoadNPC, BaseSpawner::SetRegion):
+
+- Карта світу завантажується, коли туди вперше заходить гравець: `objgen.bytes` (розстановка) і `heightmap.bytes` (висота рельєфу).
+- Тип першого генератора області: 2 — сервісний NPC (NPC_CONFIG, рівень і фракція з `id_src_monster`), 1 — монстри (MONSTER_CONFIG). Тип 0 (пакети монстрів) ще не розставляється.
+- Область з контролером з'являється, лише якщо контролер увімкнений на старті (`Actived`) і його cid немає в `[SpawnController] disable`. Контролери за розкладом (світові боси тощо) і ті, що вмикають скрипти чи завдання, поки не працюють.
+- Місце: область = pos ± ext/2. Тип 0 — випадкові x/z і висота рельєфу + `fOffsetTrn` генератора (точка без розміру — висота з файлу), тип 1 — випадкова точка коробки.
+- id NPC: `0x01 << 56 | світ << 40 | номер`. Напрям: `atan2(z, x) * 128/π` напряму області.
+- Клієнт отримує `npc_info_list` для NPC, що з'явилися в радіусі огляду (`view_radius`), і `object_leave_slice` для тих, що вийшли. На `select_target` лінія відповідає `select_target` і `npc_info_00` (HP = `hp * hp_factor`, не менше `hp_min` з MONSTER_CONFIG). `query_npc_info` отримує `npc_info_list`.
+- Гравець, якому не передали висоту (`y = 0`), стає на рельєф.
+
+У лозі при першому вході в світ: `world W (jN/): K NPCs and monsters; not spawned: [...]` (скільки областей пропущено і чому). Статус щохвилини показує `npc_worlds` і `npcs`.
+
+Тест на справжніх даних: `GOGS_GS_CONF=.../server2/game/gs.conf GOGS_GS_DATA=.../server2/config GOGS_GS_EXT=.../server2/game/ext6.conf go test ./internal/gogs/ -run NPCRealData -v`.

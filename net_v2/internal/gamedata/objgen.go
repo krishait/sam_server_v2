@@ -53,6 +53,8 @@ type NPCGen struct {
 	Speed     int32
 	DeadTime  int32
 	NPCType   int32
+
+	OffsetTerrain float32 // height above the terrain (fOffsetTrn, gs TerrainPosGen)
 }
 
 // MineArea is a mine (gather point) area; Raw keeps the 16 header ints.
@@ -152,7 +154,7 @@ func ParseObjGen(b []byte) (*ObjGen, error) {
 			for j := int32(0); j < numGen && r.err == nil; j++ {
 				var gen NPCGen
 				gen.TID, gen.Num, gen.RefreshMs, gen.Aggr = r.u32(), r.u32(), r.u32(), r.u32()
-				_ = r.f32()            // float
+				gen.OffsetTerrain = r.f32()
 				_, _ = r.u32(), r.u32() // 2 x u32
 				_, _ = r.u32(), r.u32() // 2 x u32
 				gen.Path, gen.Loop, gen.Speed, gen.DeadTime = r.i32(), r.i32(), r.i32(), r.i32()
