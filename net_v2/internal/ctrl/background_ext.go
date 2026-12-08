@@ -238,9 +238,8 @@ func (s *Server) deleteRoleFinal(roleID int64) bool {
 	if decodeProto(raw, &res) != nil || res.Retcode != uproto.ErrSuccess {
 		return false
 	}
-	s.roles.mu.Lock()
-	delete(s.roles.cached, roleID)
-	s.roles.mu.Unlock()
+	s.onDelRoleNotify(&uproto.DelRoleNotify{Roleid: roleID, Accountid: res.Accountid, Rolelist: res.Rolelist,
+		LeagueId: res.LeagueId, Sectmaster: res.Sectmaster, Rolename: res.Rolename}) // hestia_sdk.go (DelRoleNotify)
 	b := s.ext.bg
 	b.mu.Lock()
 	b.deletedRoles[roleID] = struct{}{}

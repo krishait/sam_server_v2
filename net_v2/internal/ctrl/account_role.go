@@ -808,6 +808,7 @@ func (s *Server) handleAccountLogin(p *PeerConn, xid uint32, body []byte) {
 		_ = p.SendRPCResponse(uproto.TypeAccountLogin, xid, &uproto.AccountLoginRes{Retcode: -1})
 		return
 	}
+	s.hestiaRememberProvider(req.Accountid, req.ProviderKey) // hestia_sdk.go
 	if s.acct.IsOfflinePending(req.Accountid, time.Now()) {
 		log.Printf("ctrl[auth] AccountLogin rejected (offline pending) account=%q", printableSafe(req.Accountid))
 		_ = p.SendRPCResponse(uproto.TypeAccountLogin, xid, &uproto.AccountLoginRes{Retcode: 12})
@@ -983,6 +984,7 @@ func (s *Server) handleCreateRole(p *PeerConn, body []byte) {
 	if dbRes.Retcode == uproto.ErrSuccess {
 		s.roles.SetCached(dbRes.Roleid, dbRes.Roleinfo, uproto.FriendList{}, uproto.MessageBoard{}, msg.Accountid)
 		s.acct.AppendRoleSlot(msg.Accountid, dbRes.Roleid)
+		go s.hestiaSyncRole(dbRes.Roleid, hestiaOptCreate) // hestia_sdk.go
 	}
 	_ = p.SendProto(uproto.TypeCreateRoleRe, &uproto.CreateRoleReFull{
 		Result:     dbRes.Retcode,
@@ -1195,7 +1197,9 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 			UclientSid: msg.UclientSid,
 			GateID:     msg.GateID,
 		})
+		return
 	}
+	go s.hestiaSyncRole(msg.Roleid, hestiaOptLogin) // hestia_sdk.go
 }
 
 func (s *Server) handlePlayerReLogin(p *PeerConn, body []byte) {
@@ -1980,6 +1984,7 @@ func (s *Server) handleRenameRole(p *PeerConn, body []byte) {
 	log.Printf("ctrl[rename] role=%d ret=%d rename_time=%d", msg.Roleid, res.Retcode, res.RenameTime)
 	if res.Retcode == uproto.ErrSuccess {
 		s.roles.OnRenameRole(msg.Roleid, msg.NewName, res.RenameTime)
+		go s.hestiaSyncRole(msg.Roleid, hestiaOptUpdate) // hestia_sdk.go
 		if s.tops != nil {
 			s.tops.OnRenameRole(msg.Roleid, msg.NewName)
 		}

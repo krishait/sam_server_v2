@@ -631,27 +631,5 @@ func (h *Handler) onRefreshReturnTime(_ gnetsrv.Session, payload []byte) error {
 	return decodeMsg(payload, &p)
 }
 
-func (h *Handler) onPlayerBindAwardNotify(_ gnetsrv.Session, payload []byte) error {
-	var p uproto.PlayerBindAwardNotify
-	return decodeMsg(payload, &p)
-}
-
-func (h *Handler) onPlayerBindClear(_ gnetsrv.Session, payload []byte) error {
-	var p uproto.PlayerBindClear
-	return decodeMsg(payload, &p)
-}
-
-func (h *Handler) onPlayerBoundClear(_ gnetsrv.Session, payload []byte) error {
-	var p uproto.PlayerBoundClear
-	return decodeMsg(payload, &p)
-}
-
-func (h *Handler) onIntegral2Partner(_ gnetsrv.Session, payload []byte) error {
-	var p uproto.Integral2Partner
-	return decodeMsg(payload, &p)
-}
-
-func (h *Handler) onDebugGetBindInfo(_ gnetsrv.Session, payload []byte) error {
-	var p uproto.DebugGetBindInfo
-	return decodeMsg(payload, &p)
-}
+// onPlayerBindAwardNotify, onPlayerBindClear, onPlayerBoundClear,
+// onIntegral2Partner, onDebugGetBindInfo: hestia_bind.go

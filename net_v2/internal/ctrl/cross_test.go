@@ -115,8 +115,8 @@ func startDualClusterStack(t *testing.T, clusterID int32, centralCS bool, centra
 	cCfg.LineListen = "127.0.0.1:0"
 	cCfg.DBAddr = dbAddr
 	cCfg.QueryAddr = ""
-	cCfg.BillingAddr = ""
-	cCfg.HestiaAddr = ""
+	cCfg.BillingAddr = dualStackBillingAddr // hestia_sdk_test.go
+	cCfg.HestiaAddr = dualStackHestiaAddr
 	cCfg.CentralCS = centralCS
 	cCfg.GateVersion = 17859
 	cCfg.DataDataVersion = 229089

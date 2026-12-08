@@ -433,16 +433,26 @@ func (s *Server) campSendReward(tpl campRewardTempl) bool {
 // SYSTEM_MAIL_CONFIG mail, items x mult, exp override (or base_exp scaled by
 // TASK_FIX_CONFIG for the role level). Sender = template id, sender type 3.
 func (s *Server) sendTemplateMail(roleID int64, tid int32, title []byte, exp, level, mult int32) bool {
-	if s.postOffice == nil || roleID <= 0 || tid <= 0 {
+	m, ok := s.buildTemplateMail(roleID, tid, title, exp, level, mult)
+	if !ok {
 		return false
+	}
+	s.postOffice.HandleSystemSendMail(encodeMsgLocal(&uproto.SystemSendMail{Mail: m}))
+	return true
+}
+
+// buildTemplateMail is PostOffice::BuildTemplateMail (see sendTemplateMail).
+func (s *Server) buildTemplateMail(roleID int64, tid int32, title []byte, exp, level, mult int32) (uproto.Mail, bool) {
+	if s.postOffice == nil || roleID <= 0 || tid <= 0 {
+		return uproto.Mail{}, false
 	}
 	el, err := s.elements()
 	if err != nil {
-		return false
+		return uproto.Mail{}, false
 	}
 	r, err := el.GetByName("SYSTEM_MAIL_CONFIG", uint32(tid))
 	if err != nil {
-		return false
+		return uproto.Mail{}, false
 	}
 	m := uproto.Mail{Header: uproto.MailHeader{Sender: int64(tid), SenderType: 3, Receiver: roleID, Title: append([]byte(nil), title...)}}
 	for i := 0; i < 5; i++ {
@@ -482,8 +492,7 @@ func (s *Server) sendTemplateMail(roleID int64, tid int32, title []byte, exp, le
 			m.Header.Attribute |= 0x10
 		}
 	}
-	s.postOffice.HandleSystemSendMail(encodeMsgLocal(&uproto.SystemSendMail{Mail: m}))
-	return true
+	return m, true
 }
 
 // campClearLocal is CampManager::ClearCampInfo (+ Camp::ClearCampInfo).

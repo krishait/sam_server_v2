@@ -210,32 +210,7 @@ func (h *Handler) onDBQueryCharge(_ gnetsrv.Session, _ uint32, body []byte) ([]b
 	return encodeMsg(&res), nil
 }
 
-func (h *Handler) onHestiaAwardCashAndVIP(_ gnetsrv.Session, payload []byte) error {
-	var p uproto.HestiaAwardCashAndVIP
-	if err := decodeMsg(payload, &p); err != nil {
-		return err
-	}
-	if len(p.Accountid) == 0 || p.Cash == 0 {
-		return nil
-	}
-	return h.Store.WriteTx(func(tx *store.Tx) error {
-		accKey := uproto.KeyOctets(p.Accountid)
-		var acc uproto.Account
-		if aRaw, ok, _ := tx.Get("account", accKey); ok {
-			_ = decodeMsg(aRaw, &acc)
-		}
-		acc.CashSell += p.Cash
-		if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
-			return err
-		}
-		return tx.UpsertAccountIndex(accountIndexFromProto(string(p.Accountid), &acc))
-	})
-}
-
-func (h *Handler) onHestiaVerifyRole(_ gnetsrv.Session, payload []byte) error {
-	var p uproto.HestiaVerifyRole
-	return decodeMsg(payload, &p)
-}
+// onHestiaAwardCashAndVIP, onHestiaVerifyRole: hestia_bind.go
 
 // forbidIndexValue picks the ban kept in the one-entry "accountforbid" index:
 // the login ban when there is one (as admin/iweb.go), else the first.

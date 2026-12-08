@@ -31,6 +31,7 @@ type extManagers struct {
 
 	small     smallProtoState // small_protos.go (2026-12-08)
 	leagueAct leagueActState  // league_activity.go (2026-12-08)
+	hestiaSDK hestiaSDKState  // hestia_sdk.go (2026-12-08)
 }
 
 func newExtManagers(s *Server) *extManagers {
@@ -130,6 +131,7 @@ func (s *Server) onExtRenameRole(roleID int64, newName []byte) {
 func (s *Server) onExtRoleDataSync(msg *uproto.SyncRoleData, gender uint8) {
 	go s.ext.tower.OnRoleChanged(msg.Roleid, nil, int(msg.Prof))
 	s.ext.spread.OnRoleDataSync(msg.Roleid, msg.Level, msg.Prof, gender)
+	s.hestiaOnRoleData(msg) // hestia_sdk.go
 }
 
 // handleExtDBFrame handles DB -> ctrl protocols of the extra managers.
@@ -146,7 +148,7 @@ func (s *Server) handleExtDBFrame(typeID uint32, payload []byte) bool {
 	case uproto.TypeGMSendMailWholeServerRe:
 		s.handleGMSendMailWholeServerRe(payload)
 	default:
-		return false
+		return s.hestiaSDKDBFrame(typeID, payload) // hestia_sdk.go
 	}
 	return true
 }

@@ -103,7 +103,7 @@ func (s *Server) smallGateFrame(p *PeerConn, typeID uint32, body []byte) bool {
 }
 
 // smallLineFrame handles the GS protocols above. Returns false for others.
-func (s *Server) smallLineFrame(_ *PeerConn, typeID uint32, body []byte) bool {
+func (s *Server) smallLineFrame(p *PeerConn, typeID uint32, body []byte) bool {
 	switch typeID {
 	case uproto.TypeSetChatEmotion:
 		var msg uproto.SetChatEmotion
@@ -118,6 +118,9 @@ func (s *Server) smallLineFrame(_ *PeerConn, typeID uint32, body []byte) bool {
 	case uproto.TypePlayerBindPartner:
 		s.handlePlayerBindPartner(body)
 	default:
+		if s.hestiaSDKLineFrame(p, typeID, body) { // hestia_sdk.go
+			return true
+		}
 		return s.leagueActLineFrame(typeID, body) // league_activity.go
 	}
 	return true
@@ -147,7 +150,7 @@ func (s *Server) smallHestiaFrame(typeID uint32, body []byte) bool {
 			_ = s.gates.SendProtoToGate(o.GateSID, typeID, &msg)
 		}
 	default:
-		return false
+		return s.hestiaSDKHestiaFrame(typeID, body) // hestia_sdk.go
 	}
 	return true
 }

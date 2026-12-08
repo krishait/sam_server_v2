@@ -276,7 +276,7 @@ func (s *Server) onGateConnect(p *PeerConn) {
 	})
 	_ = p.SendProto(uproto.TypeAnnounceServerAttr, &uproto.AnnounceServerAttribute{
 		Attr:     0,
-		FuncMask: s.cfg.FuncMask,
+		FuncMask: s.funcMask(), // hestia_sdk.go
 	})
 }
 
@@ -616,7 +616,7 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 		log.Printf("ctrl[LineHub] registered gs line=%d attr=%d limit=%d dd=%d td=%d",
 			req.ID, req.Attr, req.PlayerLimit, req.DataDataVersion, req.TaskDataVersion)
 		_ = p.SendProto(uproto.TypeLineRegister, &uproto.LineRegister{ID: 0})
-		_ = p.SendProto(uproto.TypeFunctionSwitchNotify, &uproto.FunctionSwitchNotify{FuncMask: s.cfg.FuncMask})
+		_ = p.SendProto(uproto.TypeFunctionSwitchNotify, &uproto.FunctionSwitchNotify{FuncMask: s.funcMask()})
 		_ = p.SendProto(uproto.TypePlayerOnlineNumNotify, &uproto.PlayerOnlineNumNotify{OnlineNumber: s.roles.OnlineCount()})
 		if s.central != nil && s.central.Connected() {
 			_ = s.central.SendProto(uproto.TypeLoadExchange, s.buildLoadExchange())
@@ -939,6 +939,9 @@ func (s *Server) onBillingFrame(_ *PeerConn, typeID uint32, payload []byte) {
 			log.Printf("ctrl: AddCash from billing not forwarded to db: %v (billing will retry)", err)
 		}
 	default:
+		if s.hestiaSDKBillingFrame(typeID, payload) { // hestia_sdk.go
+			return
+		}
 		s.recordUnknown("billing", typeID, len(payload))
 	}
 }
