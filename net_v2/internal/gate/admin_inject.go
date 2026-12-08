@@ -71,3 +71,33 @@ func (g *GateServer) adminInjectLineData(roleID int64, data []byte) (int, int32,
 	}
 	return g.cfg.ID, lineID, nil
 }
+
+// isGSDebugCmd reports whether a player command id is a gs debug command.
+// In the C++ gs, C2S ids 10, 11 and 331 go to the DebugHandler executor
+// (PlayerCommandHandler::InitCommandList) and every id from 1000 up goes to
+// PlayerController::DebugCommandHandler via GMCommandHandler (ids > 317 past
+// the command table, gs debug mode on). The regular ids end at 347, plus 970
+// (league_rename), which stays allowed.
+func isGSDebugCmd(cmd int32) bool {
+	return cmd == 10 || cmd == 11 || cmd == 331 || cmd >= 1000
+}
+
+// SetBlockDebugCmds turns on or off dropping gs debug commands sent by
+// players. Commands sent by the admin panel (AdminInjectLineData) are never
+// blocked.
+func (m *Manager) SetBlockDebugCmds(on bool) {
+	if m == nil {
+		return
+	}
+	for _, g := range m.servers {
+		g.blockDebugCmds.Store(on)
+	}
+}
+
+// BlockDebugCmds reports whether players' gs debug commands are dropped.
+func (m *Manager) BlockDebugCmds() bool {
+	if m == nil || len(m.servers) == 0 {
+		return false
+	}
+	return m.servers[0].blockDebugCmds.Load()
+}

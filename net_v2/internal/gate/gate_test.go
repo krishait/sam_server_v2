@@ -527,6 +527,31 @@ func TestGateEndToEndFlow(t *testing.T) {
 		t.Fatalf("bad injected C2SLineData: %+v err=%v", c2sLD, err)
 	}
 
+	// With the debug switch on, a player's debug command (2008 "trans") is
+	// dropped, a normal command passes, and the admin's own command still goes.
+	mgr.SetBlockDebugCmds(true)
+	if !mgr.BlockDebugCmds() {
+		t.Fatal("switch not on")
+	}
+	_ = cli.sendEncryptedProto(uproto.TypeLineData, &uproto.LineData{Data: []byte{0xd8, 0x07, 9, 0, 0, 0}})
+	_ = cli.sendEncryptedProto(uproto.TypeLineData, &uproto.LineData{Data: []byte{0xca, 0x03, 1}}) // 970 league_rename
+	for _, want := range []string{"\xca\x03\x01", "\xd8\x07admin"} {
+		if want == "\xd8\x07admin" {
+			if _, _, err := mgr.AdminInjectLineData(roleID, []byte(want)); err != nil {
+				t.Fatalf("admin inject with block on: %v", err)
+			}
+		}
+		fr, err = linePeer.recv(3 * time.Second)
+		if err != nil || fr.typeID != uproto.TypeC2SLineData {
+			t.Fatalf("expected C2SLineData, got %d err=%v", fr.typeID, err)
+		}
+		c2sLD = uproto.C2SLineData{}
+		if err := c2sLD.Decode(gnet.NewReader(fr.payload)); err != nil || string(c2sLD.Data) != want {
+			t.Fatalf("line got %x, want %x (blocked debug command leaked?)", c2sLD.Data, want)
+		}
+	}
+	mgr.SetBlockDebugCmds(false)
+
 	_ = linePeer.send(uproto.TypeS2CLineData, &uproto.C2SLineData{
 		Roleid:     roleID,
 		UclientSid: cliSID,

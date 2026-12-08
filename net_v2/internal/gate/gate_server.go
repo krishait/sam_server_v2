@@ -102,6 +102,8 @@ type GateServer struct {
 	forbidC2S    map[uint32]bool
 	forbidC2SCmd map[int32]bool
 
+	blockDebugCmds atomic.Bool // admin_inject.go: drop players' gs debug commands
+
 	attrMu     sync.RWMutex
 	serverAttr ServerAttribute
 	debugMode  atomic.Bool

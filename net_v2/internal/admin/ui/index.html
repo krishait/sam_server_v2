@@ -150,6 +150,7 @@
   <!-- ONLINE -->
   <section id="tab-online">
     <div class="grid" id="svcGrid"></div>
+    <div class="card" id="gateDebugCard" style="margin-bottom:14px;display:none"></div>
     <div class="card" style="margin-bottom:14px">
       <div class="row">
         <input id="onQuery" type="text" placeholder="Нік, акаунт, role_id або IP..." style="max-width:300px" onkeydown="if(event.key==='Enter')loadOnline()">
@@ -440,7 +441,7 @@ document.getElementById('tabs').addEventListener('click', e => {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b === e.target));
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === 'tab-' + t));
   if (t === 'dash') loadDash();
-  if (t === 'online') loadOnline();
+  if (t === 'online') { loadOnline(); loadGateDebug(); }
   if (t === 'announce') loadAnnouncements();
   if (t === 'forbids') loadForbids();
   if (t === 'cash') loadCash();
@@ -606,6 +607,28 @@ async function loadRoleMove(id) {
       </div>
       <div class="muted">${how}</div>`;
   } catch (e) { box.innerHTML = '<span class="muted">Переміщення недоступне: ' + esc(e.message) + '</span>'; }
+}
+
+// --- debug-команди гравців (gate_debug.go) ---
+async function loadGateDebug() {
+  const box = document.getElementById('gateDebugCard');
+  try {
+    const d = await api('/api/roletools/gate-debug');
+    box.style.display = '';
+    box.innerHTML = `<div class="row" style="justify-content:space-between;margin:0">
+      <div><b>Debug-команди гравців</b> (trans тощо): ${d.block ? '<span class="pill">заблоковані на gate</span>' : '<span class="pill warn">дозволені</span>'}
+        <div class="muted">Блокування діє лише на команди від гравців. Адмінка (переміщення) і далі керує через gs.</div></div>
+      <button class="btn ${d.block ? 'sec' : 'warn'}" onclick="setGateDebug(${!d.block})">${d.block ? 'Дозволити гравцям' : 'Заблокувати для гравців'}</button>
+    </div>`;
+  } catch (e) { box.style.display = 'none'; }
+}
+
+async function setGateDebug(block) {
+  try {
+    await postJSON('/api/roletools/gate-debug', {block});
+    toast(block ? 'Debug-команди гравців заблоковано' : 'Debug-команди гравців дозволено');
+    loadGateDebug();
+  } catch (e) { toast(e.message, true); }
 }
 
 async function moveRole(id) {

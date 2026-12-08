@@ -171,3 +171,39 @@ func TestBackupPruneAndSchedule(t *testing.T) {
 		t.Fatalf("next after %v", n)
 	}
 }
+
+type fakeBlockGate struct {
+	fakeGate
+	block bool
+}
+
+func (g *fakeBlockGate) SetBlockDebugCmds(on bool) { g.block = on }
+func (g *fakeBlockGate) BlockDebugCmds() bool      { return g.block }
+
+func TestGateDebugSwitchPersists(t *testing.T) {
+	adm, h, _, _, st, _ := roleToolsAdmin(t)
+	fg := &fakeBlockGate{}
+	adm.SetGate(fg)
+
+	if code, out := call(t, h, "GET", "/api/roletools/gate-debug", nil); code != 200 || out["block"] != false {
+		t.Fatalf("get: %d %v", code, out)
+	}
+	if code, out := call(t, h, "POST", "/api/roletools/gate-debug", map[string]any{"block": true}); code != 200 || !fg.block {
+		t.Fatalf("set: %d %v", code, out)
+	}
+	// A restarted panel applies the saved switch to the gates.
+	adm2 := New(adm.cfg, st, nil)
+	fg2 := &fakeBlockGate{}
+	adm2.SetGate(fg2)
+	if !fg2.block {
+		t.Fatal("saved switch not applied at start")
+	}
+	// The panel's own move still goes to the gate while players are blocked.
+	adm.live = &fakeRoleTools{fakeLive: &fakeLive{}, states: map[int64]ctrl.AdminRoleState{65538: {Online: true}}}
+	if code, out := call(t, h, "POST", "/api/roletools/move", map[string]any{"role_id": 65538, "world_tid": 9, "x": 1, "z": 1}); code != 200 || fg.role != 65538 {
+		t.Fatalf("move with block on: %d %v", code, out)
+	}
+	if code, _ := call(t, h, "GET", "/api/journal", nil); code != 200 {
+		t.Fatal("journal")
+	}
+}

@@ -1076,6 +1076,9 @@ func (g *GateServer) handleClientLineData(sess *ClientSession, payload []byte) {
 		g.mu.RLock()
 		forbid := g.forbidC2SCmd[cmd]
 		g.mu.RUnlock()
+		if !forbid && g.blockDebugCmds.Load() && isGSDebugCmd(cmd) {
+			forbid = true
+		}
 		g.rec.C2S(g.cfg.ID, roleID, sess.sid, lineID, m.Data, forbid)
 		if forbid {
 			return

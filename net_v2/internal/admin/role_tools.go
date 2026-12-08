@@ -74,7 +74,10 @@ type backupState struct {
 
 // SetGate connects the panel to the gates of this process (for commands to
 // online players).
-func (a *Admin) SetGate(g LineInjector) { a.gate = g }
+func (a *Admin) SetGate(g LineInjector) {
+	a.gate = g
+	a.applySavedDebugBlock() // gate_debug.go
+}
 
 func (a *Admin) roleTools() (RoleToolsCtrl, bool) {
 	if a.live == nil {
@@ -88,6 +91,7 @@ func (a *Admin) roleToolRoutes() {
 	a.mux.HandleFunc("/api/roletools/worlds", a.handleRoleToolWorlds)
 	a.mux.HandleFunc("/api/roletools/pos", a.handleRoleToolPos)
 	a.mux.HandleFunc("/api/roletools/move", a.handleRoleToolMove)
+	a.mux.HandleFunc("/api/roletools/gate-debug", a.handleGateDebug) // gate_debug.go
 }
 
 // --- move ---
