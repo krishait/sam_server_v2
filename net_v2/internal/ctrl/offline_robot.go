@@ -197,3 +197,16 @@ func (s *Server) robotKickout(roleID int64, cause int32) bool {
 	}
 	return true
 }
+
+// friendLine is the line id shown in friend / enemy / temp friend lists and
+// GetExtraInfo: -1 for a role in offline hosting (GetFriends, AddEnemy,
+// AddTempFriend, AddOnlineFrined, AddFriendResponse, GetExtraInfo,
+// GetEnemyList, GetTempFriends check RoleInfo+0x58).
+func (s *Server) friendLine(o *OnlineRole) int32 {
+	s.roles.mu.RLock()
+	defer s.roles.mu.RUnlock()
+	if o.Robot {
+		return -1
+	}
+	return o.LineID
+}

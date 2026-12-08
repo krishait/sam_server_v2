@@ -61,6 +61,8 @@ type PlatformManager struct {
 
 	battle battleRegs // battlefield / chaos war registered on the central server (platform_battle.go)
 	arena  arenaState // 3v3 arena register requests (platform_arena.go)
+
+	creg crossRegState // central server: arena / battle / chaos war queues (central_platform_register.go)
 }
 
 func newPlatformManager(srv *Server) *PlatformManager {
@@ -105,12 +107,14 @@ func (m *PlatformManager) ClearAll() {
 	clear(m.roleRegs)
 	clear(m.waitTeams)
 	clear(m.roleWaitTeam)
+	m.creg = crossRegState{} // central_platform_register.go
 	m.mu.Unlock()
 }
 
 func (m *PlatformManager) RemoveCluster(clusterID int32) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.crossRegRemoveClusterLocked(clusterID) // central_platform_register.go
 	for qk, list := range m.queues {
 		kept := list[:0]
 		for _, mem := range list {
@@ -674,6 +678,9 @@ func (m *PlatformManager) HandleTeamInviteRe(body []byte) {
 	if m.srv.bloodHandleInviteRe(&msg) { // blood_platform.go
 		return
 	}
+	if m.crossRegInviteReject(&msg) { // central_platform_register.go
+		return
+	}
 	if !m.srv.cfg.CentralCS {
 		log.Printf("ctrl[platform] invite_re -> cross role=%d ret=%d tid=%d wait_team=%d can_cross=%v",
 			msg.Roleid, msg.Retcode, msg.TID, msg.WaitTeamID, m.srv.CanCross())
@@ -929,6 +936,7 @@ func (m *PlatformManager) HandlePlayerLogout(body []byte) {
 	m.mu.Lock()
 	m.removeRoleLocked(msg.Roleid, -1, 0)
 	m.mu.Unlock()
+	m.crossRegPlayerLogout(&msg) // central_platform_register.go
 }
 
 func (m *PlatformManager) HandlePlayerLeave(body []byte) {
@@ -939,6 +947,7 @@ func (m *PlatformManager) HandlePlayerLeave(body []byte) {
 	m.mu.Lock()
 	m.removeRoleLocked(msg.Roleid, msg.PlatformType, msg.TID)
 	m.mu.Unlock()
+	m.crossRegPlayerLeave(&msg) // central_platform_register.go
 }
 
 func (m *PlatformManager) HandleTeamDisband(body []byte) {
@@ -946,6 +955,7 @@ func (m *PlatformManager) HandleTeamDisband(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	m.crossRegTeamDisband(&msg) // central_platform_register.go
 	m.mu.Lock()
 	if wt := m.waitTeams[msg.TeamID]; wt != nil {
 		for _, mm := range wt.Members {

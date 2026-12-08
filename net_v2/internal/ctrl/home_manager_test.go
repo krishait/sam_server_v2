@@ -42,6 +42,10 @@ func TestHomeIndoorBuyFlow(t *testing.T) {
 	x.indoors = map[int32]homeIndoorCfg{1: {id: 9800, homeType: 1, landmarkMask: 1, weekly: 10, maintainLimit: 1000}}
 	x.indoorIDs = map[int32]homeIndoorCfg{9800: x.indoors[1]}
 	m.mu.Unlock()
+	// FURNITURE_CONFIG: indoor home type 1 -> mask bit 2
+	ds.ctrl.homeSetFurnCfg(map[int32]homeFurnCfg{7001: {ftype: 1, homeMask: 2}, 7002: {ftype: 1, homeMask: 2},
+		7003: {ftype: 1, homeMask: 1}, 7004: {ftype: 1, homeMask: 2, buyType: 3, livableReq: 1000000},
+		7010: {ftype: 4, homeMask: 2}, 7011: {ftype: 4, homeMask: 2}})
 	ds.ctrl.home().mu.Lock()
 	ds.ctrl.home().loaded = true
 	ds.ctrl.home().configs = map[int32]homeConfig{-1: {tid: 9701}}
@@ -148,12 +152,13 @@ func TestHomeIndoorBuyFlow(t *testing.T) {
 	}
 	bad := moved
 	bad.Index = 999
-	_ = ds.line.pc.SendProto(uproto.TypeHomeFurniturePut, &uproto.HomeFurniturePut{Roleid: owner, FurnitureInfoVector: []uproto.FurnitureInfo{bad}})
+	_ = ds.line.pc.SendProto(uproto.TypeHomeFurniturePut, &uproto.HomeFurniturePut{Roleid: owner, FurnitureInfoVector: []uproto.FurnitureInfo{moved, bad}})
 	fr = waitProtoMatching(t, ds.line, uproto.TypeHomeFurniturePutRe, func([]byte) bool { return true })
 	_ = decodeProto(fr.payload, &fp)
-	if fp.Retcode != 51 {
+	if fp.Retcode != homeRetFurnNotMatch {
 		t.Fatalf("unknown furniture put = %+v", fp)
 	}
+	homeFurnitureSteps(t, ds, owner)
 	// maid: get one, activate it (CommonCommand 12 -> 11 {owner, tid, index, 0})
 	_ = ds.line.pc.SendProto(uproto.TypeGHomeMaidGet, &uproto.GHomeMaidGet{Roleid: owner, Tid: 8800})
 	fr = waitProtoMatching(t, ds.line, uproto.TypeGHomeMaidGetRe, func([]byte) bool { return true })

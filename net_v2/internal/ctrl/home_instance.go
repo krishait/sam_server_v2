@@ -324,6 +324,7 @@ func (s *Server) homeEnter(owner, visitor int64) int32 {
 	hi.pending, hi.line, hi.inst, hi.status = false, line, inst, homeStActive
 	cp := *hi
 	h.mu.Unlock()
+	go s.homeFurnLoad(owner)   // GetHomeInstanceInfo (home_furniture.go)
 	s.homeMoveIn(visitor, &cp) // OnHomeInstanceCreate
 	return 0
 }
@@ -418,12 +419,17 @@ func (s *Server) homeOnInstanceGone(inst uint32) {
 	}
 	h := s.home()
 	h.mu.Lock()
+	var gone []int64
 	for owner, hi := range h.insts {
 		if !hi.pending && hi.inst == inst {
 			delete(h.insts, owner)
+			gone = append(gone, owner)
 		}
 	}
 	h.mu.Unlock()
+	for _, owner := range gone {
+		s.homeFurnDrop(owner) // home_furniture.go
+	}
 }
 
 // HomeInstanceView is for the admin panel.

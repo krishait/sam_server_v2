@@ -25,9 +25,9 @@ import (
 //     DBHomeMaidActive -> CommonCommand 11 {owner, tid, index, ret}.
 //
 // Gift bags, mines, landmark activation, inventory and debug: home_gift.go.
-// Not ported: the furniture config checks done by ctrl before the DB call
-// (livable point, special furniture). GS sends the prices; the DB takes the
-// payment.
+// Furniture config checks (home type mask, livable point, special furniture)
+// and the furniture cache of the open home: home_furniture.go (2026-12-08).
+// GS sends the prices; the DB takes the payment.
 
 const (
 	homeRetDecorating int32 = 493 // 0x1ed
@@ -42,6 +42,8 @@ type homeDecorState struct {
 	mu         sync.Mutex
 	decorating map[int64]bool
 	instLocked map[int64]bool
+	furn       map[int64]*homeFurnCache // home_furniture.go
+	furnCfg    map[int32]homeFurnCfg
 }
 
 func (s *Server) decor() *homeDecorState {
@@ -50,7 +52,7 @@ func (s *Server) decor() *homeDecorState {
 	defer m.mu.Unlock()
 	x := m.hx()
 	if x.decor == nil {
-		x.decor = &homeDecorState{decorating: map[int64]bool{}, instLocked: map[int64]bool{}}
+		x.decor = &homeDecorState{decorating: map[int64]bool{}, instLocked: map[int64]bool{}, furn: map[int64]*homeFurnCache{}}
 	}
 	return x.decor
 }
@@ -107,6 +109,13 @@ func (s *Server) homeUnlockOwned(k houseKey, owner int64) {
 	s.ext.house.unlockHouse(k)
 }
 
+// homeUnlockOnce returns an unlock of homeLockOwned that runs only once
+// (furniture handlers unlock before replying, then defer it for errors).
+func (s *Server) homeUnlockOnce(k houseKey, owner int64) func() {
+	var once sync.Once
+	return func() { once.Do(func() { s.homeUnlockOwned(k, owner) }) }
+}
+
 // homeUpdateLivable is UpdateLivableInfo: cache + home line + livable sync.
 func (s *Server) homeUpdateLivable(k houseKey, livable float32, comfort int32) {
 	m := s.ext.house
@@ -138,6 +147,16 @@ func (s *Server) homeSyncFurniture(owner int64, fs []uproto.FurnitureInfo) {
 	if line > 0 && len(fs) > 0 {
 		s.lines.SendProtoToLine(line, uproto.TypeSyncFurnitureInfo, &uproto.SyncFurnitureInfo{Roleid: owner, FurnitureInfoVector: fs})
 	}
+}
+
+// homeSyncFurnitureAll is SyncFurnitureInfo with GetFurnitureInfo (the whole
+// list of the cache); without a cache only the changed furniture is sent.
+func (s *Server) homeSyncFurnitureAll(owner int64, changed []uproto.FurnitureInfo) {
+	if all, ok := s.homeFurnList(owner); ok {
+		s.homeSyncFurniture(owner, all)
+		return
+	}
+	s.homeSyncFurniture(owner, changed)
 }
 
 // homeDecorHandleFrame handles the furniture / maid / indoor protocols.
@@ -222,24 +241,36 @@ func (s *Server) homeFurnitureBuy(p *PeerConn, body []byte) {
 		_ = p.SendProto(uproto.TypeHomeFurnitureBuyRe, &uproto.HomeFurnitureBuyRe{Retcode: ret, Roleid: msg.Roleid, Type: msg.Type,
 			FurnitureInfoVector: fs, PreviewIdVector: msg.PreviewIdVector})
 	}
-	k, ret := s.homeLockOwned(msg.Roleid)
+	ret, special := s.homeFurnBuyCheck(msg.Roleid, msg.FurnitureInfoVector) // home_furniture.go
 	if ret != 0 {
 		reply(ret, msg.Vdata, nil)
 		return
 	}
+	k, ret := s.homeLockOwned(msg.Roleid)
+	if ret != 0 {
+		reply(homeRetLocked, msg.Vdata, nil)
+		return
+	}
+	unlock := s.homeUnlockOnce(k, msg.Roleid)
+	defer unlock()
 	var res uproto.DBHomeFurnitureBuyRes
 	if s.homeDBCall(uproto.TypeDBHomeFurnitureBuy, &uproto.DBHomeFurnitureBuyReq{Roleid: msg.Roleid, FurnitureInfoVector: msg.FurnitureInfoVector,
-		Price: msg.Price, Cash: msg.Cash, HomeCoin: msg.HomeCoin, Mixtures: msg.Mixtures, WorldId: k.world, HouseId: k.id, Vdata: msg.Vdata}, &res) != 0 {
-		s.homeUnlockOwned(k, msg.Roleid)
+		Price: msg.Price, Cash: msg.Cash, HomeCoin: msg.HomeCoin, Mixtures: msg.Mixtures, WorldId: k.world, HouseId: k.id, Vdata: msg.Vdata,
+		SpecialFurnitureIndex: special}, &res) != 0 {
 		reply(2, msg.Vdata, nil)
 		return
 	}
 	if res.Retcode == 0 {
-		s.homeSyncFurniture(msg.Roleid, res.FurnitureInfoVector)
+		for _, f := range res.FurnitureInfoVector {
+			s.homeFurnUpdate(msg.Roleid, f)
+		}
+	}
+	unlock() // before the reply: the next request may follow at once
+	reply(int32(res.Retcode), res.Vdata, res.FurnitureInfoVector)
+	if res.Retcode == 0 {
+		s.homeSyncFurnitureAll(msg.Roleid, res.FurnitureInfoVector)
 		s.homeUpdateLivable(k, res.LivableValue, res.ComfortLevel)
 	}
-	s.homeUnlockOwned(k, msg.Roleid)
-	reply(int32(res.Retcode), res.Vdata, res.FurnitureInfoVector)
 }
 
 func (s *Server) homeFurniturePut(p *PeerConn, body []byte) {
@@ -247,26 +278,44 @@ func (s *Server) homeFurniturePut(p *PeerConn, body []byte) {
 	if decodeProto(body, &msg) != nil {
 		return
 	}
-	reply := func(ret int32) {
-		_ = p.SendProto(uproto.TypeHomeFurniturePutRe, &uproto.HomeFurniturePutRe{Retcode: ret, Roleid: msg.Roleid, FurnitureInfoVector: msg.FurnitureInfoVector})
+	reply := func(ret int32, fs []uproto.FurnitureInfo) {
+		_ = p.SendProto(uproto.TypeHomeFurniturePutRe, &uproto.HomeFurniturePutRe{Retcode: ret, Roleid: msg.Roleid, FurnitureInfoVector: fs})
+	}
+	if len(msg.FurnitureInfoVector) == 0 {
+		return
+	}
+	ret, list := s.homeFurnPutBuild(msg.Roleid, msg.FurnitureInfoVector) // home_furniture.go
+	switch {
+	case ret == homeRetBadHouse || ret == homeRetNoConfig: // CheckBaseCondition / no INDOOR_CONFIG
+		reply(ret, msg.FurnitureInfoVector)
+		return
+	case len(list) == 0: // the original sends nothing when no furniture is left
+		return
+	case ret != 0:
+		reply(ret, msg.FurnitureInfoVector)
+		return
 	}
 	k, ret := s.homeLockOwned(msg.Roleid)
 	if ret != 0 {
-		reply(ret)
+		reply(homeRetLocked, msg.FurnitureInfoVector)
 		return
 	}
+	unlock := s.homeUnlockOnce(k, msg.Roleid)
+	defer unlock()
 	var res uproto.DBHomeFurniturePutRes
-	if s.homeDBCall(uproto.TypeDBHomeFurniturePut, &uproto.DBHomeFurniturePutReq{Roleid: msg.Roleid, FurnitureInfoVector: msg.FurnitureInfoVector,
+	if s.homeDBCall(uproto.TypeDBHomeFurniturePut, &uproto.DBHomeFurniturePutReq{Roleid: msg.Roleid, FurnitureInfoVector: list,
 		WorldId: k.world, HouseId: k.id}, &res) != 0 {
-		s.homeUnlockOwned(k, msg.Roleid)
-		reply(2)
+		reply(2, list)
 		return
 	}
 	if res.Retcode == 0 {
+		for _, f := range list {
+			s.homeFurnUpdate(msg.Roleid, f)
+		}
 		s.homeUpdateLivable(k, res.LivableValue, res.ComfortLevel)
 	}
-	s.homeUnlockOwned(k, msg.Roleid)
-	reply(res.Retcode)
+	unlock() // before the reply: the next request may follow at once
+	reply(res.Retcode, list)
 }
 
 func (s *Server) homeFurnitureUpgrade(p *PeerConn, body []byte) {
@@ -279,27 +328,36 @@ func (s *Server) homeFurnitureUpgrade(p *PeerConn, body []byte) {
 		_ = p.SendProto(uproto.TypeHomeFurnitureUpgradeRe, &uproto.HomeFurnitureUpgradeRe{Retcode: ret, Roleid: msg.Roleid,
 			FurnitureInfo: f, DeleteId: msg.Preindex, PreviewId: msg.PreviewId})
 	}
-	k, ret := s.homeLockOwned(msg.Roleid)
-	if ret != 0 {
+	if ret := s.homeFurnUpgradeCheck(msg.Roleid, msg.FurnitureInfo); ret != 0 { // home_furniture.go
 		reply(ret, msg.Vdata, msg.FurnitureInfo)
 		return
 	}
+	k, ret := s.homeLockOwned(msg.Roleid)
+	if ret != 0 {
+		reply(homeRetLocked, msg.Vdata, msg.FurnitureInfo)
+		return
+	}
+	unlock := s.homeUnlockOnce(k, msg.Roleid)
+	defer unlock()
 	var res uproto.DBHomeFurnitureUpgradeRes
 	if s.homeDBCall(uproto.TypeDBHomeFurnitureUpgrade, &uproto.DBHomeFurnitureUpgradeReq{Roleid: msg.Roleid, FurnitureInfo: msg.FurnitureInfo,
 		DeleteId: msg.Preindex, FirstLocation: msg.FirstLocation, SecondLocation: msg.SecondLocation,
 		FirstMaterialId: uint32(msg.FirstMaterialId), FirstMaterialCount: msg.FirstMaterialCount,
 		SecondMaterialId: uint32(msg.SecondMaterialId), SecondMaterialCount: msg.SecondMaterialCount,
 		WorldId: k.world, HouseId: k.id, Vdata: msg.Vdata}, &res) != 0 {
-		s.homeUnlockOwned(k, msg.Roleid)
 		reply(2, msg.Vdata, msg.FurnitureInfo)
 		return
 	}
 	if res.Retcode == 0 {
-		s.homeSyncFurniture(msg.Roleid, []uproto.FurnitureInfo{res.FurnitureInfo})
+		s.homeFurnDel(msg.Roleid, msg.Preindex)
+		s.homeFurnUpdate(msg.Roleid, res.FurnitureInfo)
+	}
+	unlock() // before the reply: the next request may follow at once
+	reply(int32(res.Retcode), res.Vdata, res.FurnitureInfo)
+	if res.Retcode == 0 {
+		s.homeSyncFurnitureAll(msg.Roleid, []uproto.FurnitureInfo{res.FurnitureInfo})
 		s.homeUpdateLivable(k, res.LivableValue, res.ComfortLevel)
 	}
-	s.homeUnlockOwned(k, msg.Roleid)
-	reply(int32(res.Retcode), res.Vdata, res.FurnitureInfo)
 }
 
 func (s *Server) homeMaidGet(p *PeerConn, body []byte) {
@@ -315,15 +373,14 @@ func (s *Server) homeMaidGet(p *PeerConn, body []byte) {
 		reply(homeRetLocked, msg.Vdata, nil)
 		return
 	}
+	defer s.unlockHomeInstance(msg.Roleid)
 	var res uproto.DBHomeMaidGetRes
 	maids := []uproto.MaidInfo{{Tid: msg.Tid}}
 	if s.homeDBCall(uproto.TypeDBHomeMaidGet, &uproto.DBHomeMaidGetReq{Roleid: msg.Roleid, MaidInfoVector: maids, Price: msg.Price,
 		Cash: msg.Cash, HomeCoin: msg.HomeCoin, Vdata: msg.Vdata}, &res) != 0 {
-		s.unlockHomeInstance(msg.Roleid)
 		reply(2, msg.Vdata, nil)
 		return
 	}
-	s.unlockHomeInstance(msg.Roleid)
 	reply(int32(res.Retcode), res.Vdata, res.MaidInfoVector)
 }
 
@@ -349,14 +406,16 @@ func (s *Server) homeIndoorUpdate(p *PeerConn, body []byte) {
 		reply(ret, msg.Vdata)
 		return
 	}
+	defer s.homeUnlockOwned(k, msg.Roleid)
 	var res uproto.DBIndoorUpdateRes
 	if s.homeDBCall(uproto.TypeDBIndoorUpdate, &uproto.DBIndoorUpdateReq{Roleid: msg.Roleid, HomeType: msg.HomeType, Tid: ind.id, Vdata: msg.Vdata}, &res) != 0 {
-		s.homeUnlockOwned(k, msg.Roleid)
 		reply(2, msg.Vdata)
 		return
 	}
+	reply(res.Result, res.Vdata)
 	if res.Result == 0 {
 		s.homeSetRoleIndoor(msg.Roleid, ind.id)
+		s.homeFurnDrop(msg.Roleid) // special furniture replaced: reload on demand (home_furniture.go)
 		m.mu.Lock()
 		hi, ok := m.houses[k]
 		if ok {
@@ -365,10 +424,6 @@ func (s *Server) homeIndoorUpdate(p *PeerConn, body []byte) {
 		}
 		m.mu.Unlock()
 		s.homeUpdateLivable(k, res.Livable, res.ComfortLevel)
-	}
-	s.homeUnlockOwned(k, msg.Roleid)
-	reply(res.Result, res.Vdata)
-	if res.Result == 0 {
 		go s.homeSyncHost(msg.Roleid, -1)
 	}
 }

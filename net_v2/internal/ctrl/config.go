@@ -54,6 +54,15 @@ type Config struct {
 	// see random_names.go. Empty: the built-in generator is used.
 	MaleNames   []string
 	FemaleNames []string
+
+	// FakeMaxPlayerNum is [CtrlServer] fake_max_player_num: the online count
+	// that gives server load 200 (server_status.go). 0 = load always 0.
+	FakeMaxPlayerNum int32
+
+	// [TeamPlatform] battle_member_count (players per battlefield side) and
+	// chaos_war_member_count, used by a central ctrl to match (central_platform_register.go).
+	BattleMemberCount   int
+	ChaosWarMemberCount int
 }
 
 // DefaultConfig returns sensible defaults matching server2.
@@ -101,6 +110,7 @@ func LoadConfig(path string) (Config, error) {
 		cfg.MaxPlayerNum = int32(parseIntDef(cs["max_player_num"], int(cfg.MaxPlayerNum)))
 		cfg.VIPPlayerMax = int32(parseIntDef(cs["vip_player_max"], int(cfg.VIPPlayerMax)))
 		cfg.ReloginMax = int32(parseIntDef(cs["relogin_player_max"], int(cfg.ReloginMax)))
+		cfg.FakeMaxPlayerNum = int32(parseIntDef(cs["fake_max_player_num"], 0))
 		cfg.MaxNameLen = parseIntDef(cs["max_name_len"], cfg.MaxNameLen)
 		cfg.DebugMode = parseIntDef(cs["debugmode"], 1) != 0
 		cfg.CentralCS = parseIntDef(cs["centralcs"], 0) != 0
@@ -143,6 +153,10 @@ func LoadConfig(path string) (Config, error) {
 		}
 	}
 
+	if tp, ok := sections["TeamPlatform"]; ok { // central_platform_register.go
+		cfg.BattleMemberCount = parseIntDef(tp["battle_member_count"], 0)
+		cfg.ChaosWarMemberCount = parseIntDef(tp["chaos_war_member_count"], 0)
+	}
 	if ls, ok := sections["LineServer"]; ok {
 		cfg.LineListen = defStr(ls["address"], "127.0.0.1") + ":" + defStr(ls["port"], "31300")
 	}

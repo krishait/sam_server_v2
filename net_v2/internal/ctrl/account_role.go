@@ -749,6 +749,7 @@ func (r *RoleInfoManager) PopOnlineByLine(lineID int32) []*OnlineRole {
 func (s *Server) broadcastOnlineNum() {
 	n := s.roles.OnlineCount()
 	s.lines.BroadcastProto(uproto.TypePlayerOnlineNumNotify, &uproto.PlayerOnlineNumNotify{OnlineNumber: n}, 0)
+	s.broadcastStatus() // server load + status log (server_status.go)
 }
 
 // --- Auth RPCs from Gate ---

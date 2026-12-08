@@ -79,11 +79,17 @@ func homeGiftSteps(t *testing.T, ds *dualStack, owner int64, k houseKey) {
 	}
 	waitHomeGift(t, m, k, 1, 0)
 	waitHomeGift(t, m, k, 2, 0)
+	waitUntil(t, "house unlocked after obtain", func() bool { // reply goes out before the unlock
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return !m.hx().locked[k]
+	})
 
 	// mines: +4 (limit 5), +3 refused, gather 3 then 2 more refused (4 grown)
 	send(uproto.CommonCommand{Cmd: commonCmdG2CHomeMineUpdate, P1_64: owner, P1: 4})
 	waitHomeGift(t, m, k, 3, 4)
 	send(uproto.CommonCommand{Cmd: commonCmdG2CHomeMineUpdate, P1_64: owner, P1: 3})
+	time.Sleep(200 * time.Millisecond) // each command runs in its own goroutine: keep the order
 	send(uproto.CommonCommand{Cmd: commonCmdG2CHomeMineGather, P1_64: owner, P2_64: 777, P1: 3})
 	waitHomeGift(t, m, k, 4, 3)
 	send(uproto.CommonCommand{Cmd: commonCmdG2CHomeMineGather, P1_64: owner, P2_64: 777, P1: 2})

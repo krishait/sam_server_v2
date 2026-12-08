@@ -146,6 +146,7 @@ func (s *Server) AdminServices() map[string]any {
 		"gates":   s.gates.Count(),
 		"lines":   s.AdminLines(),
 		"online":  s.roles.OnlineCount(),
+		"robots":  s.robotCount(), // offline robots (server_status.go)
 		"cluster": s.cfg.ClusterID,
 	}
 }

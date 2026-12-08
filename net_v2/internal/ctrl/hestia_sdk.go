@@ -465,7 +465,7 @@ func (s *Server) onRecvFunctionSwitchList(raw []byte) {
 	}
 	log.Printf("ctrl[billing] function mask %#x -> %#x", old, mask)
 	if s.gates != nil {
-		s.gates.BroadcastProto(uproto.TypeAnnounceServerAttr, &uproto.AnnounceServerAttribute{Attr: 0, FuncMask: mask})
+		s.gates.BroadcastProto(uproto.TypeAnnounceServerAttr, &uproto.AnnounceServerAttribute{Attr: s.serverAttr(), FuncMask: mask})
 	}
 	if s.lines != nil {
 		s.lines.BroadcastProto(uproto.TypeFunctionSwitchNotify, &uproto.FunctionSwitchNotify{FuncMask: mask}, 0)

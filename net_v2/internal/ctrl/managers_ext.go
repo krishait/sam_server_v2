@@ -29,9 +29,10 @@ type extManagers struct {
 	campRw    *campRewardState // camp_reward.go
 	recentOff *recentOffline   // iweb_mail_ext.go
 
-	small     smallProtoState // small_protos.go (2026-12-08)
-	leagueAct leagueActState  // league_activity.go (2026-12-08)
-	hestiaSDK hestiaSDKState  // hestia_sdk.go (2026-12-08)
+	small     smallProtoState   // small_protos.go (2026-12-08)
+	leagueAct leagueActState    // league_activity.go (2026-12-08)
+	hestiaSDK hestiaSDKState    // hestia_sdk.go (2026-12-08)
+	status    serverStatusState // server_status.go (2026-12-08)
 }
 
 func newExtManagers(s *Server) *extManagers {

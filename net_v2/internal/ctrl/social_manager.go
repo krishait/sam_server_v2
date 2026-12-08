@@ -116,7 +116,7 @@ func (m *SocialManager) syncSocialInfoToGS(roleID int64) {
 func (m *SocialManager) roleBrief(roleID int64) (name []byte, level, prof, gender uint8, worldTid int32, lineID int32, online bool) {
 	if o, ok := m.srv.roles.GetOnline(roleID); ok {
 		online = true
-		lineID = o.LineID
+		lineID = m.srv.friendLine(o)
 		name = o.Name
 		level = o.Level
 		prof = o.Prof
@@ -143,7 +143,7 @@ func (m *SocialManager) roleBrief(roleID int64) (name []byte, level, prof, gende
 func (m *SocialManager) enrichFriendInfo(fi *uproto.FriendInfo) {
 	if o, ok := m.srv.roles.GetOnline(fi.Roleid); ok {
 		fi.Blonline = 1
-		fi.LineId = o.LineID
+		fi.LineId = m.srv.friendLine(o)
 		if o.Level > 0 {
 			fi.Level = o.Level
 		}
@@ -166,7 +166,7 @@ func (m *SocialManager) enrichFriendInfo(fi *uproto.FriendInfo) {
 func (m *SocialManager) enrichTempFriendInfo(ti *uproto.TempFriendInfo) {
 	if o, ok := m.srv.roles.GetOnline(ti.Roleid); ok {
 		ti.Blonline = 1
-		ti.LineId = o.LineID
+		ti.LineId = m.srv.friendLine(o)
 		if o.Level > 0 {
 			ti.Level = o.Level
 		}
@@ -207,7 +207,7 @@ func (m *SocialManager) enrichBlackInfo(bi *uproto.BlackInfo) {
 func (m *SocialManager) enrichEnemyInfo(ei *uproto.EnemyInfo) {
 	if o, ok := m.srv.roles.GetOnline(ei.Roleid); ok {
 		ei.Blonline = 1
-		ei.LineId = o.LineID
+		ei.LineId = m.srv.friendLine(o)
 		if o.Level > 0 {
 			ei.Level = o.Level
 		}
@@ -1167,7 +1167,7 @@ func (m *SocialManager) HandleGetExtraInfo(p *PeerConn, body []byte) {
 			Prof:     o.Prof,
 			Name:     bytes.Clone(o.Name),
 			Gender:   o.Gender,
-			LineId:   o.LineID,
+			LineId:   m.srv.friendLine(o),
 			WorldTid: worldTid,
 		}
 		m.replyGate(p, msg.SrcRoleid, uproto.TypeGetExtraInfoRe, re)

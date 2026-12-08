@@ -275,8 +275,8 @@ func (s *Server) onGateConnect(p *PeerConn) {
 		TaskStructVersion: s.cfg.TaskStructVersion,
 	})
 	_ = p.SendProto(uproto.TypeAnnounceServerAttr, &uproto.AnnounceServerAttribute{
-		Attr:     0,
-		FuncMask: s.funcMask(), // hestia_sdk.go
+		Attr:     s.serverAttr(), // server load (server_status.go)
+		FuncMask: s.funcMask(),   // hestia_sdk.go
 	})
 }
 
@@ -1097,6 +1097,8 @@ func (s *Server) handleCentralCommonFrame(src string, p *PeerConn, typeID uint32
 		go s.cross.HandleUnFreezeRole(payload)
 	case uproto.TypePlatformMoveToCross:
 		s.platform.HandleMoveToCross(p, payload)
+	case uproto.TypePlatformRegister: // arena / battle / chaos war from a source cluster (central_platform_register.go)
+		s.platform.centralHandleRegister(p, payload)
 	case uproto.TypePlatformMoveToCrossRe:
 		return
 	case uproto.TypePlatformRegisterRe: // battlefield / chaos war (platform_battle.go)

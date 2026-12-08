@@ -842,7 +842,7 @@ async function loadOnline() {
     fillLineSelects(lines);
     const yes = v => v === true ? '<span class="pill">так</span>' : v === 'off' ? '<span class="muted">вимкнено</span>' : '<span class="pill warn">ні</span>';
     document.getElementById('svcGrid').innerHTML = `
-      <div class="card"><h3>У грі</h3><div class="stat-val">${sv.online ?? '-'}</div><div class="muted">кластер ${sv.cluster ?? '-'} · gate: ${sv.gates ?? 0}</div></div>
+      <div class="card"><h3>У грі</h3><div class="stat-val">${sv.online ?? '-'}</div><div class="muted">кластер ${sv.cluster ?? '-'} · gate: ${sv.gates ?? 0}${sv.robots ? ` · офлайн-роботи: ${sv.robots}` : ''}</div></div>
       <div class="card"><h3>Лінії gs</h3>${lines.map(l => `<div>Лінія ${l.line_id}: <b>${l.players}</b>${l.limit ? ' / ' + l.limit : ''}</div>`).join('') || '<div class="muted">немає</div>'}</div>
       <div class="card"><h3>Зв'язки ctrl</h3><div>db ${yes(sv.db)}</div><div>billing ${yes(sv.billing)}</div><div>hestia ${yes(sv.hestia)}</div><div>cross ${yes(sv.central)}</div></div>`;
     document.getElementById('onCount').textContent = `Показано: ${d.total}`;
