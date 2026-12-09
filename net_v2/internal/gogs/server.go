@@ -407,13 +407,13 @@ func (s *Server) sendCmd(p *Player, name string, vals map[string]any) {
 
 func (s *Server) playerInfo(pp *Player) map[string]any {
 	p := s.world.snap(pp)
-	return map[string]any{"cid": p.RoleID, "x": p.X, "y": p.Y, "z": p.Z, "dir": p.Dir, "profession": p.Prof, "level": p.Level}
+	return map[string]any{"cid": p.RoleID, "x": p.X, "y": p.Y, "z": p.Z, "dir": p.Dir, "profession": p.Prof, "level": p.Level, "faction": playerFaction}
 }
 
 func (s *Server) sendSelf(pp *Player) {
 	p := s.world.snap(pp)
 	s.sendCmd(pp, "self_info", map[string]any{"exp": p.Exp, "cid": p.RoleID, "x": p.X, "y": p.Y, "z": p.Z,
-		"dir": p.Dir, "prof": p.Prof, "level": p.Level})
+		"dir": p.Dir, "prof": p.Prof, "level": p.Level, "faction": playerFaction})
 	s.sendCmd(pp, "self_info_00", s.selfInfo00(pp)) // combat.go: HP/MP from skillhost
 }
 

@@ -33,6 +33,12 @@ import (
 // money yet, so the in-place revival costs nothing (gs takes the item or
 // cash of the resurrect table). Monster death and respawn: npc_combat.go.
 
+// playerFaction is the faction of every player (gs prof_data faction, bit 0).
+// The client takes self_info faction as its camp and attacks only NPCs whose
+// npc_info faction is in ENEMY_FACTION_CONFIG enemy_factions of that camp;
+// without it no skill with a target is ever sent.
+const playerFaction = 1
+
 const (
 	combatAround = 0 // skillhost S2C mode: around the actor, the actor too
 	combatSelf   = 1
