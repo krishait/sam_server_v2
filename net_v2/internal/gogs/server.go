@@ -93,6 +93,9 @@ type Server struct {
 	combat *combatSys // combat.go (nil = no combat)
 	mounts mountTable // mount.go
 	bags   bagTable   // inventory.go
+
+	equip     *equipState // equip.go
+	equipOnce sync.Once
 }
 
 // New makes a line; Start connects it.
@@ -304,6 +307,7 @@ func (s *Server) leave(roleID int64) {
 	}
 	s.mountLeave(roleID)
 	s.invLeave(roleID)
+	s.equipLeave(roleID)
 	log.Printf("gogs: role %d left", roleID)
 }
 

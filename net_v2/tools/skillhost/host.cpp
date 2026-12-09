@@ -12,6 +12,7 @@
 // Protocol (TCP, little endian): frame = u32 len, u8 op, payload[len-1].
 #include "abi.h"
 #include "gsimage.h"
+#include "items.h"
 #include "wrapper.h"
 
 #include <arpa/inet.h>
@@ -151,7 +152,10 @@ struct ActiveImpl {
   Cast cast;
   std::deque<SKILL::Data> queued;
 
+  EquipCtx* eq = nullptr;  // player: gs equipment (items.cpp), nullptr without the gs item system
+
   ActiveImpl() { memset(prop, 0, sizeof prop); }
+  ~ActiveImpl() { items_free(eq); }
   unsigned char& level() { return prop[0]; }
   unsigned char& prof() { return prop[1]; }
   int& hp() { return *(int*)(prop + 24); }
@@ -656,6 +660,31 @@ struct In {
 
 static bool g_inited = false;
 
+// item on the wire: i32 tid, location, index, count, mall, max, i64 guid,
+// i32 proc, expire, client size, u32 data length, data (GDB::itemdata)
+static ItemRec getItem(In& in) {
+  ItemRec r;
+  r.tid = in.get<uint32_t>();
+  r.location = in.get<int32_t>(); r.index = in.get<int32_t>(); r.count = in.get<int32_t>();
+  r.mall = in.get<int32_t>(); r.max = in.get<int32_t>(); r.guid = in.get<int64_t>();
+  r.proc = in.get<int32_t>(); r.expire = in.get<int32_t>(); r.clientSize = in.get<int32_t>();
+  uint32_t n = in.get<uint32_t>();
+  const unsigned char* d = in.bytes(n);
+  if (d) r.data.assign(d, d + n);
+  return r;
+}
+static void putItem(Out& o, const ItemRec& r) {
+  o.u32(r.tid).i32(r.location).i32(r.index).i32(r.count).i32(r.mall).i32(r.max).i64(r.guid);
+  o.i32(r.proc).i32(r.expire).i32(r.clientSize).u32((uint32_t)r.data.size()).raw(r.data.data(), r.data.size());
+}
+// 0x8C: the player's properties (extend_prop _cur_prop, 364 bytes, for
+// self_get_property) and the equipment crc (player_info equipCRC).
+static void sendFullProps(ActiveImpl* a) {
+  Out o;
+  o.i64(a->id.id).u16(a->eq ? items_equip_crc(a->eq, nullptr) : 0).raw(a->cur(), 364);
+  sendFrame(0x8C, o);
+}
+
 static void setDir(ActiveImpl* a, unsigned char dir) {
   a->dir = dir;
   float ang = dir * (float)M_PI / 128.f;
@@ -698,6 +727,15 @@ static void opAddPlayer(In& in) {
   int hp = in.get<int32_t>(), mp = in.get<int32_t>();
   uint32_t len = in.get<uint32_t>();
   const unsigned char* sk = in.bytes(len);
+  // optional tail: u8 female, u16 n, n equipment items
+  bool female = false, haveEq = false;
+  std::vector<ItemRec> equipment;
+  if (!in.bad && in.off + 3 <= in.n) {
+    haveEq = true;
+    female = in.get<uint8_t>() != 0;
+    int n = in.get<uint16_t>();
+    for (int i = 0; i < n && !in.bad; i++) equipment.push_back(getItem(in));
+  }
   if (in.bad || !g_inited) return;
   delActor(id);
   ActiveImpl* a = new ActiveImpl();
@@ -708,6 +746,10 @@ static void opAddPlayer(In& in) {
   g_buildPlayer(PT, prof, level, a->base(), &fv);  // PlayerTemplate::_BuildPlayerProp
   *(float*)(a->prop + 4804) = 20.f;  // _max_run_speed
   *(float*)(a->prop + 4808) = 0.f;   // _min_run_speed
+  if (haveEq && items_ready()) {
+    a->eq = items_new(female);
+    items_load(a->eq, a->prop, equipment);  // PlayerImpl: Inventory load + RefreshEquipment
+  }
   updateProps(a);
   a->hp() = hp > 0 ? hp : a->maxHP();
   if (hp < 0) { a->hp() = 0; a->dead = true; }  // re-registered while dead
@@ -730,7 +772,38 @@ static void opAddPlayer(In& in) {
   LOGI("skillhost: player %lld prof %d level %d hp %d/%d dmg %d-%d skills %u bytes\n", (long long)id, prof, level, a->hp(),
        a->maxHP(), a->cur()[236 / 4], a->cur()[240 / 4], len);
   sendProps(a);
+  if (haveEq) sendFullProps(a);
   sendSkillData(a);
+}
+
+// 0x0C: PlayerImpl::CmdEquipItem(inv, eq) after gogs checked the slots and
+// the player state: {i64 role, u16 inv, u16 eq, item} -> 0x8B {i64 role, u16
+// inv, u16 eq, i32 ret (0 done, -1 no gs item system, else the gs error),
+// u8 bound, u16 equipment crc, item now equipped, item now in the bag}, then
+// 0x85 and 0x8C with the new properties.
+static void opEquip(In& in) {
+  int64_t id = in.get<int64_t>();
+  int inv = in.get<uint16_t>(), eqIdx = in.get<uint16_t>();
+  ItemRec item = getItem(in);
+  if (in.bad) return;
+  ActiveImpl* a = findID(id);
+  EquipResult r;
+  r.ret = 0x29;
+  if (a && !a->npc && a->eq) r = items_equip(a->eq, a->prop, item, inv, eqIdx);
+  else if (a && !a->npc) r.ret = -1;  // no gs item system: gogs swaps by itself
+  Out o;
+  o.i64(id).u16((uint16_t)inv).u16((uint16_t)eqIdx).i32(r.ret).u8(r.bound ? 1 : 0);
+  o.u16(r.ret == 0 ? items_equip_crc(a->eq, nullptr) : 0);  // PlayerImpl::CalcEquipmentInfo
+  putItem(o, r.equipped);
+  putItem(o, r.unequipped);
+  sendFrame(0x8B, o);
+  if (r.ret == 0) {
+    updateProps(a);  // property_policy::UpdatePlayer (RefreshEquipment(true, ...))
+    LOGI("skillhost: player %lld equips %u in slot %d: hp %d/%d dmg %d-%d\n", (long long)id, r.equipped.tid, eqIdx, a->hp(),
+         a->maxHP(), a->cur()[236 / 4], a->cur()[240 / 4]);
+    sendProps(a);
+    sendFullProps(a);
+  }
 }
 
 static void opAddNPC(In& in) {
@@ -891,6 +964,12 @@ static void handle(uint8_t op, In& in) {
       }
       break;
     }
+    case 0x0C: opEquip(in); break;
+    case 0x0D: {  // properties for self_get_property
+      ActiveImpl* a = findID(in.get<int64_t>());
+      if (!in.bad && a && !a->npc) sendFullProps(a);
+      break;
+    }
     case 0x0B: {  // NPC casts a policy skill (ai_trigger op_skill -> SkillTask2 -> NPCSkillSession)
       int64_t id = in.get<int64_t>(), t = in.get<int64_t>();
       int skill = in.get<int32_t>(), level = in.get<int32_t>();
@@ -955,16 +1034,26 @@ static void dropClient() {
 int main(int argc, char** argv) {
   const char* listen = "127.0.0.1:29900";
   const char* gs = "./gs";
+  bool skdebug = false, noItems = false;
   for (int i = 1; i < argc; i++) {
     std::string a = argv[i];
     if (a == "-listen" && i + 1 < argc) listen = argv[++i];
     else if (a == "-gs" && i + 1 < argc) gs = argv[++i];
     else if (a == "-v") g_verbose = 1;
-    else if (a == "-skdebug") __ENABLE_SKPRINTF(true);
-    else { fprintf(stderr, "usage: skillhost [-listen 127.0.0.1:29900] [-gs path/to/gs] [-v] [-skdebug]\n"); return 2; }
+    else if (a == "-skdebug") skdebug = true;
+    else if (a == "-noitems") noItems = true;
+    else { fprintf(stderr, "usage: skillhost [-listen 127.0.0.1:29900] [-gs path/to/gs] [-v] [-skdebug] [-noitems]\n"); return 2; }
   }
   signal(SIGPIPE, SIG_IGN);
   if (!loadGsCode(gs)) return 1;
+  if (!noItems) {
+    // gs item system from the folder of gs (gs.conf, config/): equipment properties
+    std::string dir = gs;
+    size_t sl = dir.rfind('/');
+    dir = sl == std::string::npos ? "." : dir.substr(0, sl ? sl : 1);
+    if (!items_init(dir)) LOGI("skillhost: no gs item system, equipment gives no properties\n");
+  }
+  __ENABLE_SKPRINTF(skdebug);  // PlayerTemplate::Load sets it from gs.conf
   std::string hp = listen;
   size_t colon = hp.rfind(':');
   sockaddr_in sa{};

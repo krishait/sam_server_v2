@@ -23,6 +23,27 @@ extern "C" void gsimage_trap() {
   fprintf(stderr, "gsimage: call to an unresolved gs import\n");
   abort();
 }
+extern "C" void gsimage_trap_named(const char* name) {
+  fprintf(stderr, "gsimage: call to the unresolved gs import %s\n", name);
+  abort();
+}
+// A stub per unresolved import, so the abort names it.
+void* namedTrap(const char* name) {
+  static unsigned char* page = nullptr;
+  static size_t used = 4096;
+  if (used + 32 > 4096) {
+    page = (unsigned char*)mmap(nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    used = 0;
+  }
+  unsigned char* c = page + used;
+  used += 32;
+  char* n = strdup(name);
+  c[0] = 0x48; c[1] = 0xbf; memcpy(c + 2, &n, 8);                        // movabs $name, %rdi
+  void* t = (void*)gsimage_trap_named;
+  c[10] = 0x48; c[11] = 0xb8; memcpy(c + 12, &t, 8);                     // movabs $trap, %rax
+  c[20] = 0xff; c[21] = 0xe0;                                            // jmp *%rax
+  return c;
+}
 
 bool readAt(int fd, off_t off, void* buf, size_t n) {
   return pread(fd, buf, n, off) == (ssize_t)n;
@@ -74,10 +95,23 @@ bool gsimage_load(const char* path, std::string* err) {
     for (size_t i = 0; i + sizeof(Elf64_Rela) <= r.size(); i += sizeof(Elf64_Rela)) {
       auto* e = (Elf64_Rela*)&r[i];
       unsigned type = ELF64_R_TYPE(e->r_info), si = ELF64_R_SYM(e->r_info);
-      if (type != R_X86_64_JUMP_SLOT && type != R_X86_64_GLOB_DAT) continue;
-      const char* name = &dynstr[((Elf64_Sym*)&dynsym[si * sizeof(Elf64_Sym)])->st_name];
+      if (type != R_X86_64_JUMP_SLOT && type != R_X86_64_GLOB_DAT && type != R_X86_64_COPY) continue;
+      auto* ds = (Elf64_Sym*)&dynsym[si * sizeof(Elf64_Sym)];
+      const char* name = &dynstr[ds->st_name];
+      if (type == R_X86_64_COPY) {  // data the loader copies from a library into the executable
+        void* src = dlsym(RTLD_DEFAULT, name);
+        if (!src) { unresolved++; fprintf(stderr, "gsimage: no data %s\n", name); continue; }
+        memcpy((void*)e->r_offset, src, ds->st_size);
+        if (strcmp(name, "_ZNSs4_Rep20_S_empty_rep_storageE") == 0) {
+          // Two empty string reps now exist (gs copy and the one libstdc++ uses).
+          // A huge refcount on both keeps either side from freeing the other's.
+          ((int*)e->r_offset)[4] = 1 << 29;
+          ((int*)src)[4] = 1 << 29;
+        }
+        continue;
+      }
       void* a = dlsym(RTLD_DEFAULT, name);
-      if (!a) { unresolved++; a = type == R_X86_64_JUMP_SLOT ? (void*)gsimage_trap : nullptr; }
+      if (!a) { unresolved++; a = type == R_X86_64_JUMP_SLOT ? namedTrap(name) : nullptr; }
       *(uintptr_t*)e->r_offset = (uintptr_t)a + e->r_addend;
     }
   }

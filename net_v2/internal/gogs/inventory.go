@@ -678,6 +678,8 @@ func (s *Server) handleInvCmd(p *Player, name string, data []byte) bool {
 		s.sendInventory(p, b, invEquipment, data[3] != 0)
 		s.sendMoney(p, b)
 		b.mu.Unlock()
+	case "self_get_property": // 33, equip.go
+		s.selfGetProperty(p)
 	case "get_inventory_data": // 22
 		if len(data) != 3 || data[2] > invTemp {
 			s.invError(p)
@@ -727,12 +729,14 @@ func (s *Server) handleInvCmd(p *Player, name string, data []byte) bool {
 			return true
 		}
 		loc1, loc2, i1, i2 := data[2], data[3], u16(4), u16(6)
-		if loc1 != loc2 || !isBackpack(loc1) {
-			// equipping (backpack <-> equipment) changes properties: next step
+		if loc1 != loc2 {
+			s.equipSwap(p, loc1, loc2, i1, i2) // equip.go
+			return true
+		}
+		if !isBackpack(loc1) {
 			s.invError(p)
 			s.unlockSlot(p, loc1, i1)
 			s.unlockSlot(p, loc2, i2)
-			s.count("inv.equip_refused")
 			return true
 		}
 		b := s.bagOf(p)
