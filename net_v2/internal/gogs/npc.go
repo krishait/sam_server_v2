@@ -64,7 +64,8 @@ type NPC struct {
 	AreaID  int32
 	cell    cellKey
 
-	mv npcMover // npc_move.go: wandering around the spawn point
+	mv npcMover  // npc_move.go: wandering around the spawn point
+	cb npcCombat // npc_combat.go: HP, death and respawn
 }
 
 type npcTmpl struct {
@@ -307,6 +308,7 @@ func (n *npcSystem) spawnAll(w *npcWorld, g *gamedata.ObjGen) {
 					Strong: t.strongMin + (t.strongMax-t.strongMin)*n.rnd.Float32()}
 				npc.cell = cellKey{world: w.tid, cx: int32(math.Floor(float64(x / n.radius))), cz: int32(math.Floor(float64(z / n.radius)))}
 				n.initMover(npc, t, onTerrain, gen.OffsetTerrain) // npc_move.go
+				npc.cb = n.spawnInfo(&a, gen, t, index)           // npc_combat.go
 				w.npcs[npc.ID] = npc
 				w.cells[npc.cell] = append(w.cells[npc.cell], npc)
 			}
@@ -471,7 +473,7 @@ func (s *Server) handleNPCCmd(p *Player, name string, f gsproto.Obj) bool {
 		id, _ := f.Int("id")
 		s.sendCmd(p, "select_target", map[string]any{"idTarget": id})
 		if o := s.npcs.get(p.RoleID, id); o != nil {
-			s.sendCmd(p, "npc_info_00", map[string]any{"idNPC": o.ID, "hp": o.MaxHP, "maxHp": o.MaxHP})
+			s.sendCmd(p, "npc_info_00", map[string]any{"idNPC": o.ID, "hp": s.npcs.curHP(o), "maxHp": o.MaxHP})
 		}
 	case "unselect":
 		s.sendCmd(p, "unselect", nil)

@@ -1,0 +1,887 @@
+// skillhost: runs the original libskill.so (the skills of the C++ gs) for the
+// Go gs line (gogs). gogs owns the world; it registers players and NPCs here,
+// forwards casts, and gets back the gs S2C packets libskill produces
+// (object_perform_skill, object_be_attacked, set_cooldown, skill_data ...),
+// HP changes and deaths.
+//
+// libskill calls ~170 non-virtual ObjectInterface methods of gs. The ones that
+// combat needs are implemented below on our own ActiveImpl; the rest are
+// generated stubs (gen_stubs.py) that return 0. Property formulas come from
+// the original gs machine code (gsimage.cpp maps the gs executable).
+//
+// Protocol (TCP, little endian): frame = u32 len, u8 op, payload[len-1].
+#include "abi.h"
+#include "gsimage.h"
+#include "wrapper.h"
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <signal.h>
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cerrno>
+#include <algorithm>
+#include <cstring>
+#include <deque>
+#include <list>
+#include <map>
+#include <new>
+#include <random>
+#include <set>
+#include <string>
+#include <vector>
+
+// ------------------------------------------------------------------ logging
+static int g_verbose = 0;
+#define LOGI(...) fprintf(stderr, __VA_ARGS__)
+#define LOGV(...) do { if (g_verbose) fprintf(stderr, __VA_ARGS__); } while (0)
+
+extern "C" int ASSERT_FAIL(const char* expr, const char* file, int line) {
+  fprintf(stderr, "skillhost: libskill ASSERT %s at %s:%d\n", expr, file, line);
+  return 0;
+}
+
+void __ENABLE_SKPRINTF(bool);  // libskill: its own debug prints (__SKPRINTF)
+
+extern "C" void stub_log(const char* name) {
+  static std::set<std::string>* seen = new std::set<std::string>();
+  if (seen->insert(name).second) LOGV("skillhost: stub %s\n", name);
+}
+
+// ------------------------------------------------------------------ PlayerTemplate
+// gs PlayerTemplate::_instance (130688 bytes). libskill reads the profession
+// skill data in it; gs fills it from data_base (CHARACTER_PROF_CONFIG). gogs
+// sends the 3788-byte prof_data images (built the same way) in HELLO.
+alignas(16) unsigned char PT[130688] __asm__("_ZN14PlayerTemplate9_instanceE");
+static const int kProfData = 3728, kProfSize = 3788;
+
+static void initPTContainers() {
+  memset(PT, 0, sizeof PT);
+  new (PT + 0) std::set<unsigned short>();                                         // blood_set
+  for (int i = 0; i < 32; i++) new (PT + 48 + i * 16) std::list<int>();             // blood_rune_skills
+  for (int i = 0; i < 64; i++) new (PT + 560 + i * 48) std::map<unsigned short, int>();  // rune_skill_branch
+  new (PT + 3632) std::map<unsigned short, int>();                                  // skillid_type_map
+  new (PT + 3680) std::map<int, int>();                                             // macro_skill_map
+  *(int*)(PT + 130676) = 200;                                                       // _max_player_level
+}
+
+// ------------------------------------------------------------------ time
+static uint64_t nowMs() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+static uint64_t g_start = nowMs();
+static uint64_t g_now = 0;  // ms since start, updated by the loop
+static std::mt19937 g_rng(std::random_device{}());
+
+// ------------------------------------------------------------------ gs code
+typedef void (*prop_fn)(void*);
+typedef char (*build_player_fn)(void* self, unsigned char prof, unsigned char level, void* ext, int* fv);
+typedef char (*gen_hpmp_fn)(void* prop, bool combat);  // active_prop::GenHPandMP(bool)
+static gen_hpmp_fn g_genHPMP = nullptr;
+static std::vector<prop_fn> g_updPlayer, g_updNPC;
+static build_player_fn g_buildPlayer = nullptr;
+
+static bool loadGsCode(const char* gs) {
+  std::string err;
+  if (!gsimage_load(gs, &err)) {
+    LOGI("skillhost: gs image %s: %s\n", gs, err.c_str());
+    return false;
+  }
+  auto f = [](const char* n) {
+    void* p = gsimage_sym(n);
+    if (!p) LOGI("skillhost: gs symbol %s missing\n", n);
+    return (prop_fn)p;
+  };
+  // property_policy::UpdatePlayer / UpdateNPC without the ActiveImpl parts
+  const char* common[] = {"_ZN15property_policy13UpdateMPHPGenEP11active_prop", "_ZN15property_policy14UpdateSpecPropEP11active_prop",
+                          "_ZN15property_policy11UpdateSpeedEP11active_prop", "_ZN15property_policy12UpdateAttackEP11active_prop",
+                          "_ZN15property_policy13UpdateDefenseEP11active_prop", "_ZN15property_policy10UpdateLifeEP11active_prop",
+                          "_ZN15property_policy10UpdateManaEP11active_prop"};
+  for (auto n : common) { g_updPlayer.push_back(f(n)); g_updNPC.push_back(f(n)); }
+  g_updPlayer.push_back(f("_ZN15property_policy11UpdateAddonEP11active_prop"));
+  g_updPlayer.push_back(f("_ZN15property_policy11UpdateBlockEP11active_prop"));
+  g_updPlayer.push_back(f("_ZN15property_policy11UpdateBasicEP11active_prop"));
+  g_buildPlayer = (build_player_fn)gsimage_sym("_ZNK14PlayerTemplate16_BuildPlayerPropEhhR11extend_propRi");
+  g_genHPMP = (gen_hpmp_fn)gsimage_sym("_ZN11active_prop10GenHPandMPEb");
+  if (!g_genHPMP) LOGI("skillhost: no active_prop::GenHPandMP, HP/MP do not regenerate\n");
+  for (auto p : g_updPlayer) if (!p) return false;
+  return g_buildPlayer != nullptr;
+}
+
+// ------------------------------------------------------------------ actors
+enum { XID_PLAYER = 1, XID_NPC = 2 };
+
+struct Cast {
+  bool on = false;
+  bool instant = false;
+  SKILL::Data d;
+  uint64_t due = 0;   // ms
+  int next = 0;       // ms, gs session "next interval"
+  int period = 0;     // ms
+};
+
+struct ActiveImpl {
+  XID id;
+  int world = 0;
+  Vector3 pos{0, 0, 0};
+  Vector3 dirv{0, 0, 1};
+  unsigned char dir = 0;
+  bool npc = false;
+  bool monster = false;  // NPC that players may attack
+  int tid = 0;
+  bool dead = false;
+  uint64_t combatUntil = 0;   // ms; gs combat timer: 10 heartbeats after a hit given or taken
+  int sentHP = -1, sentMP = -1;  // last values sent to gogs
+  alignas(16) unsigned char prop[4832];
+  UESKILL::SkillInterface skill;
+  XID target;
+  std::map<int, uint64_t> cd;  // cooldown id -> ms when free
+  Cast cast;
+  std::deque<SKILL::Data> queued;
+
+  ActiveImpl() { memset(prop, 0, sizeof prop); }
+  unsigned char& level() { return prop[0]; }
+  unsigned char& prof() { return prop[1]; }
+  int& hp() { return *(int*)(prop + 24); }
+  int& mp() { return *(int*)(prop + 28); }
+  int* base() { return (int*)(prop + 40); }
+  int* cur() { return (int*)(prop + 404); }
+  int maxHP() { return cur()[0]; }
+  int maxMP() { return cur()[1]; }
+  float curf(int off) { return *(float*)(prop + 404 + off); }
+};
+
+static std::map<int64_t, ActiveImpl*> g_actors;
+static ActiveImpl* findID(int64_t id) {
+  auto it = g_actors.find(id);
+  return it == g_actors.end() ? nullptr : it->second;
+}
+static ActiveImpl* find(const XID& x) { return findID(x.id); }
+
+static void delActor(int64_t id) {
+  auto it = g_actors.find(id);
+  if (it == g_actors.end()) return;
+  delete it->second;
+  g_actors.erase(it);
+}
+
+// ------------------------------------------------------------------ output to gogs
+struct Out {
+  std::vector<unsigned char> b;
+  Out& u8(uint8_t v) { b.push_back(v); return *this; }
+  Out& u16(uint16_t v) { return raw(&v, 2); }
+  Out& i32(int32_t v) { return raw(&v, 4); }
+  Out& u32(uint32_t v) { return raw(&v, 4); }
+  Out& i64(int64_t v) { return raw(&v, 8); }
+  Out& f32(float v) { return raw(&v, 4); }
+  Out& vec(const Vector3& v) { return f32(v.x).f32(v.y).f32(v.z); }
+  Out& raw(const void* p, size_t n) { b.insert(b.end(), (const unsigned char*)p, (const unsigned char*)p + n); return *this; }
+};
+
+static int g_client = -1;
+static std::vector<unsigned char> g_wbuf;
+
+static void sendFrame(uint8_t op, const Out& o) {
+  if (g_client < 0) return;
+  uint32_t n = (uint32_t)o.b.size() + 1;
+  g_wbuf.insert(g_wbuf.end(), (unsigned char*)&n, (unsigned char*)&n + 4);
+  g_wbuf.push_back(op);
+  g_wbuf.insert(g_wbuf.end(), o.b.begin(), o.b.end());
+}
+
+enum { S2C_AROUND = 0, S2C_SELF = 1, S2C_OTHERS = 2 };
+// S2C packet (u16 cmd + body) for gogs to deliver.
+static void sendS2C(int mode, const XID& actor, const Out& pkt) {
+  Out o;
+  o.u8(mode).i64(actor.id).u32((uint32_t)pkt.b.size()).raw(pkt.b.data(), pkt.b.size());
+  sendFrame(0x82, o);
+}
+static void sendHP(ActiveImpl* a, const XID& attacker) {
+  Out o;
+  o.i64(a->id.id).i32(a->hp()).i32(a->maxHP()).i64(attacker.id);
+  sendFrame(0x83, o);
+  a->sentHP = a->hp();
+}
+static void sendProps(ActiveImpl* a) {
+  Out o;
+  o.i64(a->id.id).i32(a->hp()).i32(a->maxHP()).i32(a->mp()).i32(a->maxMP()).f32(a->curf(212)).f32(a->curf(216));
+  sendFrame(0x85, o);
+  a->sentHP = a->hp();
+  a->sentMP = a->mp();
+}
+
+// ------------------------------------------------------------------ properties
+
+// PlayerImpl::SetCombatStateWhileAttack / WhileBeAttack: combat timer 10 s
+static void markCombat(ActiveImpl* t, const XID& att) {
+  t->combatUntil = g_now + 10000;
+  if (ActiveImpl* a = find(att)) a->combatUntil = g_now + 10000;
+}
+static void updateProps(ActiveImpl* a) {
+  for (auto f : a->npc ? g_updNPC : g_updPlayer) f(a->prop);
+  if (a->hp() > a->maxHP()) a->hp() = a->maxHP();
+  if (a->mp() > a->maxMP()) a->mp() = a->maxMP();
+}
+
+// ------------------------------------------------------------------ ObjectInterface
+#define A (_imp)
+
+ObjectInterface::~ObjectInterface() {}
+uint64_t ObjectInterface::GetTick() { return g_now / 50; }
+float ObjectInterface::Rand() { return std::uniform_real_distribution<float>(0.f, 1.f)(g_rng); }
+UESKILL::SkillInterface& ObjectInterface::GetSkillInterface() { return A->skill; }
+active_prop& ObjectInterface::GetProperty() { return *(active_prop*)A->prop; }
+const Vector3& ObjectInterface::GetPos() { return A->pos; }
+const XID& ObjectInterface::GetSelfID() { return A->id; }
+const XID& ObjectInterface::GetID() const { return A->id; }
+int ObjectInterface::GetLevel() { return A->level(); }
+int ObjectInterface::GetProfession() { return A->prof(); }
+int ObjectInterface::GetBranch() { return 0; }
+int ObjectInterface::GetBranchMaskIdx() { return 0; }
+XID ObjectInterface::GetTarget() { return A->target; }
+const Vector3& ObjectInterface::GetDirection() { return A->dirv; }
+bool ObjectInterface::IsDead() { return A->dead || A->hp() <= 0; }
+bool ObjectInterface::IsPlayerClass() const { return !A->npc; }
+bool ObjectInterface::IsNpcClass() const { return A->npc; }
+bool ObjectInterface::IsPetClass() const { return false; }
+unsigned int ObjectInterface::GetWorldID() { return A->world; }
+float ObjectInterface::GetBodySize() { return *(float*)(A->prop + 4640) > 0 ? *(float*)(A->prop + 4640) : 0.5f; }
+float ObjectInterface::GetCollideRadius() { return GetBodySize(); }
+bool ObjectInterface::QueryObject(const XID& x, unsigned int& w, Vector3& p, float& body, int& state) {
+  ActiveImpl* t = find(x);
+  if (!t || t->world != A->world) {
+    LOGV("skillhost: %lld query %lld: %s\n", (long long)A->id.id, (long long)x.id, t ? "other world" : "unknown");
+    return false;
+  }
+  // Game::object_info: world_id, pos, body_size, state (MakeObjectInfo: 2 = zombie, else 1)
+  float bs = *(float*)(t->prop + 4640);
+  w = t->world; p = t->pos; body = bs > 0 ? bs : 0.5f; state = t->dead ? 2 : 1;
+  return true;
+}
+bool ObjectInterface::QueryObjectPosition(const XID& x, Vector3& p) const {
+  ActiveImpl* t = find(x);
+  if (!t || t->world != A->world) return false;
+  p = t->pos;
+  return true;
+}
+bool ObjectInterface::TestCoolDown(int id) {
+  auto it = A->cd.find(id);
+  return it == A->cd.end() || it->second <= g_now;
+}
+void ObjectInterface::SetCoolDown(int id, int ms) {
+  A->cd[id] = g_now + ms;
+  if (!A->npc) {  // Dispatcher::set_cooldown
+    Out p;
+    p.u16(54).u16((uint16_t)id).i32(ms);
+    sendS2C(S2C_SELF, A->id, p);
+  }
+}
+bool ObjectInterface::IsMoveStoped() const { return true; }
+float ObjectInterface::GetTerrainHeightAt(const Vector3& p) const { return p.y; }
+bool ObjectInterface::IsWalkable(const Vector3&) { return true; }
+bool ObjectInterface::GetValidPos(Vector3&, bool) { return true; }
+bool ObjectInterface::GetMovePos(Vector3 p, Vector3& out) { out = p; return true; }
+bool ObjectInterface::IsCombatState() { return A->combatUntil > g_now; }
+char ObjectInterface::GetCombatState() { return A->combatUntil > g_now ? 1 : 0; }
+char ObjectInterface::GetForceAttack() const { return 0; }
+int ObjectInterface::GetPropType() const { return 0; }
+
+// ActiveImpl::FillAttackMsg (gs 0x51d39e)
+void ObjectInterface::FillAttackMsg(const XID&, AttackMSG& m) {
+  memset(&m, 0, sizeof m);
+  int* c = A->cur();
+  float* cf = (float*)c;
+  m.ainfo.attacker = A->id;
+  m.ainfo.level = A->level();
+  m.ainfo.aggro_attacker = A->id;
+  m.ainfo.master = XID();
+  m.ainfo.pos = A->pos;
+  m.ainfo.dir = A->dir;
+  m.target_faction = 1;  // GetEnemyFaction(): who may be hit is decided in deliver()
+  m.attacker_mode = 0;
+  m.crit_rate = (float)c[260 / 4];
+  m.pvp_damage = c[292 / 4];
+  m.pvp_damage_ratio = cf[296 / 4];
+  if (*(int*)(A->prop + 4644) > 0 || *(int*)(A->prop + 4648) > 0) m.feedback_mask |= 1;
+  m.ainfo.break_addon_ratio = *(float*)(A->prop + 4656);
+  m.hit = c[228 / 4];
+  m.damage_low = c[236 / 4];
+  m.damage_high = c[240 / 4];
+  m.crit_dmg_ratio = cf[264 / 4];
+  m.pierce = c[276 / 4];
+  m.luck_heal_rate = c[88 / 4];
+  m.direct_dmg_rate = c[280 / 4];
+  m.spec_damage = c[248 / 4];
+  m.final_dmg_fade_ratio = *(int*)(A->prop + 4800);
+  m.rout = c[308 / 4];
+  m.impale = c[316 / 4];
+  m.rage_master = cf[352 / 4];
+  m.attack_master = c[344 / 4];
+  m.rage_state = A->prop[4824];
+  for (int i = 0; i < 5; i++) { m.prop_dmg[i] = c[48 / 4 + i]; m.master[i] = c[92 / 4 + i]; }
+}
+
+// gs delivers enchant messages through the world; here directly or delayed.
+struct Pending { uint64_t due; int64_t attacker; Vector3 pos; int64_t target; AttackMSG m; };
+static std::list<Pending> g_pending;
+
+static bool canHit(ActiveImpl* att, ActiveImpl* t) {
+  if (!t || t->dead || t->world != att->world) return false;
+  if (t == att) return true;
+  if (!att->npc) return t->npc && t->monster;  // players hit monsters
+  return !t->npc;                               // monsters hit players
+}
+
+static void deliver(int64_t attackerID, const Vector3& apos, ActiveImpl* t, AttackMSG m) {
+  if (!t || t->dead || m.target_faction == 0) return;
+  // ActiveImpl::HandleEnchantMsg
+  bool flag = !(m.attacker_mode & 0x20) && ((m.bitflag >> 3) & 1);
+  ObjectInterface toi(t);
+  ActiveImpl* a = findID(attackerID);
+  XID ax = a ? a->id : XID(XID_PLAYER, attackerID);
+  t->skill.BeEnchanted(toi, ax, apos, m, flag);
+}
+
+static void enchantTo(ActiveImpl* att, ActiveImpl* t, AttackMSG& m, int delay) {
+  if (!canHit(att, t)) return;
+  if (delay > 0) {
+    g_pending.push_back(Pending{g_now + delay, att->id.id, att->pos, t->id.id, m});
+    return;
+  }
+  deliver(att->id.id, att->pos, t, m);
+}
+
+void ObjectInterface::Enchant(const XID& target, AttackMSG& m, int delay) {
+  LOGV("skillhost: %lld Enchant -> %lld skill %u delay %d\n", (long long)A->id.id, (long long)target.id, m.skill_id, delay);
+  enchantTo(A, find(target), m, delay);
+}
+
+static float dist2(const Vector3& a, const Vector3& b) {
+  float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+  return dx * dx + dy * dy + dz * dz;
+}
+
+template <class F>
+static void region(ActiveImpl* att, size_t maxCount, bool excludeSelf, AttackMSG& m, int delay, F inside) {
+  std::vector<ActiveImpl*> hit;
+  for (auto& kv : g_actors) {
+    ActiveImpl* t = kv.second;
+    if (excludeSelf && t == att) continue;
+    if (!canHit(att, t) || !inside(t)) continue;
+    hit.push_back(t);
+    if (maxCount && hit.size() >= maxCount) break;
+  }
+  for (auto t : hit) enchantTo(att, t, m, delay);
+}
+
+void ObjectInterface::RegionEnchant1(RegionEnchant1Param& p, AttackMSG& m, int d) {  // sphere
+  float r2 = p.radius * p.radius;
+  region(A, p.max_count, p.exclude_self, m, d, [&](ActiveImpl* t) { return dist2(t->pos, p.pos) <= r2; });
+}
+void ObjectInterface::RegionEnchant2(RegionEnchant2Param& p, AttackMSG& m, int d) {  // cylinder self -> pos
+  Vector3 s = A->pos;
+  float dx = p.pos.x - s.x, dz = p.pos.z - s.z;
+  float len = std::sqrt(dx * dx + dz * dz);
+  float range = p.range > 0 ? p.range : len;
+  if (len > 1e-4f) { dx /= len; dz /= len; } else { dx = A->dirv.x; dz = A->dirv.z; }
+  region(A, p.max_count, p.exclude_self, m, d, [&](ActiveImpl* t) {
+    float tx = t->pos.x - s.x, tz = t->pos.z - s.z;
+    float along = tx * dx + tz * dz;
+    if (along < 0 || along > range) return false;
+    float side = tx * dz - tz * dx;
+    return std::fabs(side) <= p.radius;
+  });
+}
+void ObjectInterface::RegionEnchant3(RegionEnchant3Param& p, AttackMSG& m, int d) {  // cone from self to pos
+  Vector3 s = A->pos;
+  float dx = p.pos.x - s.x, dz = p.pos.z - s.z;
+  float len = std::sqrt(dx * dx + dz * dz);
+  if (len > 1e-4f) { dx /= len; dz /= len; } else { dx = A->dirv.x; dz = A->dirv.z; }
+  float r2 = p.radius * p.radius;
+  region(A, p.max_count, p.exclude_self, m, d, [&](ActiveImpl* t) {
+    float tx = t->pos.x - s.x, tz = t->pos.z - s.z;
+    float l2 = tx * tx + tz * tz;
+    if (l2 > r2) return false;
+    if (l2 < 1e-6f) return true;
+    return (tx * dx + tz * dz) / std::sqrt(l2) >= p.cos_half_angle;
+  });
+}
+
+static void die(ActiveImpl* t, const XID& killer) {
+  if (t->dead) return;
+  t->dead = true;
+  t->hp() = 0;
+  t->cast.on = false;
+  t->queued.clear();
+  Out o;
+  o.i64(t->id.id).i64(killer.id);
+  sendFrame(0x84, o);
+}
+
+// ActiveImpl::BeAttacked (gs 0x51dc3a): be_attacked packet, damage, death
+int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool crit, int flags, const Vector3&, const Vector3&) {
+  ActiveImpl* t = A;
+  if (t->dead) return 0;
+  markCombat(t, att);
+  if (dmg > 0) {
+    Out p;
+    p.u16(45).i64(att.id).i64(t->id.id).i32(dmg).u16(m.skill_id).u8(m.skill_level).i32(flags).u8(m.attack_stage);
+    for (int i = 0; i < 8; i++) p.f32(m.skill_modify[i]);
+    sendS2C(S2C_AROUND, t->id, p);
+    t->hp() -= dmg;
+    if (t->hp() < 0) t->hp() = 0;
+    sendHP(t, att);
+  }
+  LOGV("skillhost: %lld hit by %lld skill %u dmg %d crit %d hp %d\n", (long long)t->id.id, (long long)att.id, m.skill_id, dmg, crit, t->hp());
+  if (t->hp() == 0) die(t, att);
+  return dmg;
+}
+void ObjectInterface::DoEnchant(const XID&, const AttackMSG&, int, bool, char, int, const Vector3&) {}
+void ObjectInterface::BeHurt(const XID& att, const attacker_info_t&, int dmg, bool, char) {
+  ActiveImpl* t = A;
+  if (t->dead || dmg <= 0) return;
+  markCombat(t, att);
+  Out p;
+  p.u16(46).i64(att.id).i32(dmg).u8(0);  // object_be_hurt
+  sendS2C(S2C_AROUND, t->id, p);
+  t->hp() -= dmg;
+  if (t->hp() < 0) t->hp() = 0;
+  sendHP(t, att);
+  if (t->hp() == 0) die(t, att);
+}
+void ObjectInterface::SendPerformSkill(unsigned short skill, unsigned char lvl, unsigned char stage, unsigned short ptime,
+                                       unsigned char byServer, unsigned char flag, unsigned short, const XID* targets,
+                                       unsigned short faceDir, unsigned char cycle, unsigned short charge, unsigned short chargeMax,
+                                       const Vector3& pos2, float* act, int n) {
+  // Make<object_perform_skill>
+  Out p;
+  p.u16(42).i64(A->id.id).u16(skill).u8(lvl).u8(stage).u16(ptime).u8(byServer).u8(flag);
+  p.i64(targets ? targets->id : 0);
+  if (flag & 2) p.vec(A->pos);
+  if (flag & 4) p.u16(faceDir);
+  if (flag & 8) p.u8(cycle);
+  if (flag & 0x10) p.u16(charge).u16(chargeMax);
+  if (flag & 0x20) p.vec(pos2);
+  for (int i = 0; i < n; i++) p.f32(act[i]);
+  sendS2C(S2C_AROUND, A->id, p);
+}
+void ObjectInterface::OnSkillCast(unsigned short, const XID&) {}
+void ObjectInterface::SendAttackFeedBack(const XID&, int) {}
+void ObjectInterface::EnterCombatStateWhileAttack(const XID&) {}
+void ObjectInterface::EnterCombatStateWhileBeAttack(const XID&) {}
+
+// ------------------------------------------------------------------ casting (SkillSession)
+static void sendCastError(ActiveImpl* a, const SKILL::Data& d, int r) {
+  if (a->npc) return;
+  Out p;
+  p.u16(48).u16((uint16_t)d.id).u8((uint8_t)d.level).u8((uint8_t)r);  // can_not_cast_skill
+  sendS2C(S2C_SELF, a->id, p);
+}
+
+static void endCast(ActiveImpl* a);
+
+static void runOnce(ActiveImpl* a) {
+  Cast& c = a->cast;
+  ObjectInterface oi(a);
+  int x = -1, y = -1;
+  char r = a->skill.Run(c.d, oi, x, y);
+  LOGV("skillhost: %lld Run skill %u -> %d (%d,%d)\n", (long long)a->id.id, c.d.id, r, x, y);
+  if (!c.on) return;  // died meanwhile
+  if (r == 1) {       // repeat after x ms
+    c.period = x > 0 ? x : 50;
+    c.next = 0;
+    c.due = g_now + c.period;
+    return;
+  }
+  if (r == 0 && c.next > 0) return;  // session timer still runs
+  endCast(a);
+}
+
+static void startCast(ActiveImpl* a, SKILL::Data d) {
+  if (a->dead) return;
+  if (a->cast.on) {  // gs queues the next session behind the running one
+    if (a->queued.size() < 2) a->queued.push_back(d);
+    return;
+  }
+  ObjectInterface oi(a);
+  char r = a->skill.PrepareSkill(d, oi);
+  int x = 0, y = 0;
+  if (r == 0) r = a->skill.StartSkill(d, oi, x, y);
+  LOGV("skillhost: %lld cast %u lvl %d -> %d (%d,%d)\n", (long long)a->id.id, d.id, d.level, r, x, y);
+  if (r != 0) {
+    sendCastError(a, d, r);
+    return;
+  }
+  Cast& c = a->cast;
+  c.on = true;
+  c.d = d;
+  if (x < 50) {  // SkillSession: shorter than a tick runs at once
+    c.next = 0;
+    runOnce(a);
+    if (c.on) endCast(a);
+    return;
+  }
+  c.due = g_now + x;
+  c.next = y;
+  c.period = x;
+}
+
+static void endCast(ActiveImpl* a) {
+  a->cast.on = false;
+  if (!a->queued.empty()) {
+    SKILL::Data d = a->queued.front();
+    a->queued.pop_front();
+    startCast(a, d);
+  }
+}
+
+static void tickCasts() {
+  std::vector<ActiveImpl*> due;
+  for (auto& kv : g_actors)
+    if (kv.second->cast.on && kv.second->cast.due <= g_now) due.push_back(kv.second);
+  for (auto a : due) {
+    if (!a->cast.on) continue;
+    Cast& c = a->cast;
+    // SkillSession::OnTimer
+    if (c.next > 0) {
+      c.period = c.next;
+      c.next = 1000;
+    } else {
+      c.next = 0;
+    }
+    c.due = g_now + (c.period > 0 ? c.period : 50);
+    runOnce(a);
+  }
+  for (auto it = g_pending.begin(); it != g_pending.end();) {
+    if (it->due <= g_now) {
+      Pending p = *it;
+      it = g_pending.erase(it);
+      deliver(p.attacker, p.pos, findID(p.target), p.m);
+    } else {
+      ++it;
+    }
+  }
+}
+
+// ------------------------------------------------------------------ requests
+struct In {
+  const unsigned char* p;
+  size_t n, off = 0;
+  bool bad = false;
+  In(const unsigned char* d, size_t l) : p(d), n(l) {}
+  template <class T> T get() {
+    T v{};
+    if (off + sizeof(T) > n) { bad = true; return v; }
+    memcpy(&v, p + off, sizeof(T));
+    off += sizeof(T);
+    return v;
+  }
+  Vector3 vec() { Vector3 v; v.x = get<float>(); v.y = get<float>(); v.z = get<float>(); return v; }
+  const unsigned char* bytes(size_t l) {
+    if (off + l > n) { bad = true; return nullptr; }
+    const unsigned char* r = p + off;
+    off += l;
+    return r;
+  }
+};
+
+static bool g_inited = false;
+
+static void setDir(ActiveImpl* a, unsigned char dir) {
+  a->dir = dir;
+  float ang = dir * (float)M_PI / 128.f;
+  a->dirv = Vector3{std::cos(ang), 0, std::sin(ang)};
+}
+
+static void opHello(In& in) {
+  uint32_t ver = in.get<uint32_t>();
+  int n = in.get<uint8_t>();
+  if (!g_inited) {
+    initPTContainers();
+    for (int i = 0; i < n && !in.bad; i++) {
+      int prof = in.get<uint8_t>();
+      uint16_t len = in.get<uint16_t>();
+      const unsigned char* d = in.bytes(len);
+      if (d && prof > 0 && prof < 32) memcpy(PT + kProfData + prof * kProfSize, d, std::min<int>(len, kProfSize));
+    }
+    g_inited = UESKILL::SkillInterface::Init();
+    LOGI("skillhost: proto %u, %d professions, libskill Init = %d\n", ver, n, g_inited);
+  }
+  Out o;
+  o.u8(g_inited ? 1 : 0);
+  sendFrame(0x81, o);
+}
+
+static void sendSkillData(ActiveImpl* a) {
+  base_wrapper w;
+  a->skill.SaveForClient(w);
+  Out p;
+  p.u16(40).raw(w.buf.data(), w.buf.size());  // Make<skill_data>: header + SaveForClient bytes
+  sendS2C(S2C_SELF, a->id, p);
+}
+
+static void opAddPlayer(In& in) {
+  int64_t id = in.get<int64_t>();
+  int world = in.get<int32_t>();
+  Vector3 pos = in.vec();
+  unsigned char dir = in.get<uint8_t>();
+  int prof = in.get<uint8_t>(), level = in.get<uint8_t>();
+  int hp = in.get<int32_t>(), mp = in.get<int32_t>();
+  uint32_t len = in.get<uint32_t>();
+  const unsigned char* sk = in.bytes(len);
+  if (in.bad || !g_inited) return;
+  delActor(id);
+  ActiveImpl* a = new ActiveImpl();
+  a->id = XID(XID_PLAYER, id);
+  a->world = world; a->pos = pos; setDir(a, dir);
+  a->level() = level; a->prof() = prof;
+  int fv = 0;
+  g_buildPlayer(PT, prof, level, a->base(), &fv);  // PlayerTemplate::_BuildPlayerProp
+  *(float*)(a->prop + 4804) = 20.f;  // _max_run_speed
+  *(float*)(a->prop + 4808) = 0.f;   // _min_run_speed
+  updateProps(a);
+  a->hp() = hp > 0 ? hp : a->maxHP();
+  a->mp() = mp > 0 ? mp : a->maxMP();
+  updateProps(a);
+  g_actors[id] = a;
+  ObjectInterface oi(a);
+  bool loaded = false;
+  if (len > 0) {
+    base_wrapper w;
+    w.buf.assign(sk, sk + len);
+    try {
+      a->skill.Load(oi, w);
+      loaded = true;
+    } catch (...) {
+      LOGI("skillhost: player %lld: skill data (%u bytes) failed to load\n", (long long)id, len);
+    }
+  }
+  if (!loaded) a->skill.LoadInnateSkills(oi);
+  LOGI("skillhost: player %lld prof %d level %d hp %d/%d dmg %d-%d skills %u bytes\n", (long long)id, prof, level, a->hp(),
+       a->maxHP(), a->cur()[236 / 4], a->cur()[240 / 4], len);
+  sendProps(a);
+  sendSkillData(a);
+}
+
+static void opAddNPC(In& in) {
+  int64_t id = in.get<int64_t>();
+  int world = in.get<int32_t>();
+  Vector3 pos = in.vec();
+  unsigned char dir = in.get<uint8_t>();
+  int tid = in.get<int32_t>();
+  int level = in.get<uint8_t>();
+  int hp = in.get<int32_t>();
+  int monster = in.get<uint8_t>();
+  uint16_t elen = in.get<uint16_t>();
+  const unsigned char* ext = in.bytes(elen);
+  if (in.bad || !g_inited) return;
+  delActor(id);
+  ActiveImpl* a = new ActiveImpl();
+  a->id = XID(XID_NPC, id);
+  a->npc = true; a->monster = monster != 0; a->tid = tid;
+  a->world = world; a->pos = pos; setDir(a, dir);
+  a->level() = level;
+  memcpy(a->base(), ext, std::min<int>(elen, 364));
+  *(float*)(a->prop + 4804) = 20.f;
+  updateProps(a);
+  a->hp() = hp > 0 ? std::min(hp, a->maxHP()) : a->maxHP();
+  a->mp() = a->maxMP();
+  g_actors[id] = a;
+  LOGV("skillhost: npc %lld tid %d level %d hp %d/%d\n", (long long)id, tid, level, a->hp(), a->maxHP());
+}
+
+static void opCast(In& in, bool instant) {
+  int64_t id = in.get<int64_t>();
+  SKILL::Data d;
+  memset(&d, 0, sizeof d);
+  ActiveImpl* a = findID(id);
+  if (!instant) {
+    d.id = in.get<uint16_t>();
+    int64_t target = in.get<int64_t>();
+    d.pos = in.vec();
+    d.pos2 = in.vec();
+    d.flag = in.get<int8_t>();
+    ActiveImpl* t = findID(target);
+    d.target = t ? t->id : XID(target ? XID_NPC : -1, target ? target : -1);
+  } else {
+    d.id = (uint16_t)in.get<int32_t>();
+    d.pos = in.vec();
+    d.forceattack = in.get<uint8_t>();
+    int n = in.get<uint8_t>();
+    int64_t first = 0;
+    for (int i = 0; i < n; i++) { int64_t t = in.get<int64_t>(); if (i == 0) first = t; }
+    ActiveImpl* t = findID(first);
+    d.target = t ? t->id : XID();
+  }
+  if (in.bad || !a) return;
+  d.level = (short)a->skill.GetSkillLevel((uint16_t)d.id);
+  if (d.level <= 0) {
+    sendCastError(a, d, 1);
+    return;
+  }
+  if (!d.target.id || d.target.id == -1) d.target = a->target;
+  if (instant) {
+    ObjectInterface oi(a);
+    int r = a->skill.InstantSkill(d, oi);
+    if (r != 0) sendCastError(a, d, r);
+    return;
+  }
+  startCast(a, d);
+}
+
+// Once a second: ActiveImpl heartbeat HP/MP regeneration (active_prop::GenHPandMP
+// from the gs code, in or out of combat) and the changed values to gogs.
+static void heartbeat() {
+  for (auto& kv : g_actors) {
+    ActiveImpl* a = kv.second;
+    if (a->dead) continue;
+    if (g_genHPMP) g_genHPMP(a->prop, a->combatUntil > g_now);
+    if (a->hp() != a->sentHP || a->mp() != a->sentMP) sendProps(a);
+  }
+}
+
+static void handle(uint8_t op, In& in) {
+  switch (op) {
+    case 0x01: opHello(in); break;
+    case 0x02: opAddPlayer(in); break;
+    case 0x03: opAddNPC(in); break;
+    case 0x04: delActor(in.get<int64_t>()); break;
+    case 0x05: {
+      int64_t id = in.get<int64_t>();
+      int world = in.get<int32_t>();
+      Vector3 pos = in.vec();
+      unsigned char dir = in.get<uint8_t>();
+      if (ActiveImpl* a = findID(id)) { a->world = world; a->pos = pos; setDir(a, dir); }
+      break;
+    }
+    case 0x06: {
+      int64_t id = in.get<int64_t>(), t = in.get<int64_t>();
+      if (ActiveImpl* a = findID(id)) {
+        ActiveImpl* ta = findID(t);
+        a->target = ta ? ta->id : XID();
+      }
+      break;
+    }
+    case 0x07: opCast(in, false); break;
+    case 0x08: opCast(in, true); break;
+    case 0x09: {  // revive: PlayerImpl::Resurrect, hp/mp = max * ratio + 0.5 (ratio <= 0: full)
+      int64_t id = in.get<int64_t>();
+      float ratio = in.get<float>();
+      if (ratio <= 0 || ratio > 1) ratio = 1;
+      if (ActiveImpl* a = findID(id)) {
+        a->dead = false;
+        a->combatUntil = 0;
+        a->cast.on = false;
+        a->queued.clear();
+        a->hp() = std::max(1, (int)(a->maxHP() * ratio + 0.5f));
+        a->mp() = (int)(a->maxMP() * ratio + 0.5f);
+        ObjectInterface oi(a);
+        a->skill.EventReset(oi);
+        sendProps(a);
+      }
+      break;
+    }
+    default: LOGI("skillhost: unknown op %u\n", op);
+  }
+}
+
+// ------------------------------------------------------------------ main loop
+static void dropClient() {
+  if (g_client >= 0) close(g_client);
+  g_client = -1;
+  g_wbuf.clear();
+  for (auto& kv : g_actors) delete kv.second;
+  g_actors.clear();
+  g_pending.clear();
+  LOGI("skillhost: gogs disconnected, actors cleared\n");
+}
+
+int main(int argc, char** argv) {
+  const char* listen = "127.0.0.1:29900";
+  const char* gs = "./gs";
+  for (int i = 1; i < argc; i++) {
+    std::string a = argv[i];
+    if (a == "-listen" && i + 1 < argc) listen = argv[++i];
+    else if (a == "-gs" && i + 1 < argc) gs = argv[++i];
+    else if (a == "-v") g_verbose = 1;
+    else if (a == "-skdebug") __ENABLE_SKPRINTF(true);
+    else { fprintf(stderr, "usage: skillhost [-listen 127.0.0.1:29900] [-gs path/to/gs] [-v] [-skdebug]\n"); return 2; }
+  }
+  signal(SIGPIPE, SIG_IGN);
+  if (!loadGsCode(gs)) return 1;
+  std::string hp = listen;
+  size_t colon = hp.rfind(':');
+  sockaddr_in sa{};
+  sa.sin_family = AF_INET;
+  sa.sin_port = htons(atoi(hp.substr(colon + 1).c_str()));
+  inet_pton(AF_INET, hp.substr(0, colon).c_str(), &sa.sin_addr);
+  int ls = socket(AF_INET, SOCK_STREAM, 0);
+  int one = 1;
+  setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+  if (bind(ls, (sockaddr*)&sa, sizeof sa) < 0 || ::listen(ls, 4) < 0) {
+    perror("skillhost: listen");
+    return 1;
+  }
+  LOGI("skillhost: listening on %s\n", listen);
+  std::vector<unsigned char> rbuf;
+  uint64_t lastTick = 0, lastBeat = 0;
+  for (;;) {
+    pollfd fds[2];
+    int nf = 0;
+    fds[nf++] = pollfd{ls, POLLIN, 0};
+    if (g_client >= 0) fds[nf++] = pollfd{g_client, (short)(POLLIN | (g_wbuf.empty() ? 0 : POLLOUT)), 0};
+    poll(fds, nf, 10);
+    g_now = nowMs() - g_start;
+    if (fds[0].revents & POLLIN) {
+      int c = accept(ls, nullptr, nullptr);
+      if (c >= 0) {
+        if (g_client >= 0) dropClient();
+        g_client = c;
+        setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+        rbuf.clear();
+        LOGI("skillhost: gogs connected\n");
+      }
+    }
+    if (g_client >= 0 && nf > 1) {
+      if (fds[1].revents & (POLLERR | POLLHUP)) { dropClient(); continue; }
+      if (fds[1].revents & POLLIN) {
+        unsigned char tmp[65536];
+        ssize_t r = read(g_client, tmp, sizeof tmp);
+        if (r <= 0) { dropClient(); continue; }
+        rbuf.insert(rbuf.end(), tmp, tmp + r);
+        size_t off = 0;
+        while (rbuf.size() - off >= 5) {
+          uint32_t n;
+          memcpy(&n, rbuf.data() + off, 4);
+          if (n == 0 || n > (64u << 20)) { dropClient(); break; }
+          if (rbuf.size() - off - 4 < n) break;
+          In in(rbuf.data() + off + 5, n - 1);
+          handle(rbuf[off + 4], in);
+          off += 4 + n;
+        }
+        if (g_client >= 0) rbuf.erase(rbuf.begin(), rbuf.begin() + off);
+      }
+    }
+    if (g_now - lastTick >= 50) {
+      lastTick = g_now;
+      tickCasts();
+    }
+    if (g_now - lastBeat >= 1000) {
+      lastBeat = g_now;
+      heartbeat();
+    }
+    if (g_client >= 0 && !g_wbuf.empty()) {
+      ssize_t w = send(g_client, g_wbuf.data(), g_wbuf.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+      if (w > 0) g_wbuf.erase(g_wbuf.begin(), g_wbuf.begin() + w);
+      else if (w < 0 && errno != EAGAIN) dropClient();
+    }
+  }
+}

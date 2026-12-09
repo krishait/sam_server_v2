@@ -61,6 +61,8 @@ type Config struct {
 	GSConf     string `yaml:"gs_conf"`      // the C++ gs.conf (worlds, data paths)
 	GSExtConf  string `yaml:"gs_ext_conf"`  // extN.conf of this line ([SpawnController] disable)
 	GSDataRoot string `yaml:"gs_data_root"` // folder with data_base.bytes and the map folders (default: from gs.conf)
+
+	SkillHost string `yaml:"skill_host"` // combat.go: skillhost host:port (empty = no combat)
 }
 
 // DefaultConfig is line 6 with the server 2 versions left to the config file.
@@ -87,6 +89,8 @@ type Server struct {
 	npcs *npcSystem // npc.go (nil = no NPCs)
 
 	trans *transportSys // transport.go (nil = moves between locations refused)
+
+	combat *combatSys // combat.go (nil = no combat)
 }
 
 // New makes a line; Start connects it.
@@ -101,6 +105,7 @@ func New(cfg Config) *Server {
 		gateIDs: map[*link]int32{}, stats: map[string]int{}}
 	s.npcs = newNPCSystem(cfg)
 	s.trans = newTransport(cfg)
+	s.combat = newCombat(s)
 	s.ctrl = newLink("ctrl", cfg.CtrlAddr, s.onCtrlConnect, s.onCtrlFrame)
 	if cfg.DBAddr != "" {
 		s.db = newLink("db", cfg.DBAddr, nil, nil)
@@ -123,11 +128,13 @@ func (s *Server) Start() {
 		g.start()
 	}
 	s.startNPCMoves() // npc_move.go
+	s.combat.start()  // combat.go
 }
 
 // Close drops all links.
 func (s *Server) Close() {
 	s.stopNPCMoves()
+	s.combat.close()
 	for _, g := range s.gates {
 		g.close()
 	}
@@ -287,6 +294,7 @@ func (s *Server) leave(roleID int64) {
 		s.sendCmd(o, "object_leave_slice", map[string]any{"id": roleID})
 	}
 	s.npcs.forget(roleID)
+	s.combatLeave(roleID)
 	if s.cfg.SaveRoles {
 		if err := s.putRole(p); err != nil {
 			log.Printf("gogs: save role=%d: %v", roleID, err)
@@ -406,7 +414,7 @@ func (s *Server) sendSelf(pp *Player) {
 	p := s.world.snap(pp)
 	s.sendCmd(pp, "self_info", map[string]any{"exp": p.Exp, "cid": p.RoleID, "x": p.X, "y": p.Y, "z": p.Z,
 		"dir": p.Dir, "prof": p.Prof, "level": p.Level})
-	s.sendCmd(pp, "self_info_00", map[string]any{"level": p.Level, "hp": 100, "maxHp": 100, "mp": 100, "maxMp": 100})
+	s.sendCmd(pp, "self_info_00", s.selfInfo00(pp)) // combat.go: HP/MP from skillhost
 }
 
 func (s *Server) applyDiff(p *Player, d aoiDiff, move map[string]any) {
@@ -439,6 +447,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.sendSelf(p)
 		s.applyDiff(p, d, nil)
 		s.refreshNPCs(p)
+		s.combatEnter(p)
 	}
 	id := binary.LittleEndian.Uint16(m.Data)
 	msg := s.spec.Decode(gsproto.C2S, m.Data)
@@ -466,7 +475,9 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "transport":
 		s.handleTransport(p, msg.Fields) // transport.go
 	default:
-		s.handleNPCCmd(p, name, msg.Fields) // npc.go
+		if !s.handleCombatCmd(p, name, msg.Fields) { // combat.go
+			s.handleNPCCmd(p, name, msg.Fields) // npc.go
+		}
 	}
 }
 

@@ -128,6 +128,41 @@ NPC і монстри ходять навколо місця появи так �
 - Клієнт отримує `object_move` {id, x, y, z, flags, use_time, speed, face_dir} на кожен крок: перший крок має `use_time` 0 і прапор 0x10, далі `use_time` 1000. Зупинка — `object_move` з прапором 0x20. `speed` = `walk_speed` × 256.
 - Висота: рельєф (`heightmap.bytes`) + `fOffsetTrn` генератора для NPC, поставлених на рельєф. Інші NPC зберігають висоту появи (навмешу в gogs немає).
 
-Ще не зроблено: маршрути генераторів objgen (`bezier.bytes`, близько 20 генераторів на карту), бій, смерть і поява знову.
+Ще не зроблено: маршрути генераторів objgen (`bezier.bytes`, близько 20 генераторів на карту). Бій, смерть і поява знову — нижче.
 
 Тест на справжніх даних: `GOGS_GS_CONF=... GOGS_GS_DATA=... GOGS_GS_EXT=... go test ./internal/gogs/ -run WanderRealData -v`.
+
+### Бій, смерть і поява знову (2026-12-09, `internal/gogs/combat.go`, `npc_combat.go`, `tools/skillhost`)
+
+Скіли — це оригінальний `libskill.so` C++ gs. Його не переписуємо: окремий процес **skillhost** (C++, `tools/skillhost`) завантажує той самий `libskill.so` і реалізує функції gs, які він викликає (`ObjectInterface`). Формули характеристик (property_policy, `PlayerTemplate::_BuildPlayerProp`, `active_prop::GenHPandMP`) skillhost бере прямо з машинного коду файлу `gs` (мапить його в пам'ять), тому вони такі самі, як у gs. gogs лишається на чистому Go і говорить зі skillhost через локальний TCP.
+
+Запуск на сервері (Linux, поруч із `libskill.so` з `server2/game`):
+
+```
+cd /data/server2/game          # тут libskill.so і gs
+./skillhost -listen 127.0.0.1:29900 -gs ./gs
+```
+
+Ключі: `-v` пише в лог кожен каст, удар і функції gs, яких ще немає (заглушки); `-skdebug` вмикає власні повідомлення libskill. У `gogs.yaml`:
+
+```
+skill_host: 127.0.0.1:29900   # порожньо = бою немає
+```
+
+Порядок запуску не важливий: gogs перепідключається сам, після перепідключення знову надсилає дані професій і гравців. Один skillhost обслуговує одну лінію gogs.
+
+Як працює:
+
+- При з'єднанні gogs надсилає дані професій (`CHARACTER_PROF_CONFIG` → `PlayerTemplate::prof_data`, як `PlayerTemplate::_LoadDataFromDataMan`).
+- Гравець реєструється, щойно клієнт увійшов у світ: професія, рівень, HP/MP і скіли з ролі (`SkillData`; якщо їх немає — вроджені скіли професії). skillhost надсилає клієнту `skill_data`, а gogs — `self_info_00` зі справжніми HP/MP.
+- Монстри навколо гравця реєструються, коли він вибирає ціль або кастує (`NPCTemplate::BuildBaseProp` з MONSTER_CONFIG, max HP = `hp × hp_factor`, не менше `hp_min`). Перед кожним кастом skillhost отримує свіже місце гравця і монстрів, що походили.
+- `cast_skill` і `cast_instant_skill` ідуть у libskill (`PrepareSkill`/`StartSkill`/`Run` з таймерами сесій gs). Клієнт отримує пакети, які робить libskill: `object_perform_skill`, `object_be_attacked`, `object_be_hurt`, `set_cooldown`, `can_not_cast_skill`. Гравці б'ють монстрів (PvP і атак монстрів поки немає).
+- HP/MP відновлюються раз на секунду кодом gs `active_prop::GenHPandMP` (у бою інакше, ніж поза боєм; бій триває 10 с після удару). Тому, хто вибрав ціль, приходить `npc_info_00` / `player_info_00` з поточним HP.
+- Смерть монстра: `npc_dead` гравцям навколо; труп лежить час генератора (dead time) або MONSTER_CONFIG `dead_body_exist_time` (0 — зникає одразу), потім `object_disappear`. Поява знову через `refresh` генератора, інакше `time_refresh_default`, інакше 15 с: нове місце в його області, новий id, повне HP. Так робить `SpawnerManager::LoadNPCEntry` / `NPCImpl::OnDeath`.
+- Смерть гравця: `player_dead` навколо і `resurrect_info` (лічильник смертей, очікування з `RESURRECT_TIME_CONFIG resurrect[N].resurrect_wait_time`). `resurrect_op` з `free = 1` — після очікування воскресіння в точці воскресіння світу (як `WorldTemplate::resurrect_pos`: `transPoint id=0` світу з `InstanceInfoConfig.xml`, якщо її немає — на місці) з `resurrect_free_hp_recover` (30%) HP і MP. `free = 0` і `resurrect_by_item` — на місці з повним HP. Предмета чи грошей gogs поки не забирає (інвентаря ще немає).
+
+Ще не зроблено: атаки монстрів (AI), досвід і дроп, бафи (AddBuff поки заглушка), PvP, збереження HP/скілів у роль, швидкість бігу з `g_config` для скілів з ривком, гілки та руни професій з xml.
+
+Статус лічить `combat.npc_registered`, `combat.npc_dead`, `combat.npc_respawn`, `combat.no_skillhost` і кожен пакет від skillhost (`s2c.<назва>`).
+
+Збірка skillhost (на сервері або на будь-якому Linux з glibc ≥ 2.34): `LIBDIR=/data/server2/game sh tools/skillhost/build.sh` (потрібні g++, python3, binutils). Тест разом із gogs на справжніх даних: `GOGS_SKILLHOST=шлях/до/skillhost GOGS_GS_BIN=.../game/gs GOGS_GS_CONF=.../game/gs.conf GOGS_GS_DATA=.../config LD_LIBRARY_PATH=папка/з/libskill go test ./internal/gogs/ -run CombatSkillhost -v` (Linux).

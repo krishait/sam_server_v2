@@ -1,0 +1,552 @@
+package gogs
+
+import (
+	"encoding/binary"
+	"fmt"
+	"log"
+	"sync"
+	"time"
+
+	"samnet/internal/gamedata"
+	"samnet/internal/gsproto"
+	"samnet/internal/uproto"
+)
+
+// combat.go (2026-12-09): fights on the Go line. The skills are the original
+// libskill.so of the C++ gs, run by skillhost (net_v2/tools/skillhost, a
+// separate Linux process); gogs keeps the world and talks to it over
+// skill_link.go. Config key skill_host (host:port); empty = no combat.
+//
+// gogs registers each player once the client is in the world (prof, level,
+// HP/MP and skill data of the role) and the monsters around a player when
+// that player selects a target or casts. skillhost answers with the gs S2C
+// packets (skill_data, object_perform_skill, object_be_attacked,
+// set_cooldown, can_not_cast_skill ...), HP/MP changes and deaths.
+//
+// Player death and revival follow gs PlayerImpl: player_dead around,
+// resurrect_info to the player (dead count, wait from RESURRECT_TIME_CONFIG
+// resurrect[dead count - 1].resurrect_wait_time), C2S resurrect_op with
+// free = 1 revives at the world's resurrect point (WorldTemplate::
+// resurrect_pos = InstanceInfoConfig.xml transPoint 0 of the world, else
+// where the player died) with resurrect_free_hp_recover of HP and MP after
+// that wait, free = 0 in place with full HP. gogs has no inventory and no
+// money yet, so the in-place revival costs nothing (gs takes the item or
+// cash of the resurrect table). Monster death and respawn: npc_combat.go.
+
+const (
+	combatAround = 0 // skillhost S2C mode: around the actor, the actor too
+	combatSelf   = 1
+	combatOthers = 2
+)
+
+type combatActor struct {
+	npc        bool
+	hp, maxHP  int32
+	mp, maxMP  int32
+	walk, run  float32
+	known      bool // skillhost sent the values
+	dead       bool
+	deaths     int32
+	deathAt    time.Time
+	reviveWait time.Duration
+	world      int32 // last position sent (NPCs)
+	x, y, z    float32
+	dir        uint8
+}
+
+type combatSys struct {
+	s    *Server
+	link *skillLink
+
+	mu      sync.Mutex
+	hello   []byte
+	actors  map[int64]*combatActor // registered in skillhost
+	targets map[int64]int64        // role -> selected target
+	byTgt   map[int64]map[int64]bool
+
+	freeHP   float32         // resurrect_free_hp_recover
+	waits    []time.Duration // resurrect_wait_time by dead count
+	monsters *gamedata.Elements
+}
+
+// newCombat connects the line to skillhost; nil when skill_host is not set
+// or the line has no game data.
+func newCombat(s *Server) *combatSys {
+	if s.cfg.SkillHost == "" {
+		return nil
+	}
+	if s.npcs == nil {
+		log.Printf("gogs: combat off: skill_host needs gs_conf (game data)")
+		return nil
+	}
+	imgs, err := profImages(s.npcs.elems)
+	if err != nil {
+		log.Printf("gogs: combat off: %v", err)
+		return nil
+	}
+	c := &combatSys{s: s, actors: map[int64]*combatActor{}, targets: map[int64]int64{},
+		byTgt: map[int64]map[int64]bool{}, freeHP: 1, monsters: s.npcs.elems}
+	w := &skillW{}
+	w.u32(skillProto).u8(uint8(len(imgs)))
+	for prof := 0; prof < 32; prof++ {
+		if img, ok := imgs[prof]; ok {
+			w.u8(uint8(prof)).u16(uint16(len(img))).raw(img)
+		}
+	}
+	c.hello = w.b
+	c.loadResurrect(s.npcs.elems)
+	c.link = &skillLink{addr: s.cfg.SkillHost, onUp: c.onUp, onEv: c.onEvent}
+	log.Printf("gogs: combat via skillhost %s (%d professions)", s.cfg.SkillHost, len(imgs))
+	return c
+}
+
+func (c *combatSys) loadResurrect(el *gamedata.Elements) {
+	dt := el.Schema.DataType("RESURRECT_TIME_CONFIG")
+	if dt <= 0 {
+		return
+	}
+	_ = el.Each(dt, func(r *gamedata.Record) bool {
+		if v, err := r.Float("resurrect_free_hp_recover"); err == nil && v > 0 {
+			c.freeHP = float32(v)
+		}
+		for i := 0; i < 10; i++ {
+			v, _ := r.Int(fmt.Sprintf("resurrect[%d].resurrect_wait_time", i))
+			c.waits = append(c.waits, time.Duration(v)*time.Second)
+		}
+		return false // ResurrectTemplateManager takes the first record
+	})
+}
+
+func (c *combatSys) start() {
+	if c != nil {
+		c.link.start()
+	}
+}
+
+func (c *combatSys) close() {
+	if c != nil {
+		c.link.close()
+	}
+}
+
+// onUp: skillhost (re)connected and has no actors; send the professions
+// and the players again.
+func (c *combatSys) onUp() {
+	c.mu.Lock()
+	c.actors = map[int64]*combatActor{}
+	c.mu.Unlock()
+	c.link.send(0x01, &skillW{b: c.hello})
+	c.s.npcs.dropRegistered()
+	for _, v := range c.s.world.Players() {
+		if p := c.s.world.Get(v.RoleID); p != nil && c.s.world.isReady(p) {
+			c.addPlayer(p)
+		}
+	}
+}
+
+// addPlayer registers a role (ADD_PLAYER).
+func (c *combatSys) addPlayer(p *Player) {
+	if c == nil {
+		return
+	}
+	v := c.s.world.snap(p)
+	var hp, mp int32
+	var skills []byte
+	if p.info != nil {
+		hp, mp, skills = p.info.Detail.Hp, p.info.Detail.Mp, p.info.Detail.SkillData
+	}
+	c.mu.Lock()
+	if a := c.actors[p.RoleID]; a != nil && a.known {
+		hp, mp = a.hp, a.mp // re-registration after a reconnect keeps the fight state
+	}
+	if c.actors[p.RoleID] == nil {
+		c.actors[p.RoleID] = &combatActor{}
+	}
+	c.mu.Unlock()
+	w := &skillW{}
+	w.i64(p.RoleID).i32(v.WorldTid).f32(v.X).f32(v.Y).f32(v.Z).u8(v.Dir).u8(v.Prof).u8(v.Level).
+		i32(hp).i32(mp).u32(uint32(len(skills))).raw(skills)
+	c.link.send(0x02, w)
+}
+
+func (c *combatSys) remove(id int64) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	delete(c.actors, id)
+	if t, ok := c.targets[id]; ok {
+		delete(c.byTgt[t], id)
+		delete(c.targets, id)
+	}
+	c.mu.Unlock()
+	c.link.send(0x04, (&skillW{}).i64(id))
+}
+
+func (c *combatSys) sendPos(id int64, world int32, x, y, z float32, dir uint8) {
+	c.link.send(0x05, (&skillW{}).i64(id).i32(world).f32(x).f32(y).f32(z).u8(dir))
+}
+
+func (c *combatSys) setTarget(role, target int64) {
+	c.mu.Lock()
+	if old, ok := c.targets[role]; ok {
+		delete(c.byTgt[old], role)
+	}
+	if target != 0 {
+		c.targets[role] = target
+		if c.byTgt[target] == nil {
+			c.byTgt[target] = map[int64]bool{}
+		}
+		c.byTgt[target][role] = true
+	} else {
+		delete(c.targets, role)
+	}
+	c.mu.Unlock()
+	c.link.send(0x06, (&skillW{}).i64(role).i64(target))
+}
+
+// watchersOf lists the roles that selected id.
+func (c *combatSys) watchersOf(id int64) []int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []int64
+	for r := range c.byTgt[id] {
+		out = append(out, r)
+	}
+	return out
+}
+
+func (c *combatSys) actor(id int64) (combatActor, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a := c.actors[id]
+	if a == nil {
+		return combatActor{}, false
+	}
+	return *a, true
+}
+
+// ---- hooks used by server.go ----
+
+// combatEnter registers a player whose client entered the world.
+func (s *Server) combatEnter(p *Player) {
+	if s.combat != nil && s.combat.link.up() {
+		s.combat.addPlayer(p)
+	}
+}
+
+func (s *Server) combatLeave(roleID int64) {
+	if s.combat != nil {
+		s.combat.remove(roleID)
+	}
+}
+
+// selfInfo00 is self_info_00 with the HP/MP skillhost reports.
+func (s *Server) selfInfo00(p *Player) map[string]any {
+	v := s.world.snap(p)
+	m := map[string]any{"level": v.Level, "hp": 100, "maxHp": 100, "mp": 100, "maxMp": 100}
+	if s.combat != nil {
+		if a, ok := s.combat.actor(p.RoleID); ok && a.known {
+			m["hp"], m["maxHp"], m["mp"], m["maxMp"] = a.hp, a.maxHP, a.mp, a.maxMP
+		}
+	}
+	return m
+}
+
+// handleCombatCmd takes the client commands of fights; false = not one
+// (or one npc.go answers too, like select_target).
+func (s *Server) handleCombatCmd(p *Player, name string, f gsproto.Obj) bool {
+	c := s.combat
+	if c == nil {
+		return false
+	}
+	switch name {
+	case "select_target":
+		id, _ := f.Int("id")
+		s.syncNPCs(p)
+		c.setTarget(p.RoleID, id)
+		if id > 0 && id>>56 == 0 { // a player: player_info_00 like gs
+			if o := s.world.Get(id); o != nil {
+				if a, ok := c.actor(id); ok && a.known {
+					v := s.world.snap(o)
+					s.sendCmd(p, "player_info_00", map[string]any{"idPlayer": id, "sLevel": v.Level,
+						"hp": a.hp, "maxHp": a.maxHP, "mp": a.mp, "maxMp": a.maxMP})
+				}
+			}
+		}
+		return false // npc.go sends select_target and npc_info_00
+	case "unselect":
+		c.setTarget(p.RoleID, 0)
+		return false
+	case "cast_skill", "cast_instant_skill":
+		if !c.link.up() {
+			s.count("combat.no_skillhost")
+			return true
+		}
+		if a, ok := c.actor(p.RoleID); ok && a.dead {
+			return true
+		}
+		v := s.world.snap(p)
+		c.sendPos(p.RoleID, v.WorldTid, v.X, v.Y, v.Z, v.Dir)
+		s.syncNPCs(p)
+		skill, _ := f.Int("skill_id")
+		w := (&skillW{}).i64(p.RoleID)
+		if name == "cast_skill" {
+			target, _ := f.Int("target_id")
+			param, _ := f.Int("param")
+			w.u16(uint16(skill)).i64(target).f32(fval(f, "pos_x")).f32(fval(f, "pos_y")).f32(fval(f, "pos_z")).
+				f32(fval(f, "dir_x")).f32(fval(f, "dir_y")).f32(fval(f, "dir_z")).u8(uint8(int8(param)))
+			c.link.send(0x07, w)
+			return true
+		}
+		force, _ := f.Int("force_attack")
+		v2, _ := f.Get("targets")
+		ids := idList(v2)
+		if len(ids) > 255 {
+			ids = ids[:255]
+		}
+		w.i32(int32(skill)).f32(fval(f, "pos_x")).f32(fval(f, "pos_y")).f32(fval(f, "pos_z")).u8(uint8(force)).u8(uint8(len(ids)))
+		for _, id := range ids {
+			w.i64(id)
+		}
+		c.link.send(0x08, w)
+		return true
+	case "resurrect_op":
+		free, _ := f.Int("free")
+		s.resurrect(p, free != 0)
+		return true
+	case "resurrect_by_item":
+		s.resurrect(p, false)
+		return true
+	}
+	return false
+}
+
+// resurrect is PlayerImpl::PlayerResurrectOpration.
+func (s *Server) resurrect(p *Player, free bool) {
+	c := s.combat
+	c.mu.Lock()
+	a := c.actors[p.RoleID]
+	if a == nil || !a.dead {
+		c.mu.Unlock()
+		return
+	}
+	if free && time.Since(a.deathAt) < a.reviveWait {
+		c.mu.Unlock()
+		s.count("combat.revive_too_early")
+		return
+	}
+	a.dead = false
+	c.mu.Unlock()
+	v := s.world.snap(p)
+	x, y, z := v.X, v.Y, v.Z
+	ratio := float32(1)
+	reviveType := 1
+	if free {
+		ratio, reviveType = c.freeHP, 0
+		if s.trans != nil {
+			if tp, ok := gamedata.FindTransPoint(s.trans.points, v.WorldTid, 0); ok && (tp.X != 0 || tp.Z != 0) {
+				x, y, z = tp.X, tp.Y, tp.Z
+			}
+		}
+	}
+	moved := x != v.X || y != v.Y || z != v.Z
+	var d aoiDiff
+	if moved {
+		d = s.world.move(p, v.WorldTid, x, y, z, v.Dir)
+	}
+	c.link.send(0x09, (&skillW{}).i64(p.RoleID).f32(ratio))
+	c.sendPos(p.RoleID, v.WorldTid, x, y, z, v.Dir)
+	pkt := map[string]any{"idPlayer": p.RoleID, "sReviveType": reviveType, "x": x, "y": y, "z": z}
+	s.sendCmd(p, "player_revival", pkt)
+	for _, o := range s.world.watchers(p) {
+		s.sendCmd(o, "player_revival", pkt)
+	}
+	if moved {
+		s.sendCmd(p, "object_notify_pos", map[string]any{"x": x, "y": y, "z": z, "dir": v.Dir,
+			"inst_id": v.WorldTid, "reason": notifyTeleport})
+		s.applyDiff(p, d, nil)
+		s.refreshNPCs(p)
+	}
+	log.Printf("gogs: role %d revived (free %v) at %.1f %.1f %.1f", p.RoleID, free, x, y, z)
+}
+
+// ---- skillhost events ----
+
+func (c *combatSys) onEvent(e skillEvent) {
+	s := c.s
+	r := &skillR{b: e.body}
+	switch e.op {
+	case 0x81:
+		if r.u8() != 1 {
+			log.Printf("gogs: skillhost refused the professions; combat will not work")
+		}
+	case 0x82:
+		mode := r.u8()
+		actor := r.i64()
+		n := int(r.u32())
+		pkt := r.bytes(n)
+		if r.bad || len(pkt) < 2 {
+			return
+		}
+		s.deliverS2C(mode, actor, pkt)
+	case 0x83:
+		id, hp, maxHP, attacker := r.i64(), r.i32(), r.i32(), r.i64()
+		if r.bad {
+			return
+		}
+		c.mu.Lock()
+		a := c.actors[id]
+		if a != nil {
+			a.hp, a.maxHP, a.known = hp, maxHP, true
+		}
+		c.mu.Unlock()
+		_ = attacker
+		s.onHP(id)
+	case 0x84:
+		id, killer := r.i64(), r.i64()
+		if r.bad {
+			return
+		}
+		if isNPCID(id) {
+			s.npcDie(id, killer) // npc_combat.go
+		} else {
+			s.playerDie(id, killer)
+		}
+	case 0x85:
+		id, hp, maxHP, mp, maxMP, walk, run := r.i64(), r.i32(), r.i32(), r.i32(), r.i32(), r.f32(), r.f32()
+		if r.bad {
+			return
+		}
+		c.mu.Lock()
+		a := c.actors[id]
+		if a != nil {
+			a.hp, a.maxHP, a.mp, a.maxMP, a.walk, a.run, a.known = hp, maxHP, mp, maxMP, walk, run, true
+		}
+		c.mu.Unlock()
+		s.onHP(id)
+	}
+}
+
+func isNPCID(id int64) bool { return uint64(id)>>56 == 1 }
+
+// onHP shows a changed HP: self_info_00 to the player, npc_info_00 /
+// player_info_00 to whoever selected the actor.
+func (s *Server) onHP(id int64) {
+	c := s.combat
+	a, ok := c.actor(id)
+	if !ok {
+		return
+	}
+	if isNPCID(id) {
+		s.npcs.setHP(id, a.hp)
+		for _, role := range c.watchersOf(id) {
+			if p := s.world.Get(role); p != nil {
+				s.sendCmd(p, "npc_info_00", map[string]any{"idNPC": id, "hp": a.hp, "maxHp": a.maxHP})
+			}
+		}
+		return
+	}
+	p := s.world.Get(id)
+	if p == nil {
+		return
+	}
+	s.sendCmd(p, "self_info_00", s.selfInfo00(p))
+	v := s.world.snap(p)
+	for _, role := range c.watchersOf(id) {
+		if o := s.world.Get(role); o != nil {
+			s.sendCmd(o, "player_info_00", map[string]any{"idPlayer": id, "sLevel": v.Level,
+				"hp": a.hp, "maxHp": a.maxHP, "mp": a.mp, "maxMp": a.maxMP})
+		}
+	}
+}
+
+// playerDie is PlayerImpl::OnDeath for what the line has.
+func (s *Server) playerDie(id, killer int64) {
+	c := s.combat
+	p := s.world.Get(id)
+	c.mu.Lock()
+	a := c.actors[id]
+	if a == nil || p == nil {
+		c.mu.Unlock()
+		return
+	}
+	a.dead, a.hp, a.deathAt = true, 0, time.Now()
+	a.deaths++
+	k := int(a.deaths)
+	if k > len(c.waits) {
+		k = len(c.waits)
+	}
+	a.reviveWait = 0
+	if k > 0 {
+		a.reviveWait = c.waits[k-1]
+	}
+	deaths, wait := a.deaths, a.reviveWait
+	c.mu.Unlock()
+	pkt := map[string]any{"idKiller": killer, "idPlayer": id}
+	s.sendCmd(p, "player_dead", pkt)
+	for _, o := range s.world.watchers(p) {
+		s.sendCmd(o, "player_dead", pkt)
+	}
+	s.sendCmd(p, "resurrect_info", map[string]any{"dead_count": deaths, "resurrect_delay": int32(wait / time.Second),
+		"instance_reborn_times": 0})
+	s.sendCmd(p, "self_info_00", s.selfInfo00(p))
+	log.Printf("gogs: role %d killed by %d (death %d)", id, killer, deaths)
+}
+
+// deliverS2C sends a gs packet made by skillhost.
+func (s *Server) deliverS2C(mode uint8, actor int64, pkt []byte) {
+	var to []*Player
+	if isNPCID(actor) {
+		if mode != combatSelf {
+			for _, role := range s.npcs.watchers(actor) {
+				if p := s.world.Get(role); p != nil {
+					to = append(to, p)
+				}
+			}
+		}
+	} else if p := s.world.Get(actor); p != nil {
+		if mode != combatOthers {
+			to = append(to, p)
+		}
+		if mode != combatSelf {
+			to = append(to, s.world.watchers(p)...)
+		}
+	}
+	name := fmt.Sprintf("s2c.%d", binary.LittleEndian.Uint16(pkt))
+	if m := s.spec.Decode(gsproto.S2C, pkt); m.Name != "" {
+		name = "s2c." + m.Name
+	}
+	for _, p := range to {
+		s.sendRaw(p, pkt)
+	}
+	s.count(name)
+}
+
+// sendRaw sends an encoded gs command to a player's client.
+func (s *Server) sendRaw(p *Player, data []byte) {
+	g := s.gateFor(p.GateID)
+	if g == nil {
+		return
+	}
+	_ = g.send(uproto.TypeS2CLineData, &uproto.C2SLineData{Roleid: p.RoleID, UclientSid: p.UclientSid, Data: data})
+}
+
+// watchers lists the ready players that see p.
+func (w *World) watchers(p *Player) []*Player {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []*Player
+	for id := range p.visible {
+		if o := w.players[id]; o != nil && o.ready {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func (w *World) isReady(p *Player) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return p.ready
+}
