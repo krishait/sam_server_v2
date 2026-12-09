@@ -152,8 +152,9 @@ func TestCombatSkillhost(t *testing.T) {
 		h, _ := s.combat.actor(monID)
 		t.Fatalf("monster not dead after 60 s, hp %d/%d, stats %v", h.hp, h.maxHP, s.Stats())
 	}
-	// Monsters do not attack yet, so the caster's own area skills must not
-	// touch it (gs TestEnchantRule / dofilter by affect_type).
+	// The monster AI does not run here (see npc_ai_test.go), so the caster's
+	// own area skills must not touch it (gs TestEnchantRule / dofilter by
+	// affect_type).
 	if a, _ := s.combat.actor(p.RoleID); a.hp < a.maxHP {
 		t.Fatalf("player hurt by own skills: hp %d/%d", a.hp, a.maxHP)
 	}

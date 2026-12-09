@@ -102,7 +102,7 @@ func (n *npcSystem) moveTick() map[int64][]npcMoveMsg {
 	moved := map[int64][]npcMoveMsg{}
 	for _, w := range n.worlds {
 		for _, o := range w.npcs {
-			if !o.mv.on {
+			if !o.mv.on || o.ai != nil { // fighting: npc_ai.go
 				continue
 			}
 			if msgs := n.npcBeat(w, o, watched[o.ID]); len(msgs) > 0 {
@@ -247,6 +247,7 @@ func (s *Server) startNPCMoves() {
 	}
 	stop := make(chan struct{})
 	s.npcs.stop = stop
+	s.startNPCAI(stop) // npc_ai.go
 	go func() {
 		t := time.NewTicker(npcHeartbeat)
 		defer t.Stop()

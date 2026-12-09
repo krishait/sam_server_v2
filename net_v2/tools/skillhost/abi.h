@@ -134,6 +134,7 @@ class SkillInterface {
   void Heartbeat(ObjectInterface, unsigned int);
   int GetSkillLevel(uint16_t) const;
   float GetSkillRange(uint16_t, ObjectInterface);
+  float NpcCastRange(uint16_t, ObjectInterface, int);
   static char GetType(uint16_t);
   static bool IsInstant(uint16_t);
   bool IsCasting() const;
@@ -172,6 +173,7 @@ class ObjectInterface {
   UESKILL::SkillInterface& GetSkillInterface();
   active_prop& GetProperty();
   const Vector3& GetPos();
+  int GetDiversePrayTime(unsigned char) const;
   const XID& GetSelfID();
   const XID& GetID() const;
   int GetLevel();

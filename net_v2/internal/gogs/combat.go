@@ -419,12 +419,18 @@ func (c *combatSys) onEvent(e skillEvent) {
 		}
 		c.mu.Lock()
 		a := c.actors[id]
+		dmg := int32(0)
 		if a != nil {
+			if a.known {
+				dmg = a.hp - hp
+			}
 			a.hp, a.maxHP, a.known = hp, maxHP, true
 		}
 		c.mu.Unlock()
-		_ = attacker
 		s.onHP(id)
+		if isNPCID(id) && attacker != 0 && !isNPCID(attacker) && hp < maxHP {
+			s.npcHurt(id, attacker, dmg) // npc_ai.go
+		}
 	case 0x84:
 		id, killer := r.i64(), r.i64()
 		if r.bad {
@@ -447,6 +453,11 @@ func (c *combatSys) onEvent(e skillEvent) {
 		}
 		c.mu.Unlock()
 		s.onHP(id)
+	case 0x86: // NPC normal attack range
+		id, rng := r.i64(), r.f32()
+		if !r.bad {
+			s.npcs.setAtkRange(id, rng)
+		}
 	}
 }
 

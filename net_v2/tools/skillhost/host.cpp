@@ -137,6 +137,9 @@ struct ActiveImpl {
   bool npc = false;
   bool monster = false;  // NPC that players may attack
   int tid = 0;
+  uint16_t atkSkill = 0;   // NPC: MONSTER_CONFIG id_normal_attack (NPCTemplate normal_attack[0], level 1)
+  float atkRange = 0;      // SkillInterface::NpcCastRange of it
+  int pray[4] = {};        // NPC: MONSTER_CONFIG diverse_pray_time (normal attack perform times)
   bool dead = false;
   uint64_t combatUntil = 0;   // ms; gs combat timer: 10 heartbeats after a hit given or taken
   int sentHP = -1, sentMP = -1;  // last values sent to gogs
@@ -252,6 +255,8 @@ bool ObjectInterface::IsDead() { return A->dead || A->hp() <= 0; }
 bool ObjectInterface::IsPlayerClass() const { return !A->npc; }
 bool ObjectInterface::IsNpcClass() const { return A->npc; }
 bool ObjectInterface::IsPetClass() const { return false; }
+// gs: NPCImpl::GetDiversePrayTime for NPCs (i <= 3), else 0
+int ObjectInterface::GetDiversePrayTime(unsigned char i) const { return A->npc && i <= 3 ? A->pray[i] : 0; }
 unsigned int ObjectInterface::GetWorldID() { return A->world; }
 float ObjectInterface::GetBodySize() { return *(float*)(A->prop + 4640) > 0 ? *(float*)(A->prop + 4640) : 0.5f; }
 float ObjectInterface::GetCollideRadius() { return GetBodySize(); }
@@ -722,11 +727,26 @@ static void opAddNPC(In& in) {
   a->world = world; a->pos = pos; setDir(a, dir);
   a->level() = level;
   memcpy(a->base(), ext, std::min<int>(elen, 364));
+  // optional tail: normal attack skill, passive skill and its level
+  int atk = 0, passive = 0, passiveLvl = 0;
+  if (in.off + 12 <= in.n) { atk = in.get<int32_t>(); passive = in.get<int32_t>(); passiveLvl = in.get<int32_t>(); }
+  int pray[4] = {};
+  if (in.off + 16 <= in.n) for (int& v : pray) v = in.get<int32_t>();
   *(float*)(a->prop + 4804) = 20.f;
   updateProps(a);
   a->hp() = hp > 0 ? std::min(hp, a->maxHP()) : a->maxHP();
   a->mp() = a->maxMP();
   g_actors[id] = a;
+  memcpy(a->pray, pray, sizeof pray);
+  ObjectInterface oi(a);
+  if (passive > 0) a->skill.NpcLearnSkill((uint16_t)passive, oi, passiveLvl > 0 ? passiveLvl : 1);  // NPCSpawner::CreateMobBase
+  if (atk > 0) {
+    a->atkSkill = (uint16_t)atk;
+    a->atkRange = a->skill.NpcCastRange(a->atkSkill, oi, 1);  // ActiveImpl::NPCSkillRange(id, level 1)
+    Out o;
+    o.i64(id).f32(a->atkRange);
+    sendFrame(0x86, o);  // gogs chases up to this range
+  }
   LOGV("skillhost: npc %lld tid %d level %d hp %d/%d\n", (long long)id, tid, level, a->hp(), a->maxHP());
 }
 
@@ -818,6 +838,28 @@ static void handle(uint8_t op, In& in) {
         ObjectInterface oi(a);
         a->skill.EventReset(oi);
         sendProps(a);
+      }
+      break;
+    }
+    case 0x0A: {  // NPC attacks its target with its normal attack (NPCSkillSession)
+      int64_t id = in.get<int64_t>(), t = in.get<int64_t>();
+      ActiveImpl* a = findID(id);
+      ActiveImpl* ta = findID(t);
+      if (in.bad || !a || !ta || a->dead || ta->dead || !a->atkSkill || a->cast.on) break;
+      a->target = ta->id;
+      SKILL::Data d;
+      memset(&d, 0, sizeof d);
+      d.id = a->atkSkill;
+      d.level = 1;
+      d.target = ta->id;
+      d.pos = ta->pos;
+      d.pos2 = ta->pos;
+      if (UESKILL::SkillInterface::IsInstant(d.id)) {
+        ObjectInterface oi(a);
+        int r = a->skill.InstantSkill(d, oi);
+        LOGV("skillhost: npc %lld instant %u -> %d\n", (long long)id, d.id, r);
+      } else {
+        startCast(a, d);
       }
       break;
     }

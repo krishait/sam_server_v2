@@ -47,6 +47,8 @@ type npcCombat struct {
 	tmpl    npcTmpl
 	corpse  time.Duration
 	refresh time.Duration
+
+	atkRange float32 // npc_ai.go: normal attack range from skillhost
 }
 
 // spawnInfo keeps what the respawn needs. Caller holds n.mu.
@@ -170,6 +172,7 @@ func (s *Server) syncNPCs(p *Player) {
 			w := &skillW{}
 			w.i64(o.ID).i32(o.World).f32(o.X).f32(o.Y).f32(o.Z).u8(o.Dir).i32(int32(o.TID)).u8(o.Level).
 				i32(cb.hp).u8(1).u16(uint16(len(ext))).raw(ext)
+			npcAddTail(w, cb.raw) // npc_ai.go
 			adds = append(adds, w)
 			added = append(added, o.ID)
 			cb.reg = true

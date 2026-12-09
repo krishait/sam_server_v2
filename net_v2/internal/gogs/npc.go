@@ -66,6 +66,7 @@ type NPC struct {
 
 	mv npcMover  // npc_move.go: wandering around the spawn point
 	cb npcCombat // npc_combat.go: HP, death and respawn
+	ai *npcAI    // npc_ai.go: the fight, nil when idle
 }
 
 type npcTmpl struct {
