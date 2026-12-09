@@ -117,3 +117,17 @@ gs_data_root: /data/server2/config         # data_base.bytes і папки ка�
 Окремий ключ у `gogs.yaml` не потрібен: досить `gs_conf` (і `gs_data_root`). У лозі: `transport: N worlds in gs.conf, M landing points in ...` при старті та `role R transport world A -> B point P (x, y, z)` на кожен перехід. Статус лічить `transport.ok` і `transport.refused`.
 
 Тест на справжніх даних: `GOGS_GS_CONF=.../server2/game/gs.conf GOGS_GS_DATA=.../server2/config go test ./internal/gogs/ -run TransportRealData -v`.
+
+### NPC і монстри, етап 2: блукання (2026-12-09, `internal/gogs/npc_move.go`)
+
+NPC і монстри ходять навколо місця появи так само, як у C++ gs (AIPolicy, RestTask, NPCCruiseSession):
+
+- Блукають лише ті, у кого в MONSTER_CONFIG `patroll_mode` ≠ 0 (сервісний NPC бере монстра з `id_src_monster` NPC_CONFIG). Решта стоїть на місці, як і в оригіналі, поки немає бою. На даних сервера 2 блукають 53 зі 176 у j2, 22 з 232 у j3 і 1 з 66 у j7.
+- Радіус — `patroll_range` (4 м, якщо там не більше 0.1), швидкість — `walk_speed` м/с. NPC з нульовою швидкістю не ходять.
+- Серцебиття раз на секунду. NPC рухається, лише коли його бачить хоч один гравець. Лічильник `cruise_timer` (0..31) дозволяє прогулянку, коли доходить до 0 або 15, тобто приблизно раз на 16 с. Прогулянка: випадкова точка (цілі метри) у квадраті «місце появи ± радіус», крок `walk_speed` метрів за секунду, не більше 8 кроків. Після кожної прогулянки з імовірністю 10% одразу починається ще одна.
+- Клієнт отримує `object_move` {id, x, y, z, flags, use_time, speed, face_dir} на кожен крок: перший крок має `use_time` 0 і прапор 0x10, далі `use_time` 1000. Зупинка — `object_move` з прапором 0x20. `speed` = `walk_speed` × 256.
+- Висота: рельєф (`heightmap.bytes`) + `fOffsetTrn` генератора для NPC, поставлених на рельєф. Інші NPC зберігають висоту появи (навмешу в gogs немає).
+
+Ще не зроблено: маршрути генераторів objgen (`bezier.bytes`, близько 20 генераторів на карту), бій, смерть і поява знову.
+
+Тест на справжніх даних: `GOGS_GS_CONF=... GOGS_GS_DATA=... GOGS_GS_EXT=... go test ./internal/gogs/ -run WanderRealData -v`.

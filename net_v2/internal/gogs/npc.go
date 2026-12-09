@@ -41,8 +41,9 @@ import (
 // the ones that go out of it; select_target is answered with select_target
 // and npc_info_00 (hp from the template: hp * hp_factor, at least hp_min).
 //
-// Not done yet: monster packages (npc type 0), timed controllers, movement,
-// combat, death and respawn, NPC services (talk, shops, tasks).
+// Movement (wandering) is in npc_move.go. Not done yet: monster packages
+// (npc type 0), timed controllers, paths (bezier.bytes), combat, death and
+// respawn, NPC services (talk, shops, tasks).
 
 const npcInfoBatch = 64 // NPCs per npc_info_list
 
@@ -62,6 +63,8 @@ type NPC struct {
 	Service bool // service NPC (NPC_CONFIG), not a monster
 	AreaID  int32
 	cell    cellKey
+
+	mv npcMover // npc_move.go: wandering around the spawn point
 }
 
 type npcTmpl struct {
@@ -71,6 +74,10 @@ type npcTmpl struct {
 	faction              uint32
 	hp                   int32
 	strongMin, strongMax float32
+
+	patrol      bool    // patroll_mode != 0: wanders around its spawn point
+	patrolRange float32 // patroll_range (4 when not above 0.1)
+	walkSpeed   float32 // walk_speed, m/s
 }
 
 type npcWorld struct {
@@ -95,6 +102,7 @@ type npcSystem struct {
 	worlds   map[int32]*npcWorld
 	seen     map[int64]map[int64]bool // role -> NPC ids the client has
 	rnd      *rand.Rand
+	stop     chan struct{} // npc_move.go heartbeat
 }
 
 // newNPCSystem reads gs.conf (and the line's extN.conf). It returns nil
@@ -213,6 +221,7 @@ func (n *npcSystem) tmpl(tid uint32, service bool) npcTmpl {
 		if a, b := float32(f("strong_min")), float32(f("strong_max")); a > 0 && b >= a {
 			t.strongMin, t.strongMax = a, b
 		}
+		t.setMove(i("patroll_mode"), f("patroll_range"), f("walk_speed")) // npc_move.go
 	}
 	n.tmpls[key] = t
 	return t
@@ -291,12 +300,13 @@ func (n *npcSystem) spawnAll(w *npcWorld, g *gamedata.ObjGen) {
 			}
 			for i := uint32(0); i < gen.Num; i++ {
 				index++
-				x, y, z := n.genPos(w, &a, gen.OffsetTerrain)
+				x, y, z, onTerrain := n.genPos(w, &a, gen.OffsetTerrain)
 				npc := &NPC{ID: npcID(w.tid, index), TID: gen.TID, World: w.tid, X: x, Y: y, Z: z, Dir: dir,
 					Seed: uint16(n.rnd.Intn(1 << 16)), Level: t.level, Faction: t.faction, Stand: a.Stand,
 					MaxHP: t.hp, Service: t.service, AreaID: a.ID,
 					Strong: t.strongMin + (t.strongMax-t.strongMin)*n.rnd.Float32()}
 				npc.cell = cellKey{world: w.tid, cx: int32(math.Floor(float64(x / n.radius))), cz: int32(math.Floor(float64(z / n.radius)))}
+				n.initMover(npc, t, onTerrain, gen.OffsetTerrain) // npc_move.go
 				w.npcs[npc.ID] = npc
 				w.cells[npc.cell] = append(w.cells[npc.cell], npc)
 			}
@@ -305,7 +315,8 @@ func (n *npcSystem) spawnAll(w *npcWorld, g *gamedata.ObjGen) {
 }
 
 // genPos is BaseSpawner's position generator for one NPC of an area.
-func (n *npcSystem) genPos(w *npcWorld, a *gamedata.NPCArea, offset float32) (x, y, z float32) {
+// onTerrain: y is the terrain height (+ offset), so moves follow the terrain.
+func (n *npcSystem) genPos(w *npcWorld, a *gamedata.NPCArea, offset float32) (x, y, z float32, onTerrain bool) {
 	rnd := func(c, e float32) float32 {
 		if e <= 0 {
 			return c
@@ -314,13 +325,13 @@ func (n *npcSystem) genPos(w *npcWorld, a *gamedata.NPCArea, offset float32) (x,
 	}
 	x, y, z = rnd(a.Pos[0], a.Ext[0]), a.Pos[1], rnd(a.Pos[2], a.Ext[2])
 	if a.Type == 1 { // BoxPosGen
-		return x, rnd(a.Pos[1], a.Ext[1]), z
+		return x, rnd(a.Pos[1], a.Ext[1]), z, false
 	}
 	if a.Ext[0] <= 0 && a.Ext[2] <= 0 {
 		return // a point: the designer's height
 	}
 	if h, ok := w.terrain.HeightAt(x, z); ok {
-		y = h + offset
+		y, onTerrain = h+offset, true
 	}
 	return
 }

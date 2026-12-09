@@ -122,10 +122,12 @@ func (s *Server) Start() {
 	for _, g := range s.gates {
 		g.start()
 	}
+	s.startNPCMoves() // npc_move.go
 }
 
 // Close drops all links.
 func (s *Server) Close() {
+	s.stopNPCMoves()
 	for _, g := range s.gates {
 		g.close()
 	}
