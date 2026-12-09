@@ -92,6 +92,7 @@ type Server struct {
 
 	combat *combatSys // combat.go (nil = no combat)
 	mounts mountTable // mount.go
+	bags   bagTable   // inventory.go
 }
 
 // New makes a line; Start connects it.
@@ -245,6 +246,9 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 
 func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	re := &uproto.PlayerLoginRe{Roleid: m.Roleid, SrcLineID: s.cfg.LineID, UclientSid: m.UclientSid, GateID: m.GateID, Flag: m.Flag}
+	if s.world.Get(m.Roleid) != nil {
+		s.leave(m.Roleid) // relogin: drop (and save) the old copy before the role is read
+	}
 	info, err := s.getRole(m.Roleid)
 	if err != nil {
 		log.Printf("gogs: login role=%d: %v", m.Roleid, err)
@@ -256,9 +260,6 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 		re.Result = 2
 		_ = s.ctrl.send(uproto.TypePlayerLoginRe, re)
 		return
-	}
-	if s.world.Get(m.Roleid) != nil {
-		s.leave(m.Roleid) // relogin: drop the old copy first
 	}
 	d := &info.Detail
 	p := &Player{RoleID: m.Roleid, GateID: m.GateID, UclientSid: m.UclientSid, Name: info.Rolename,
@@ -302,6 +303,7 @@ func (s *Server) leave(roleID int64) {
 		}
 	}
 	s.mountLeave(roleID)
+	s.invLeave(roleID)
 	log.Printf("gogs: role %d left", roleID)
 }
 
@@ -313,7 +315,7 @@ func (s *Server) getRole(roleID int64) (*roleData, error) {
 	if s.db == nil {
 		return nil, fmt.Errorf("no db configured")
 	}
-	res, err := s.db.call(uproto.TypeGetRole, &uproto.GetRoleReq{Key: uproto.RoleId{Id: roleID}, DataMask: 0x08, LineId: s.cfg.LineID}, s.cfg.RPCTimeout)
+	res, err := s.db.call(uproto.TypeGetRole, &uproto.GetRoleReq{Key: uproto.RoleId{Id: roleID}, DataMask: 0x09, LineId: s.cfg.LineID}, s.cfg.RPCTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -327,8 +329,9 @@ func (s *Server) getRole(roleID int64) (*roleData, error) {
 	return &r.Value, nil
 }
 
-// putRole saves the role as GetRole returned it with the new position. Bag
-// and task are not sent (DataMask 0), so only base/detail are written.
+// putRole saves the role as GetRole returned it with the new position. The
+// bag goes only when it changed (inventory.go sets DataMask 0x01); task is
+// never sent, so otherwise only base/detail are written.
 func (s *Server) putRole(p *Player) error {
 	if s.db == nil || p.info == nil {
 		return nil
@@ -337,6 +340,7 @@ func (s *Server) putRole(p *Player) error {
 	v.DataMask = 0
 	v.Detail.WorldTid, v.Detail.Posx, v.Detail.Posy, v.Detail.Posz, v.Detail.Dir = p.WorldTid, p.X, p.Y, p.Z, p.Dir
 	v.Detail.MountData = s.mountSave(p, v.Detail.MountData) // mount.go
+	s.invSave(p, &v)                                        // inventory.go: bag only when it changed
 	res, err := s.db.call(uproto.TypePutRole, &uproto.PutRoleReq{Key: uproto.RoleId{Id: p.RoleID}, LineId: s.cfg.LineID, Value: v}, s.cfg.RPCTimeout)
 	if err != nil {
 		return err
@@ -476,10 +480,11 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.refreshNPCs(p)
 	case "get_all_data":
 		s.sendSelf(p)
+		s.invAllData(p, m.Data) // inventory.go
 	case "transport":
 		s.handleTransport(p, msg.Fields) // transport.go
 	default:
-		if !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // mount.go, combat.go
+		if !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}
