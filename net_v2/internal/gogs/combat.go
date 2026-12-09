@@ -272,7 +272,7 @@ func (s *Server) selfState(p *Player) map[string]any {
 			st |= 1
 		}
 	}
-	return map[string]any{"state": st}
+	return s.addMountState(p, map[string]any{"state": st}) // mount.go
 }
 
 // handleCombatCmd takes the client commands of fights; false = not one

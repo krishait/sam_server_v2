@@ -91,6 +91,7 @@ type Server struct {
 	trans *transportSys // transport.go (nil = moves between locations refused)
 
 	combat *combatSys // combat.go (nil = no combat)
+	mounts mountTable // mount.go
 }
 
 // New makes a line; Start connects it.
@@ -300,6 +301,7 @@ func (s *Server) leave(roleID int64) {
 			log.Printf("gogs: save role=%d: %v", roleID, err)
 		}
 	}
+	s.mountLeave(roleID)
 	log.Printf("gogs: role %d left", roleID)
 }
 
@@ -334,6 +336,7 @@ func (s *Server) putRole(p *Player) error {
 	v := *p.info
 	v.DataMask = 0
 	v.Detail.WorldTid, v.Detail.Posx, v.Detail.Posy, v.Detail.Posz, v.Detail.Dir = p.WorldTid, p.X, p.Y, p.Z, p.Dir
+	v.Detail.MountData = s.mountSave(p, v.Detail.MountData) // mount.go
 	res, err := s.db.call(uproto.TypePutRole, &uproto.PutRoleReq{Key: uproto.RoleId{Id: p.RoleID}, LineId: s.cfg.LineID, Value: v}, s.cfg.RPCTimeout)
 	if err != nil {
 		return err
@@ -407,7 +410,8 @@ func (s *Server) sendCmd(p *Player, name string, vals map[string]any) {
 
 func (s *Server) playerInfo(pp *Player) map[string]any {
 	p := s.world.snap(pp)
-	return map[string]any{"cid": p.RoleID, "x": p.X, "y": p.Y, "z": p.Z, "dir": p.Dir, "profession": p.Prof, "level": p.Level, "faction": playerFaction}
+	return map[string]any{"cid": p.RoleID, "x": p.X, "y": p.Y, "z": p.Z, "dir": p.Dir, "profession": p.Prof, "level": p.Level, "faction": playerFaction,
+		"infoState": s.otherState(pp)} // mount.go
 }
 
 func (s *Server) sendSelf(pp *Player) {
@@ -475,7 +479,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "transport":
 		s.handleTransport(p, msg.Fields) // transport.go
 	default:
-		if !s.handleCombatCmd(p, name, msg.Fields) { // combat.go
+		if !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

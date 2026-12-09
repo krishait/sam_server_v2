@@ -167,3 +167,15 @@ skill_host: 127.0.0.1:29900   # порожньо = бою немає
 Статус лічить `combat.npc_registered`, `combat.npc_dead`, `combat.npc_respawn`, `combat.no_skillhost` і кожен пакет від skillhost (`s2c.<назва>`).
 
 Збірка skillhost (на сервері або на будь-якому Linux з glibc ≥ 2.34): `LIBDIR=/data/server2/game sh tools/skillhost/build.sh` (потрібні g++, python3, binutils). Тест разом із gogs на справжніх даних: `GOGS_SKILLHOST=шлях/до/skillhost GOGS_GS_BIN=.../game/gs GOGS_GS_CONF=.../game/gs.conf GOGS_GS_DATA=.../config LD_LIBRARY_PATH=папка/з/libskill go test ./internal/gogs/ -run CombatSkillhost -v` (Linux).
+
+### Маунти: сісти і злізти (2026-12-09, `internal/gogs/mount.go`)
+
+Як в оригінальному gs (`PlayerImpl::DoMount`, `MountBuff`, `PlayerMount`):
+
+- Маунти ролі беруться з `RoleDetail.MountData` (формат `PlayerMount::Save`: версія 1, поточний маунт, маунт для перемикання, список {id, рівень, …}, маунти на час). Якщо роль прийшла з C++ лінії верхи, вона й тут верхи (`TryDoMount`).
+- `player_mount` (C2S 110): `oper` 0 — злізти, 1 — сісти (`mount_tid` 0 = маунт для перемикання; лише маунт, який є в ролі; мертвий не сідає), 2 — лише вибрати маунт для перемикання.
+- Відповідь `player_mounting` {гравець, маунт, рівень, тип 1, active 1} гравцю і всім навколо; злізти — маунт 0, рівень 0, тип 0.
+- `self_info` і `player_info` у `infoState` мають стан 0x2000 і `ridingLvl`, `idRiding`, `ridingType`, тож інші гравці бачать вершника, коли він з'являється поруч.
+- З `save_roles: true` поточний маунт записується назад у `MountData`, тож C++ лінія після повернення бачить те саме.
+
+Ще не зроблено: перевірки світу (заборона маунтів), бою і `forbid_mount`, `mount_info` після вибору маунта для перемикання, швидкість маунта (рух рахує клієнт), маунти на двох.

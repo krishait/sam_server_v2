@@ -1,0 +1,255 @@
+package gogs
+
+// Mounts: getting on and off (C2S player_mount 110).
+//
+// Original gs (player.cpp, player_misc.cpp):
+//   - The role keeps PlayerMount in RoleDetail.MountData (PlayerMount::Save,
+//     raw_wrapper, little endian): i32 version (1), i32 current mount, i32
+//     switch mount, i16 count, count x {i32 id, i32 level, i32 blessing,
+//     8 x i8 sublevels}, i16 count, count x {i32 id, i64 time} (time-limited).
+//   - Entering the world, PlayerImpl::TryDoMount rides the saved current
+//     mount again (DoMount(current, 1, false)).
+//   - PlayerController::CommandHandler player_mount -> DoMount(tid, oper, true):
+//     oper 0 gets off (BuffMan::RemoveBuff of the MountBuff), 1 gets on (tid 0
+//     = the switch mount; PlayerMount::CanMount: an owned mount), 2 only sets
+//     the switch mount (SetSwitchMount + SendAllMountInfo).
+//   - MountBuff::OnAttach -> ActiveMountState(id, level, false, 1, active):
+//     object state 0x2000, riding id/level/type 1 and Dispatcher::
+//     player_mounting(id, level, 1, active) to the player and everyone around.
+//     MountBuff::OnDetach -> DeactiveMountState: player_mounting(0, 0, 0, active).
+//   - Object info (self_info / player_info infoState) carries state 0x2000 with
+//     ridingLvl, idRiding, ridingType.
+//
+// Not done here: the checks of world limits, combat and forbid_mount, the mount
+// speed (movement is the client's), mount_info for oper 2, time limits.
+
+import (
+	"encoding/binary"
+	"sync"
+
+	"samnet/internal/gsproto"
+)
+
+const stateRiding = 0x2000 // object state: on a mount
+
+type mountItem struct {
+	id    int32
+	level int32
+}
+
+type mountData struct {
+	ok      bool
+	current int32
+	switch_ int32
+	items   []mountItem
+	timed   []int32
+}
+
+// parseMountData reads PlayerMount::Save; ok false when it does not fit.
+func parseMountData(b []byte) mountData {
+	var d mountData
+	off := 0
+	i32 := func() (int32, bool) {
+		if off+4 > len(b) {
+			return 0, false
+		}
+		v := int32(binary.LittleEndian.Uint32(b[off:]))
+		off += 4
+		return v, true
+	}
+	i16 := func() (int, bool) {
+		if off+2 > len(b) {
+			return 0, false
+		}
+		v := int(int16(binary.LittleEndian.Uint16(b[off:])))
+		off += 2
+		return v, true
+	}
+	ver, ok := i32()
+	if !ok || ver != 1 {
+		return d
+	}
+	if d.current, ok = i32(); !ok {
+		return d
+	}
+	if d.switch_, ok = i32(); !ok {
+		return d
+	}
+	n, ok := i16()
+	if !ok || n < 0 {
+		return d
+	}
+	for i := 0; i < n; i++ {
+		id, ok1 := i32()
+		lvl, ok2 := i32()
+		_, ok3 := i32() // blessing
+		if !ok1 || !ok2 || !ok3 || off+8 > len(b) {
+			return d
+		}
+		off += 8 // sublevels
+		d.items = append(d.items, mountItem{id: id, level: lvl})
+	}
+	if n, ok = i16(); ok && n > 0 {
+		for i := 0; i < n && off+12 <= len(b); i++ {
+			id, _ := i32()
+			off += 8
+			d.timed = append(d.timed, id)
+		}
+	}
+	d.ok = true
+	return d
+}
+
+// level of an owned mount; ok false if the role does not have it.
+func (d *mountData) level(tid int32) (int32, bool) {
+	for _, it := range d.items {
+		if it.id == tid {
+			return it.level, true
+		}
+	}
+	for _, id := range d.timed {
+		if id == tid {
+			return 0, true
+		}
+	}
+	return 0, false
+}
+
+type mountState struct {
+	data  mountData
+	id    int32 // riding now (0 = on foot)
+	level int32
+}
+
+type mountTable struct {
+	mu sync.Mutex
+	m  map[int64]*mountState
+}
+
+// mountOf returns the role's mount state, made from MountData the first time
+// (TryDoMount: the saved current mount is ridden again).
+func (s *Server) mountOf(p *Player) *mountState {
+	t := &s.mounts
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.m == nil {
+		t.m = map[int64]*mountState{}
+	}
+	if m := t.m[p.RoleID]; m != nil {
+		return m
+	}
+	m := &mountState{}
+	if p.info != nil {
+		m.data = parseMountData(p.info.Detail.MountData)
+	}
+	if m.data.current != 0 {
+		if lvl, ok := m.data.level(m.data.current); ok {
+			m.id, m.level = m.data.current, lvl
+		}
+	}
+	t.m[p.RoleID] = m
+	return m
+}
+
+func (s *Server) mountLeave(roleID int64) {
+	s.mounts.mu.Lock()
+	delete(s.mounts.m, roleID)
+	s.mounts.mu.Unlock()
+}
+
+// riding returns the mount the role rides now (0 = none).
+func (s *Server) riding(p *Player) (id, level int32) {
+	m := s.mountOf(p)
+	s.mounts.mu.Lock()
+	defer s.mounts.mu.Unlock()
+	return m.id, m.level
+}
+
+// addMountState adds state 0x2000 and the riding fields to an infoState map.
+func (s *Server) addMountState(p *Player, st map[string]any) map[string]any {
+	id, lvl := s.riding(p)
+	if id == 0 {
+		return st
+	}
+	v, _ := st["state"].(uint64)
+	st["state"] = v | stateRiding
+	st["ridingLvl"], st["idRiding"], st["ridingType"] = int8(lvl), id, int8(1)
+	return st
+}
+
+// otherState is infoState in player_info for the others.
+func (s *Server) otherState(p *Player) map[string]any {
+	return s.addMountState(p, map[string]any{"state": uint64(0)})
+}
+
+// handleMountCmd takes player_mount; false = not a mount command.
+func (s *Server) handleMountCmd(p *Player, name string, f gsproto.Obj) bool {
+	if name != "player_mount" {
+		return false
+	}
+	tid, _ := f.Int("mount_tid")
+	oper, _ := f.Int("oper")
+	m := s.mountOf(p)
+	dead := s.isDead(p)
+	s.mounts.mu.Lock()
+	var send bool
+	var id, lvl int32
+	switch oper {
+	case 0: // get off
+		if m.id != 0 {
+			m.id, m.level = 0, 0
+			send = true
+		}
+	case 1: // get on
+		t := int32(tid)
+		if t == 0 {
+			t = m.data.switch_
+		}
+		if l, ok := m.data.level(t); ok && t != 0 && !dead {
+			m.id, m.level = t, l
+			id, lvl, send = t, l, true
+		}
+	case 2: // switch mount
+		if _, ok := m.data.level(int32(tid)); ok || tid == 0 {
+			m.data.switch_ = int32(tid)
+		}
+	}
+	s.mounts.mu.Unlock()
+	s.count("mount." + map[bool]string{true: "ok", false: "refused"}[send || oper == 2])
+	if !send {
+		return true
+	}
+	var typ int8
+	if id != 0 {
+		typ = 1
+	}
+	pkt := map[string]any{"tid": p.RoleID, "mountID": id, "level": uint8(lvl), "type": uint8(typ), "active": uint8(1)}
+	s.sendCmd(p, "player_mounting", pkt)
+	for _, o := range s.world.watchers(p) {
+		s.sendCmd(o, "player_mounting", pkt)
+	}
+	return true
+}
+
+func (s *Server) isDead(p *Player) bool {
+	if s.combat == nil {
+		return false
+	}
+	a, ok := s.combat.actor(p.RoleID)
+	return ok && a.dead
+}
+
+// mountSave writes the current mount into MountData for PutRole (offset 4,
+// PlayerMount::_current_mount), so the C++ lines ride it again.
+func (s *Server) mountSave(p *Player, b []byte) []byte {
+	s.mounts.mu.Lock()
+	defer s.mounts.mu.Unlock()
+	m := s.mounts.m[p.RoleID]
+	if m == nil || !m.data.ok || len(b) < 12 {
+		return b
+	}
+	out := append([]byte(nil), b...)
+	binary.LittleEndian.PutUint32(out[4:], uint32(m.id))
+	binary.LittleEndian.PutUint32(out[8:], uint32(m.data.switch_))
+	return out
+}
