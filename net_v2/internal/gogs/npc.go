@@ -105,6 +105,7 @@ type npcSystem struct {
 	seen     map[int64]map[int64]bool // role -> NPC ids the client has
 	rnd      *rand.Rand
 	stop     chan struct{} // npc_move.go heartbeat
+	ext      *npcExt       // npc_policy.go: policies, scene data, aggro events
 }
 
 // newNPCSystem reads gs.conf (and the line's extN.conf). It returns nil
@@ -174,6 +175,7 @@ func loadNPCSystem(cfg Config) (*npcSystem, error) {
 		}
 	}
 	log.Printf("gogs: NPC data: %d worlds in %s, data_base %s, %d controllers off", len(n.paths), root, filepath.Join(dataPath, base), len(n.disabled))
+	n.ext = newNPCExt(loadAIPolicies(filepath.Join(dataPath, "script")))
 	return n, nil
 }
 

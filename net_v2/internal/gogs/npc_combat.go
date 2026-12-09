@@ -172,7 +172,7 @@ func (s *Server) syncNPCs(p *Player) {
 			w := &skillW{}
 			w.i64(o.ID).i32(o.World).f32(o.X).f32(o.Y).f32(o.Z).u8(o.Dir).i32(int32(o.TID)).u8(o.Level).
 				i32(cb.hp).u8(1).u16(uint16(len(ext))).raw(ext)
-			npcAddTail(w, cb.raw) // npc_ai.go
+			npcAddTail(w, cb.raw, o.Strong) // npc_ai.go
 			adds = append(adds, w)
 			added = append(added, o.ID)
 			cb.reg = true
@@ -213,6 +213,9 @@ func (s *Server) npcDie(id, killer int64) {
 	}
 	o.cb.dead, o.cb.hp = true, 0
 	o.mv.on, o.mv.cruising = false, false
+	w, _ := n.find(id)
+	n.polDeath(w, o) // npc_policy.go
+	o.ai = nil
 	corpse := o.cb.corpse
 	n.mu.Unlock()
 	pkt := map[string]any{"idNPC": id, "idKiller": killer, "knockBack": 0, "corpse_delay": b2i(corpse > 0), "damage_type": 0}

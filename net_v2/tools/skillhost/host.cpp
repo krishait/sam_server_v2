@@ -140,6 +140,7 @@ struct ActiveImpl {
   uint16_t atkSkill = 0;   // NPC: MONSTER_CONFIG id_normal_attack (NPCTemplate normal_attack[0], level 1)
   float atkRange = 0;      // SkillInterface::NpcCastRange of it
   int pray[4] = {};        // NPC: MONSTER_CONFIG diverse_pray_time (normal attack perform times)
+  float body = 0;          // gs Object body size: NPC MONSTER_CONFIG size * strong factor, player 0
   bool dead = false;
   uint64_t combatUntil = 0;   // ms; gs combat timer: 10 heartbeats after a hit given or taken
   int sentHP = -1, sentMP = -1;  // last values sent to gogs
@@ -257,8 +258,32 @@ bool ObjectInterface::IsNpcClass() const { return A->npc; }
 bool ObjectInterface::IsPetClass() const { return false; }
 // gs: NPCImpl::GetDiversePrayTime for NPCs (i <= 3), else 0
 int ObjectInterface::GetDiversePrayTime(unsigned char i) const { return A->npc && i <= 3 ? A->pray[i] : 0; }
+// Aggro (gogs keeps the aggro lists). SkillInterface::BeAttacked (damage) and
+// BeCursed (debuffs) call AddAggro on the one hit: gs NPCImpl::AddNPCAggro
+// adds it (delay ignored), PlayerImpl::AddNPCAggro does nothing.
+// BeBlessed (heals, buffs) calls AddAggroToEnemy on the one helped: gs
+// PlayerImpl sends the rage to every NPC that fights it. Taunt::TakeEffect
+// calls BeTaunted (seconds) on the one taunted.
+void ObjectInterface::AddAggro(const XID& who, int rage, int) {
+  if (!rage || !A->npc || !who.id) return;
+  Out o;
+  o.i64(A->id.id).i64(who.id).i32(rage);
+  sendFrame(0x87, o);
+}
+void ObjectInterface::AddAggroToEnemy(const XID& who, int rage) {
+  if (rage <= 0 || A->npc || !who.id) return;
+  Out o;
+  o.i64(A->id.id).i64(who.id).i32(rage);
+  sendFrame(0x88, o);
+}
+void ObjectInterface::BeTaunted(const XID& who, int sec) {
+  if (!A->npc || !who.id) return;
+  Out o;
+  o.i64(A->id.id).i64(who.id).i32(sec);
+  sendFrame(0x89, o);
+}
 unsigned int ObjectInterface::GetWorldID() { return A->world; }
-float ObjectInterface::GetBodySize() { return *(float*)(A->prop + 4640) > 0 ? *(float*)(A->prop + 4640) : 0.5f; }
+float ObjectInterface::GetBodySize() { return A->body; }
 float ObjectInterface::GetCollideRadius() { return GetBodySize(); }
 bool ObjectInterface::QueryObject(const XID& x, unsigned int& w, Vector3& p, float& body, int& state) {
   ActiveImpl* t = find(x);
@@ -267,8 +292,7 @@ bool ObjectInterface::QueryObject(const XID& x, unsigned int& w, Vector3& p, flo
     return false;
   }
   // Game::object_info: world_id, pos, body_size, state (MakeObjectInfo: 2 = zombie, else 1)
-  float bs = *(float*)(t->prop + 4640);
-  w = t->world; p = t->pos; body = bs > 0 ? bs : 0.5f; state = t->dead ? 2 : 1;
+  w = t->world; p = t->pos; body = t->body; state = t->dead ? 2 : 1;
   return true;
 }
 bool ObjectInterface::QueryObjectPosition(const XID& x, Vector3& p) const {
@@ -541,11 +565,11 @@ static void runOnce(ActiveImpl* a) {
   endCast(a);
 }
 
-static void startCast(ActiveImpl* a, SKILL::Data d) {
-  if (a->dead) return;
+static int startCast(ActiveImpl* a, SKILL::Data d) {
+  if (a->dead) return -1;
   if (a->cast.on) {  // gs queues the next session behind the running one
     if (a->queued.size() < 2) a->queued.push_back(d);
-    return;
+    return 0;
   }
   ObjectInterface oi(a);
   char r = a->skill.PrepareSkill(d, oi);
@@ -554,7 +578,7 @@ static void startCast(ActiveImpl* a, SKILL::Data d) {
   LOGV("skillhost: %lld cast %u lvl %d -> %d (%d,%d)\n", (long long)a->id.id, d.id, d.level, r, x, y);
   if (r != 0) {
     sendCastError(a, d, r);
-    return;
+    return r;
   }
   Cast& c = a->cast;
   c.on = true;
@@ -563,11 +587,12 @@ static void startCast(ActiveImpl* a, SKILL::Data d) {
     c.next = 0;
     runOnce(a);
     if (c.on) endCast(a);
-    return;
+    return 0;
   }
   c.due = g_now + x;
   c.next = y;
   c.period = x;
+  return 0;
 }
 
 static void endCast(ActiveImpl* a) {
@@ -732,12 +757,15 @@ static void opAddNPC(In& in) {
   if (in.off + 12 <= in.n) { atk = in.get<int32_t>(); passive = in.get<int32_t>(); passiveLvl = in.get<int32_t>(); }
   int pray[4] = {};
   if (in.off + 16 <= in.n) for (int& v : pray) v = in.get<int32_t>();
+  float body = 0;
+  if (in.off + 4 <= in.n) body = in.get<float>();
   *(float*)(a->prop + 4804) = 20.f;
   updateProps(a);
   a->hp() = hp > 0 ? std::min(hp, a->maxHP()) : a->maxHP();
   a->mp() = a->maxMP();
   g_actors[id] = a;
   memcpy(a->pray, pray, sizeof pray);
+  a->body = body > 0 ? body : 0;
   ObjectInterface oi(a);
   if (passive > 0) a->skill.NpcLearnSkill((uint16_t)passive, oi, passiveLvl > 0 ? passiveLvl : 1);  // NPCSpawner::CreateMobBase
   if (atk > 0) {
@@ -861,6 +889,52 @@ static void handle(uint8_t op, In& in) {
       } else {
         startCast(a, d);
       }
+      break;
+    }
+    case 0x0B: {  // NPC casts a policy skill (ai_trigger op_skill -> SkillTask2 -> NPCSkillSession)
+      int64_t id = in.get<int64_t>(), t = in.get<int64_t>();
+      int skill = in.get<int32_t>(), level = in.get<int32_t>();
+      ActiveImpl* a = findID(id);
+      if (in.bad || !a) break;
+      ActiveImpl* ta = t == id ? a : findID(t);
+      Out o;
+      o.i64(id).i32(skill);
+      if (a->dead || !ta || ta->dead || skill <= 0 || skill > 0xffff) {
+        o.i32(-3).f32(0);
+        sendFrame(0x8A, o);
+        break;
+      }
+      if (level <= 0) level = 1;
+      ObjectInterface oi(a);
+      // ActiveImpl::NPCSkillRange: NpcCastRange + both bodies (SkillTask2 chases until then)
+      float range = a->skill.NpcCastRange((uint16_t)skill, oi, level) + a->body + (ta != a ? ta->body : 0);
+      if (ta != a) {
+        float dx = ta->pos.x - a->pos.x, dy = ta->pos.y - a->pos.y, dz = ta->pos.z - a->pos.z;
+        if (dx * dx + dy * dy + dz * dz > range * range) {
+          o.i32(-2).f32(range);
+          sendFrame(0x8A, o);
+          break;
+        }
+      }
+      if (a->cast.on) {
+        o.i32(-1).f32(range);
+        sendFrame(0x8A, o);
+        break;
+      }
+      a->target = ta->id;
+      SKILL::Data d;
+      memset(&d, 0, sizeof d);
+      d.id = (uint16_t)skill;
+      d.level = (short)level;
+      d.target = ta->id;
+      d.pos = ta->pos;
+      d.pos2 = ta->pos;
+      int r;
+      if (UESKILL::SkillInterface::IsInstant(d.id)) r = a->skill.InstantSkill(d, oi);
+      else r = startCast(a, d);
+      LOGV("skillhost: npc %lld policy skill %d lvl %d -> %lld: %d\n", (long long)id, skill, level, (long long)t, r);
+      o.i32(r).f32(range);
+      sendFrame(0x8A, o);
       break;
     }
     default: LOGI("skillhost: unknown op %u\n", op);

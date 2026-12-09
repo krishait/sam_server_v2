@@ -41,14 +41,33 @@ import (
 //   - With no aggro left the monster goes back (NPCAIWrapper::ReturnHome)
 //     and its idle AI (wandering) goes on.
 //
-// gogs has no body sizes: a target within the skill range + npcAIReach is
-// in range. The return gives full HP at once (skillhost op 0x09 ratio 1).
+// 2026-12-09 second step (bodies, aggro from skills, help, policies):
+//
+//   - Body size: gs Object body = MONSTER_CONFIG size (@36, NPCTemplate
+//     body_size) * strong factor, players 0. ActiveImpl::NPCSkillRange adds
+//     both bodies to the skill range; skillhost gets the body in the ADD_NPC
+//     tail (ObjectInterface::GetBodySize / QueryObject for libskill).
+//   - Aggro comes from libskill: SkillInterface::BeAttacked (damage) and
+//     BeCursed (debuffs) call ObjectInterface::AddAggro on the one hit
+//     (skillhost 0x87; NPCImpl::AddNPCAggro, players ignore it),
+//     BeBlessed (heals, buffs) calls AddAggroToEnemy on the one helped
+//     (0x88; PlayerImpl sends the rage to every NPC that fights the player),
+//     Taunt calls BeTaunted (0x89, seconds: the taunter is the target for
+//     that long). With an older skillhost the HP drop (0x83) is the aggro.
+//   - Help: NPCImpl::OnEnterCombat asks for help when MONSTER_CONFIG
+//     ask_help_mode (@244) is set: monsters within ask_help_range (@248)
+//     that can help (npc_policy.go askHelp) take its aggro. Trigger op 25
+//     does the same.
+//   - Skills besides the normal attack come from the trigger policy
+//     (npc_policy.go): a skill task runs to the skill's range and casts it
+//     (skillhost 0x0B, answer 0x8A); the normal attack waits meanwhile.
+//
+// The return gives full HP at once (skillhost op 0x09 ratio 1).
 
 const (
 	npcAIBeat         = 500 * time.Millisecond
-	npcAIReach        = 1.0 // added to the skill range (bodies)
-	npcAIDefaultRange = 3   // until skillhost tells the skill range
-	npcAIDefaultLeash = 40  // aggro_range / attack_follow_range of 0
+	npcAIDefaultRange = 3  // until skillhost tells the skill range
+	npcAIDefaultLeash = 40 // aggro_range / attack_follow_range of 0
 	npcAIHomeClose    = 0.5
 )
 
@@ -64,6 +83,20 @@ type npcAI struct {
 	moved     bool      // a move was sent since the last stop
 	target    int64     // current target
 	until     time.Time // aggro_time of the current target runs out
+
+	started    bool          // policy start-combat triggers ran
+	task       *npcSkillTask // policy skill to cast (SkillTask2)
+	taunt      int64         // BeTaunted: forced target until tauntUntil
+	tauntUntil time.Time
+}
+
+// npcSkillTask is SkillTask2: a policy skill on a target.
+type npcSkillTask struct {
+	skill, level int32
+	target       int64
+	rng          float32 // skillhost said: range with bodies (0 = not known yet)
+	sent         bool    // waiting for skillhost's answer (0x8A)
+	at           time.Time
 }
 
 // npcAIParams are the MONSTER_CONFIG values the fight needs.
@@ -78,6 +111,9 @@ type npcAIParams struct {
 	atk        int32
 	passive    int32
 	passiveLvl int32
+	size       float32 // body size before the strong factor
+	helpMode   uint32  // ask_help_mode
+	helpRange  float32
 }
 
 func npcAIParamsOf(raw []byte) npcAIParams {
@@ -87,7 +123,8 @@ func npcAIParamsOf(raw []byte) npcAIParams {
 	f := func(off int) float32 { return math.Float32frombits(le32(raw, off)) }
 	p := npcAIParams{aggressive: le32(raw, 240) != 0, sight: f(228), ignore: f(260), follow: f(264), run: f(296),
 		aggroTime: time.Duration(f(268) * float32(time.Second)),
-		atk:       int32(le32(raw, 704)), passive: int32(le32(raw, 1028)), passiveLvl: int32(le32(raw, 1032))}
+		atk:       int32(le32(raw, 704)), passive: int32(le32(raw, 1028)), passiveLvl: int32(le32(raw, 1032)),
+		size: f(36), helpMode: le32(raw, 244), helpRange: f(248)}
 	p.attacks = raw[1048] != 0 && p.atk > 0
 	if p.ignore <= 0 {
 		p.ignore = npcAIDefaultLeash
@@ -98,10 +135,22 @@ func npcAIParamsOf(raw []byte) npcAIParams {
 	return p
 }
 
+// npcBody is the gs body size: template size * strong factor.
+func npcBody(raw []byte, strong float32) float32 {
+	if strong <= 0 {
+		strong = 1
+	}
+	b := npcAIParamsOf(raw).size * strong
+	if b < 0 || b != b {
+		return 0
+	}
+	return b
+}
+
 // npcAddTail is what ADD_NPC carries after the base props: normal attack,
 // passive skill and its level, diverse_pray_time[4] (@708: the perform
-// times of the normal attack, gs NPCImpl::GetDiversePrayTime).
-func npcAddTail(w *skillW, raw []byte) {
+// times of the normal attack, gs NPCImpl::GetDiversePrayTime), body size.
+func npcAddTail(w *skillW, raw []byte, strong float32) {
 	p := npcAIParamsOf(raw)
 	atk := p.atk
 	if !p.attacks {
@@ -115,12 +164,14 @@ func npcAddTail(w *skillW, raw []byte) {
 		}
 		w.i32(v)
 	}
+	w.f32(npcBody(raw, strong))
 }
 
-// npcHurt: a player hit a monster for dmg (skillhost 0x83).
+// npcHurt: a player hit a monster for dmg (skillhost 0x83). Only with a
+// skillhost that does not send AddAggro (0x87).
 func (s *Server) npcHurt(id, role int64, dmg int32) {
 	n := s.npcs
-	if n == nil {
+	if n == nil || (n.ext != nil && n.ext.aggroEv.Load()) {
 		return
 	}
 	if dmg < 1 {
@@ -138,12 +189,25 @@ func (s *Server) npcHurt(id, role int64, dmg int32) {
 // holds n.mu.
 func (n *npcSystem) addAggro(o *NPC, role int64, rage int32, now time.Time) bool {
 	p := npcAIParamsOf(o.cb.raw)
-	if !p.attacks {
+	if !p.attacks || o.cb.dead || isNPCID(role) {
 		return false
 	}
+	if rage <= 0 { // less rage (AggroList::AddRage, at least 1 stays)
+		if o.ai != nil {
+			if r, ok := o.ai.aggro[role]; ok {
+				if r += rage; r < 1 {
+					r = 1
+				}
+				o.ai.aggro[role] = r
+			}
+		}
+		return false
+	}
+	start := false
 	if o.ai == nil {
 		o.ai = &npcAI{aggro: map[int64]int32{}, lastX: o.X, lastY: o.Y, lastZ: o.Z, moved: o.mv.moved}
 		o.mv.cruising, o.mv.rest = false, 0
+		start = true
 	}
 	if o.ai.returning {
 		return false
@@ -156,7 +220,64 @@ func (n *npcSystem) addAggro(o *NPC, role int64, rage int32, now time.Time) bool
 		o.ai.target = role
 		o.ai.until = now.Add(p.aggroTime)
 	}
+	if start && p.helpMode != 0 { // NPCImpl::OnEnterCombat: ask_help_mode
+		w, _ := n.find(o.ID)
+		n.askHelp(w, o, 0, p.helpRange, now)
+	}
 	return true
+}
+
+// npcAggro is ObjectInterface::AddAggro on a monster (skillhost 0x87:
+// damage and debuffs).
+func (s *Server) npcAggro(id, who int64, rage int32) {
+	n := s.npcs
+	if n == nil {
+		return
+	}
+	if n.ext != nil {
+		n.ext.aggroEv.Store(true)
+	}
+	n.mu.Lock()
+	if _, o := n.find(id); o != nil {
+		n.addAggro(o, who, rage, time.Now())
+	}
+	n.mu.Unlock()
+}
+
+// npcHealAggro is PlayerImpl::AddAggroToEnemy (skillhost 0x88): who healed
+// or helped player; every monster that fights player gets rage on who.
+func (s *Server) npcHealAggro(player, who int64, rage int32) {
+	n := s.npcs
+	if n == nil || isNPCID(who) {
+		return
+	}
+	now := time.Now()
+	n.mu.Lock()
+	for _, w := range n.worlds {
+		for _, o := range w.npcs {
+			if o.ai == nil || o.ai.returning {
+				continue
+			}
+			if _, ok := o.ai.aggro[player]; ok {
+				n.addAggro(o, who, rage, now)
+			}
+		}
+	}
+	n.mu.Unlock()
+}
+
+// npcTaunt is BeTaunted (skillhost 0x89): who is the target for sec seconds.
+func (s *Server) npcTaunt(id, who int64, sec int32) {
+	n := s.npcs
+	if n == nil || sec <= 0 {
+		return
+	}
+	now := time.Now()
+	n.mu.Lock()
+	if _, o := n.find(id); o != nil && n.addAggro(o, who, 1, now) {
+		o.ai.taunt, o.ai.tauntUntil = who, now.Add(time.Duration(sec)*time.Second)
+	}
+	n.mu.Unlock()
 }
 
 func (n *npcSystem) setAtkRange(id int64, r float32) {
@@ -174,6 +295,7 @@ func (n *npcSystem) setAtkRange(id int64, r float32) {
 type npcAIPlayer struct {
 	world   int32
 	x, y, z float32
+	hp      int32
 }
 
 // npcAIOut is what one AI beat sends.
@@ -183,6 +305,7 @@ type npcAIOut struct {
 	attacks [][2]int64             // npc, target (0x0A)
 	healed  []int64                // back home: full HP (0x09)
 	needReg []int64                // roles whose monsters must be registered first
+	casts   []npcCastReq           // policy skills (0x0B)
 }
 
 // startNPCAI runs the fight beat until stop is closed.
@@ -215,7 +338,11 @@ func (s *Server) npcAIBeat() {
 		if a, ok := c.actor(v.RoleID); ok && a.dead {
 			continue
 		}
-		players[v.RoleID] = npcAIPlayer{world: v.WorldTid, x: v.X, y: v.Y, z: v.Z}
+		pl := npcAIPlayer{world: v.WorldTid, x: v.X, y: v.Y, z: v.Z}
+		if a, ok := c.actor(v.RoleID); ok {
+			pl.hp = a.hp
+		}
+		players[v.RoleID] = pl
 	}
 	out := s.npcs.aiTick(players, time.Now())
 	for _, role := range out.needReg {
@@ -231,6 +358,9 @@ func (s *Server) npcAIBeat() {
 	}
 	for _, id := range out.healed {
 		c.link.send(0x09, (&skillW{}).i64(id).f32(1))
+	}
+	for _, r := range out.casts {
+		c.link.send(0x0B, (&skillW{}).i64(r.npc).i64(r.target).i32(r.skill).i32(r.level))
 	}
 	for role, msgs := range out.moves {
 		p := s.world.Get(role)
@@ -268,11 +398,22 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 				o.ai = nil
 				continue
 			}
+			pc := &aiCtx{w: w, o: o, players: players, now: now}
+			st := n.polState(pc) // npc_policy.go
 			if o.ai == nil {
 				n.aggressive(o, watchers[o.ID], players, now)
-				if o.ai == nil {
-					continue
+			}
+			if o.ai != nil && !o.ai.started && !o.ai.returning { // AIPolicy::EnableCombat(true)
+				o.ai.started = true
+				if st != nil {
+					n.polFire(pc, st, aiEvStart)
 				}
+			}
+			if st != nil {
+				n.polBeat(pc, st)
+			}
+			if o.ai == nil {
+				continue
 			}
 			var msgs []npcMoveMsg
 			before := [4]float32{o.X, o.Y, o.Z, float32(o.Dir)}
@@ -290,6 +431,14 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 	}
 	for role := range needReg {
 		out.needReg = append(out.needReg, role)
+	}
+	if n.ext != nil {
+		for _, r := range n.ext.casts {
+			if _, o := n.find(r.npc); o != nil && o.cb.reg && !o.cb.dead {
+				out.casts = append(out.casts, r)
+			}
+		}
+		n.ext.casts = n.ext.casts[:0]
 	}
 	return out
 }
@@ -353,6 +502,13 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 	for role := range ai.aggro {
 		ai.order = append(ai.order, role)
 	}
+	if ai.taunt != 0 { // BeTaunted
+		if _, ok := ai.aggro[ai.taunt]; ok && now.Before(ai.tauntUntil) {
+			target = ai.taunt
+		} else {
+			ai.taunt = 0
+		}
+	}
 	if target == 0 {
 		return n.startHome(w, o, p, out)
 	}
@@ -364,13 +520,39 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 		needReg[target] = true
 		return nil
 	}
+	if t := ai.task; t != nil { // policy skill (SkillTask2)
+		if _, ok := ai.aggro[t.target]; (!ok && t.target != o.ID) || now.Sub(t.at) > npcTaskTimeout {
+			ai.task = nil
+		} else if t.sent {
+			return nil // skillhost answers (0x8A)
+		} else if tp, ok := players[t.target]; ok {
+			d := dist2D(o.X, o.Z, tp.x, tp.z)
+			if t.rng <= 0 || d <= t.rng {
+				var msgs []npcMoveMsg
+				o.Dir = dirByte([3]float32{tp.x - o.X, 0, tp.z - o.Z})
+				if ai.moved {
+					msgs = append(msgs, n.aiStop(o, p))
+				}
+				t.sent = true
+				out.casts = append(out.casts, npcCastReq{npc: o.ID, target: t.target, skill: t.skill, level: t.level})
+				return msgs
+			}
+			if p.run > 0 {
+				return n.aiStep(w, o, p, tp.x, tp.z, d-t.rng*0.8)
+			}
+			ai.task = nil
+		} else {
+			ai.task = nil
+		}
+	}
 	pl := players[target]
 	rng := o.cb.atkRange
 	if rng <= 0 {
 		rng = npcAIDefaultRange
 	}
+	rng += npcBody(o.cb.raw, o.Strong) // NPCSkillRange: + bodies (players 0)
 	d := dist2D(o.X, o.Z, pl.x, pl.z)
-	if d <= rng+npcAIReach {
+	if d <= rng {
 		var msgs []npcMoveMsg
 		o.Dir = dirByte([3]float32{pl.x - o.X, 0, pl.z - o.Z})
 		if ai.moved {
@@ -393,6 +575,10 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 func (n *npcSystem) startHome(w *npcWorld, o *NPC, p npcAIParams, out *npcAIOut) []npcMoveMsg {
 	o.ai.returning = true
 	o.ai.aggro, o.ai.order, o.ai.target = map[int64]int32{}, nil, 0
+	o.ai.task, o.ai.taunt = nil, 0
+	if o.ai.started { // AIPolicy::EnableCombat(false)
+		n.polEndCombat(&aiCtx{w: w, o: o, now: time.Now()})
+	}
 	return n.goHome(w, o, p, out)
 }
 

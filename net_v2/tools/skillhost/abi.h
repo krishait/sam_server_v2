@@ -174,6 +174,9 @@ class ObjectInterface {
   active_prop& GetProperty();
   const Vector3& GetPos();
   int GetDiversePrayTime(unsigned char) const;
+  void AddAggro(const XID&, int, int);
+  void AddAggroToEnemy(const XID&, int);
+  void BeTaunted(const XID&, int);
   const XID& GetSelfID();
   const XID& GetID() const;
   int GetLevel();

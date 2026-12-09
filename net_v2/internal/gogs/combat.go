@@ -458,6 +458,27 @@ func (c *combatSys) onEvent(e skillEvent) {
 		if !r.bad {
 			s.npcs.setAtkRange(id, rng)
 		}
+	case 0x87, 0x88, 0x89: // npc_ai.go: AddAggro, AddAggroToEnemy, BeTaunted
+		id, who, v := r.i64(), r.i64(), r.i32()
+		if r.bad {
+			return
+		}
+		switch e.op {
+		case 0x87:
+			s.npcAggro(id, who, v)
+		case 0x88:
+			s.npcHealAggro(id, who, v)
+		default:
+			s.npcTaunt(id, who, v)
+		}
+	case 0x8A: // npc_policy.go: policy skill answer
+		id, skill, ret, rng := r.i64(), r.i32(), r.i32(), r.f32()
+		if !r.bad {
+			s.npcs.onPolicyCast(id, skill, ret, rng)
+			if ret == 0 {
+				s.count("npc.policy_skills")
+			}
+		}
 	}
 }
 

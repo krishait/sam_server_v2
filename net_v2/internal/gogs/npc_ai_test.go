@@ -32,7 +32,7 @@ func testMonsterRaw(aggressive bool, sight, ignore, follow, run float32, atk uin
 func testAIWorld(o *NPC) *npcSystem {
 	w := &npcWorld{tid: 2, npcs: map[int64]*NPC{o.ID: o}, cells: map[cellKey][]*NPC{}}
 	n := &npcSystem{radius: 50, worlds: map[int32]*npcWorld{2: w}, seen: map[int64]map[int64]bool{7: {o.ID: true}},
-		rnd: rand.New(rand.NewSource(1))}
+		rnd: rand.New(rand.NewSource(1)), ext: newNPCExt(nil)}
 	o.cell = cellKey{world: 2}
 	w.cells[o.cell] = []*NPC{o}
 	return n
