@@ -333,15 +333,46 @@ void ObjectInterface::FillAttackMsg(const XID&, AttackMSG& m) {
 struct Pending { uint64_t due; int64_t attacker; Vector3 pos; int64_t target; AttackMSG m; };
 static std::list<Pending> g_pending;
 
-static bool canHit(ActiveImpl* att, ActiveImpl* t) {
+// gs collect_condition.h dofilter (target side of TestEnchantRule and the
+// region collect condition): affect_type bits say which kinds of object the
+// skill may touch. 1 self, 2 teammate, 4 friend player, 8 enemy player,
+// 0x10 friend NPC, 0x20 enemy NPC; pets, couple, master and specific NPC
+// (0x80, 0x100, 0x400, 0x200, 0x40) do not exist here. Enemy/friend is
+// ActiveObject::IsEnemyObject: never self, players vs monsters (no PvP yet).
+static bool isEnemy(ActiveImpl* att, ActiveImpl* t) {
+  if (t == att) return false;
+  if (!att->npc) return t->npc && t->monster;
+  return !t->npc;
+}
+static bool isFriend(ActiveImpl* att, ActiveImpl* t) {
+  if (t == att) return false;
+  return att->npc == t->npc && !isEnemy(att, t);
+}
+static bool dofilter(ActiveImpl* t, ActiveImpl* att, int affect) {
+  if (!att) return false;
+  if ((affect & 1) && t == att) return true;
+  if (!t->npc) {
+    if ((affect & 8) && isEnemy(att, t)) return true;
+    if ((affect & 4) && isFriend(att, t)) return true;
+  } else {
+    if ((affect & 0x20) && isEnemy(att, t)) return true;
+    if ((affect & 0x10) && isFriend(att, t)) return true;
+  }
+  return false;
+}
+
+static bool canHit(ActiveImpl* att, ActiveImpl* t, int affect) {
   if (!t || t->dead || t->world != att->world) return false;
-  if (t == att) return true;
-  if (!att->npc) return t->npc && t->monster;  // players hit monsters
-  return !t->npc;                               // monsters hit players
+  return dofilter(t, att, affect);
 }
 
 static void deliver(int64_t attackerID, const Vector3& apos, ActiveImpl* t, AttackMSG m) {
   if (!t || t->dead || m.target_faction == 0) return;
+  ActiveImpl* src = findID(attackerID);
+  if (!src || !dofilter(t, src, m.affect_type)) {  // ActiveImpl::TestEnchantRule
+    LOGV("skillhost: %lld drops skill %u from %lld (affect 0x%x)\n", (long long)t->id.id, m.skill_id, (long long)attackerID, m.affect_type);
+    return;
+  }
   // ActiveImpl::HandleEnchantMsg
   bool flag = !(m.attacker_mode & 0x20) && ((m.bitflag >> 3) & 1);
   ObjectInterface toi(t);
@@ -351,7 +382,7 @@ static void deliver(int64_t attackerID, const Vector3& apos, ActiveImpl* t, Atta
 }
 
 static void enchantTo(ActiveImpl* att, ActiveImpl* t, AttackMSG& m, int delay) {
-  if (!canHit(att, t)) return;
+  if (!t || t->dead || t->world != att->world) return;
   if (delay > 0) {
     g_pending.push_back(Pending{g_now + delay, att->id.id, att->pos, t->id.id, m});
     return;
@@ -370,12 +401,12 @@ static float dist2(const Vector3& a, const Vector3& b) {
 }
 
 template <class F>
-static void region(ActiveImpl* att, size_t maxCount, bool excludeSelf, AttackMSG& m, int delay, F inside) {
+static void region(ActiveImpl* att, size_t maxCount, bool excludeSelf, int affect, AttackMSG& m, int delay, F inside) {
   std::vector<ActiveImpl*> hit;
   for (auto& kv : g_actors) {
     ActiveImpl* t = kv.second;
     if (excludeSelf && t == att) continue;
-    if (!canHit(att, t) || !inside(t)) continue;
+    if (!canHit(att, t, affect) || !inside(t)) continue;
     hit.push_back(t);
     if (maxCount && hit.size() >= maxCount) break;
   }
@@ -384,7 +415,7 @@ static void region(ActiveImpl* att, size_t maxCount, bool excludeSelf, AttackMSG
 
 void ObjectInterface::RegionEnchant1(RegionEnchant1Param& p, AttackMSG& m, int d) {  // sphere
   float r2 = p.radius * p.radius;
-  region(A, p.max_count, p.exclude_self, m, d, [&](ActiveImpl* t) { return dist2(t->pos, p.pos) <= r2; });
+  region(A, p.max_count, p.exclude_self, p.affect_type, m, d, [&](ActiveImpl* t) { return dist2(t->pos, p.pos) <= r2; });
 }
 void ObjectInterface::RegionEnchant2(RegionEnchant2Param& p, AttackMSG& m, int d) {  // cylinder self -> pos
   Vector3 s = A->pos;
@@ -392,7 +423,7 @@ void ObjectInterface::RegionEnchant2(RegionEnchant2Param& p, AttackMSG& m, int d
   float len = std::sqrt(dx * dx + dz * dz);
   float range = p.range > 0 ? p.range : len;
   if (len > 1e-4f) { dx /= len; dz /= len; } else { dx = A->dirv.x; dz = A->dirv.z; }
-  region(A, p.max_count, p.exclude_self, m, d, [&](ActiveImpl* t) {
+  region(A, p.max_count, p.exclude_self, p.affect_type, m, d, [&](ActiveImpl* t) {
     float tx = t->pos.x - s.x, tz = t->pos.z - s.z;
     float along = tx * dx + tz * dz;
     if (along < 0 || along > range) return false;
@@ -406,7 +437,7 @@ void ObjectInterface::RegionEnchant3(RegionEnchant3Param& p, AttackMSG& m, int d
   float len = std::sqrt(dx * dx + dz * dz);
   if (len > 1e-4f) { dx /= len; dz /= len; } else { dx = A->dirv.x; dz = A->dirv.z; }
   float r2 = p.radius * p.radius;
-  region(A, p.max_count, p.exclude_self, m, d, [&](ActiveImpl* t) {
+  region(A, p.max_count, p.exclude_self, p.affect_type, m, d, [&](ActiveImpl* t) {
     float tx = t->pos.x - s.x, tz = t->pos.z - s.z;
     float l2 = tx * tx + tz * tz;
     if (l2 > r2) return false;
@@ -649,6 +680,7 @@ static void opAddPlayer(In& in) {
   *(float*)(a->prop + 4808) = 0.f;   // _min_run_speed
   updateProps(a);
   a->hp() = hp > 0 ? hp : a->maxHP();
+  if (hp < 0) { a->hp() = 0; a->dead = true; }  // re-registered while dead
   a->mp() = mp > 0 ? mp : a->maxMP();
   updateProps(a);
   g_actors[id] = a;

@@ -164,6 +164,9 @@ func (c *combatSys) addPlayer(p *Player) {
 	c.mu.Lock()
 	if a := c.actors[p.RoleID]; a != nil && a.known {
 		hp, mp = a.hp, a.mp // re-registration after a reconnect keeps the fight state
+		if a.dead {
+			hp = -1 // skillhost: still dead (0 would mean full HP)
+		}
 	}
 	if c.actors[p.RoleID] == nil {
 		c.actors[p.RoleID] = &combatActor{}
@@ -257,6 +260,19 @@ func (s *Server) selfInfo00(p *Player) map[string]any {
 		}
 	}
 	return m
+}
+
+// selfState is self_info infoState: bit 0 = dead (the client's Killed sets
+// it, and every self_info overwrites the state, so a dead player must keep it
+// or the client closes the revive window and lets the player run).
+func (s *Server) selfState(p *Player) map[string]any {
+	var st uint64
+	if s.combat != nil {
+		if a, ok := s.combat.actor(p.RoleID); ok && a.dead {
+			st |= 1
+		}
+	}
+	return map[string]any{"state": st}
 }
 
 // handleCombatCmd takes the client commands of fights; false = not one

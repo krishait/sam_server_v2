@@ -50,7 +50,11 @@ func TestCombatSkillhost(t *testing.T) {
 		t.Skip("GOGS_SKILLHOST / GOGS_GS_BIN / GOGS_GS_CONF / GOGS_GS_DATA not set")
 	}
 	addr := freeAddr(t)
-	cmd := exec.Command(bin, "-listen", addr, "-gs", gs)
+	args := []string{"-listen", addr, "-gs", gs}
+	if os.Getenv("GOGS_SKILLHOST_V") != "" {
+		args = append(args, "-v")
+	}
+	cmd := exec.Command(bin, args...)
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -148,6 +152,11 @@ func TestCombatSkillhost(t *testing.T) {
 		h, _ := s.combat.actor(monID)
 		t.Fatalf("monster not dead after 60 s, hp %d/%d, stats %v", h.hp, h.maxHP, s.Stats())
 	}
+	// Monsters do not attack yet, so the caster's own area skills must not
+	// touch it (gs TestEnchantRule / dofilter by affect_type).
+	if a, _ := s.combat.actor(p.RoleID); a.hp < a.maxHP {
+		t.Fatalf("player hurt by own skills: hp %d/%d", a.hp, a.maxHP)
+	}
 	waitFor(t, "respawn", func() bool { return s.Stats()["combat.npc_respawn"] > 0 })
 	n.mu.Lock()
 	_, old := n.find(monID)
@@ -166,6 +175,15 @@ func TestCombatSkillhost(t *testing.T) {
 	s.combat.onEvent(skillEvent{op: 0x84, body: (&skillW{}).i64(p.RoleID).i64(monID).b})
 	if a, _ := s.combat.actor(p.RoleID); !a.dead || a.deaths != 1 {
 		t.Fatalf("player after death: %+v", a)
+	}
+	// re-registration (skillhost reconnect) must not bring the dead back
+	s.combatEnter(p)
+	time.Sleep(300 * time.Millisecond)
+	if a, _ := s.combat.actor(p.RoleID); !a.dead || a.hp != 0 {
+		t.Fatalf("dead player re-registered alive: %+v", a)
+	}
+	if st := s.selfState(p)["state"]; st != uint64(1) {
+		t.Fatalf("self_info state of a dead player %v", st)
 	}
 	s.combat.mu.Lock()
 	s.combat.actors[p.RoleID].reviveWait = 0
