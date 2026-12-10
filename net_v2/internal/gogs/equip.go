@@ -328,7 +328,7 @@ func (s *Server) onProps(r *skillR) {
 	if p == nil {
 		return
 	}
-	s.invSend(p, extPropPacket(cur, diff))
+	s.invSend(p, extPropPacket(s.mountProps(p, cur), diff)) // mount_speed.go
 }
 
 // extPropPacket is PlayerDispatcher::self_get_property(diff) for extend_prop

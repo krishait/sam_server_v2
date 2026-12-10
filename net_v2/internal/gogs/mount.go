@@ -20,8 +20,8 @@ package gogs
 //   - Object info (self_info / player_info infoState) carries state 0x2000 with
 //     ridingLvl, idRiding, ridingType.
 //
-// Not done here: the checks of world limits, combat and forbid_mount, the mount
-// speed (movement is the client's), mount_info for oper 2, time limits.
+// The mount speed: mount_speed.go. Not done here: the checks of world limits,
+// combat and forbid_mount, mount_info for oper 2, time limits.
 
 import (
 	"encoding/binary"
@@ -119,6 +119,7 @@ type mountState struct {
 	data  mountData
 	id    int32 // riding now (0 = on foot)
 	level int32
+	cur   []byte // last properties from skillhost (mount_speed.go)
 }
 
 type mountTable struct {
@@ -228,6 +229,7 @@ func (s *Server) handleMountCmd(p *Player, name string, f gsproto.Obj) bool {
 	for _, o := range s.world.watchers(p) {
 		s.sendCmd(o, "player_mounting", pkt)
 	}
+	s.mountResendProps(p) // mount_speed.go
 	return true
 }
 
