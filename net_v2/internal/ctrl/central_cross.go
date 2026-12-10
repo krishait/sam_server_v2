@@ -955,7 +955,7 @@ func (m *CrossManager) HandleKickoutRemoteAccount(p *PeerConn, body []byte) {
 		_ = m.srv.gates.SendProtoToGate(sess.GateSID, uproto.TypeKickoutAccount, &uproto.KickoutAccount{
 			Accountid:  sess.AccountID,
 			UclientSid: sess.UclientSid,
-			Cause:      32,
+			Cause:      kickCauseOtherDevice,
 		})
 	}
 	if online, ok := m.srv.roles.FindOnlineByAccount(msg.Accountid); ok {
@@ -963,7 +963,7 @@ func (m *CrossManager) HandleKickoutRemoteAccount(p *PeerConn, body []byte) {
 		if rem, ok2 := m.srv.roles.RemoveOnlineIf(online.RoleID, func(cur *OnlineRole) bool {
 			return cur.GateSID == online.GateSID && cur.UclientSid == online.UclientSid
 		}); ok2 {
-			m.srv.finalizeRoleOffline(rem, 32, true)
+			m.srv.finalizeRoleOffline(rem, kickCauseOtherDevice, true)
 		}
 	}
 	if roleID > 0 && srcCluster > 0 {

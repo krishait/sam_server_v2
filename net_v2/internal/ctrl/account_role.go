@@ -844,13 +844,13 @@ func (s *Server) handleAccountLogin(p *PeerConn, xid uint32, body []byte) {
 		_ = s.gates.SendProtoToGate(old.GateSID, uproto.TypeKickoutAccount, &uproto.KickoutAccount{
 			Accountid:  old.AccountID,
 			UclientSid: old.UclientSid,
-			Cause:      32,
+			Cause:      kickCauseOtherDevice,
 		})
 		if old.RoleID > 0 {
 			if online, ok := s.roles.RemoveOnlineIf(old.RoleID, func(o *OnlineRole) bool {
 				return o.GateSID == old.GateSID && o.UclientSid == old.UclientSid
 			}); ok {
-				s.finalizeRoleOffline(online, 32, true)
+				s.finalizeRoleOffline(online, kickCauseOtherDevice, true)
 			}
 		}
 	}

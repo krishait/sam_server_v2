@@ -36,6 +36,12 @@ const (
 	kickCauseRobotEnd     = 33 // 0x21: g2c_offline_robot p2 1
 	kickCauseRobotLineOff = 2  // DelDisconnectOfflineRobot
 	robotDetachedGateSID  = 0
+
+	// kickCauseOtherDevice is the cause the C++ ctrl puts in KickoutAccount
+	// when the account logs in again (AccountLogin::TryLogin, QueueManager,
+	// KickoutRemoteAccount::Handle): 0x21 = NET_ERROR.ERR_KICKOUT, which the
+	// client shows as "logged in on another device" and does not reconnect.
+	kickCauseOtherDevice = 33
 )
 
 // ccOfflineRobot is g2c_offline_robot.

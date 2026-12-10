@@ -253,3 +253,44 @@ func TestOfflinePendingClearsOnLineDisconnect(t *testing.T) {
 		t.Fatal("expected offline pending to clear when line 1 disconnected")
 	}
 }
+
+// Second device logs into an account that is online: the old client gets
+// KickoutAccount cause 33 (ERR_KICKOUT, "logged in on another device", as the
+// C++ ctrl AccountLogin::TryLogin), the new session stays, and the old
+// session's late disconnect (StatusAnnounce) must not remove the new one.
+func TestAccountLoginFromAnotherDeviceKicksOldOnly(t *testing.T) {
+	h := startSwitchHarness(t, 1, 2)
+	aid := []byte("acc_two_devices")
+	if res := sendAccountLoginRPC(t, h, aid, 6001); res.Retcode != 0 {
+		t.Fatalf("first login: %+v", res)
+	}
+	// Second login: ctrl kicks the old device before answering the RPC, so
+	// read the frames in order instead of sendAccountLoginRPC (it skips them).
+	w := gnet.NewWriter(64)
+	w.U32(2 | gnet.RPCRequestBit)
+	(&uproto.AccountLoginReq{Accountid: aid, UclientSid: 6002}).Encode(w)
+	if err := h.gate.SendFrame(uproto.TypeAccountLogin, w.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	var kick uproto.KickoutAccount
+	if err := decodeProto(waitFrame(t, h.gateFr, uproto.TypeKickoutAccount, "KickoutAccount to the old device"), &kick); err != nil {
+		t.Fatal(err)
+	}
+	waitFrame(t, h.gateFr, uproto.TypeAccountLogin, "second AccountLoginRes")
+	if kick.Cause != 33 || kick.UclientSid != 6001 || string(kick.Accountid) != string(aid) {
+		t.Fatalf("unexpected KickoutAccount: %+v", kick)
+	}
+
+	// The old device's connection closes later: stale StatusAnnounce.
+	if err := h.gate.SendProto(uproto.TypeStatusAnnounce, &uproto.StatusAnnounce{
+		Accountid: aid, UclientSid: 6001, Status: 0,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(60 * time.Millisecond)
+	cur := h.srv.acct.Get(aid)
+	if cur == nil || cur.UclientSid != 6002 {
+		t.Fatalf("stale disconnect of the old device removed the new session: %+v", cur)
+	}
+	noFrame(t, h.gateFr, uproto.TypeKickoutAccount, 100*time.Millisecond, "kick of the new device")
+}

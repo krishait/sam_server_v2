@@ -275,14 +275,21 @@ func (g *GateServer) HandleCtrlProtocol(typeID uint32, payload []byte) {
 		if sess == nil {
 			return
 		}
-		if m.Cause != 0x24 && g.ValidAccount(m.UclientSid, m.Accountid) {
-			errMsg := ""
-			if m.Cause == 32 {
-				errMsg = "kicked"
-			}
-			g.SendErrorInfo(m.UclientSid, m.Cause, errMsg)
+		// KickoutAccount::Handle of the C++ gate: cause 0 closes the session at
+		// once; any other cause (for the account still on that sid) goes through
+		// SessionError: ErrorInfo(errcode = cause) and the ToDisconnect state,
+		// so the socket stays open until the client has read the ErrorInfo and
+		// closes itself (or the 5 s ready-close fires). Closing right after the
+		// write lost the ErrorInfo (RST on unread input), the client took it for
+		// a broken link and auto-reconnected, kicking the other device back:
+		// two devices on one account kicked each other in a loop.
+		if m.Cause == 0 {
+			sess.closeConn()
+			return
 		}
-		sess.closeConn()
+		if g.ValidAccount(m.UclientSid, m.Accountid) {
+			g.SessionError(m.UclientSid, m.Cause, kickoutMessage(m.Cause))
+		}
 
 	case uproto.TypePlayerChangeLineRe:
 		var m uproto.PlayerChangeLineRe
@@ -1421,4 +1428,22 @@ func sanitizeToken(raw []byte) []byte {
 		}
 	}
 	return out
+}
+
+// kickoutMessage is the ErrorInfo text KickoutAccount::Handle of the C++ gate
+// sends for a cause (its switch; the client shows its own text for the code).
+func kickoutMessage(cause int32) string {
+	switch cause {
+	case -1:
+		return "general error."
+	case 28:
+		return "login failed."
+	case 30:
+		return "create role failed."
+	case 33:
+		return "Be kicked out."
+	case 35:
+		return "Get Role list failed."
+	}
+	return ""
 }
