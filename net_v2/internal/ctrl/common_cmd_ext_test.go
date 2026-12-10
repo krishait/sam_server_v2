@@ -130,6 +130,45 @@ func TestOfflineRobotSurvivesDisconnectAndEnds(t *testing.T) {
 	}
 }
 
+// The gate answers each gs PlayerHeartBeat of a role without a client
+// session with PlayerStatusSync status 0. For a robot ctrl must keep it
+// (original AccountLogout(acc, false, 0) returns early) and not forward it to
+// gs, where player_not_online would drop the robot; friends then see line -1.
+func TestOfflineRobotKeptOnGatePlayerStatusSync(t *testing.T) {
+	h := startSwitchHarness(t, 1)
+	const roleID int64 = 0x60003
+	aid := []byte("acc_robot3")
+	ccPutOnline(h, roleID, aid, 7005, 1)
+	_ = h.gs[1].SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdOfflineRobot, P1_64: roleID, P2_64: 0})
+	waitUntil(t, "robot flag", func() bool { return h.srv.isRobotRole(roleID) })
+	_ = h.gate.SendProto(uproto.TypeStatusAnnounce, &uproto.StatusAnnounce{Accountid: aid, UclientSid: 7005, Status: 0})
+	waitUntil(t, "robot detached from gate", func() bool {
+		h.srv.roles.mu.RLock()
+		defer h.srv.roles.mu.RUnlock()
+		o := h.srv.roles.online[roleID]
+		return o != nil && o.GateSID == robotDetachedGateSID
+	})
+
+	sync := &uproto.PlayerStatusSync{Roleid: roleID, GateID: 5, UclientSid: 7005, Status: 0}
+	_ = h.gate.SendProto(uproto.TypePlayerStatusSync, sync)
+	noFrame(t, h.frames[1], uproto.TypePlayerStatusSync, 200*time.Millisecond, "PlayerStatusSync to gs for a robot")
+	_ = h.gs[1].SendProto(uproto.TypePlayerStatusSync, sync)
+	time.Sleep(100 * time.Millisecond)
+	o, ok := h.srv.roles.GetOnline(roleID)
+	if !ok {
+		t.Fatal("robot dropped by PlayerStatusSync")
+	}
+	if line := h.srv.friendLine(o); line != -1 {
+		t.Fatalf("friend line %d, want -1", line)
+	}
+
+	// A normal role still has its PlayerStatusSync forwarded to gs.
+	const other int64 = 0x60004
+	ccPutOnline(h, other, []byte("acc_norobot"), 7006, 1)
+	_ = h.gate.SendProto(uproto.TypePlayerStatusSync, &uproto.PlayerStatusSync{Roleid: other, GateID: 5, UclientSid: 7006, Status: 0})
+	waitFrame(t, h.frames[1], uproto.TypePlayerStatusSync, "PlayerStatusSync to gs for a normal role")
+}
+
 func TestOfflineRobotEndKicksConnectedClient(t *testing.T) {
 	h := startSwitchHarness(t, 1)
 	const roleID int64 = 0x60002

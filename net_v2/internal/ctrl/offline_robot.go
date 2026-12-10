@@ -120,6 +120,23 @@ func (s *Server) robotKeepOnStatusAnnounce(aid []byte, gateSID, uclientSID uint3
 	return true
 }
 
+// robotKeepOnStatusSync is PlayerStatusSync::Handle (ctrl 0x4fa184) for a
+// robot: the original calls AccountLogout(acc, false, 0) when the role is
+// online on the same gate id / uclient sid, and that returns early for a
+// robot, so nothing goes to gs. The gate sends this PlayerStatusSync for every
+// gs PlayerHeartBeat of a role whose client session is gone; forwarding it to
+// the line made gs run player_not_online and drop the robot, so friends saw it
+// offline instead of with the robot mark (line -1).
+func (s *Server) robotKeepOnStatusSync(roleID int64, gateID int32, uclientSID uint32) bool {
+	if s.cfg.CentralCS {
+		return false
+	}
+	s.roles.mu.RLock()
+	defer s.roles.mu.RUnlock()
+	o := s.roles.online[roleID]
+	return o != nil && o.Robot && o.GateID == gateID && o.UclientSid == uclientSID
+}
+
 // robotDetach moves a robot role and its account session off the gate link.
 func (s *Server) robotDetach(roleID int64, gateSID, uclientSID uint32) bool {
 	s.roles.mu.Lock()

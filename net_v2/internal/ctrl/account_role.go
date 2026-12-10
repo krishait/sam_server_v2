@@ -1719,6 +1719,9 @@ func (s *Server) handlePlayerStatusSyncFromGate(p *PeerConn, body []byte) {
 		return
 	}
 	s.gates.BindGateID(msg.GateID, p.sid)
+	if s.robotKeepOnStatusSync(msg.Roleid, msg.GateID, msg.UclientSid) { // offline_robot.go
+		return
+	}
 	targetLine := msg.LineID
 	if online, ok := s.roles.GetOnline(msg.Roleid); ok && online.LineID > 0 {
 		targetLine = online.LineID
@@ -1741,6 +1744,9 @@ func (s *Server) handlePlayerStatusSyncFromLine(p *PeerConn, body []byte) {
 		fromLine = msg.LineID
 	}
 	if msg.Status == 0 {
+		if s.robotKeepOnStatusSync(msg.Roleid, msg.GateID, msg.UclientSid) { // offline_robot.go
+			return
+		}
 		pend, _ := s.roles.PeekPending(msg.Roleid)
 		online, ok := s.roles.RemoveOnlineIf(msg.Roleid, func(o *OnlineRole) bool {
 			return !isStaleLineEvent(o, pend, msg.GateID, msg.UclientSid, fromLine)
