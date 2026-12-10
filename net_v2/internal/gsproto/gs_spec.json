@@ -4326,8 +4326,7 @@
     {
      "n": "targets",
      "t": "array",
-     "count": "param",
-     "count_guess": true,
+     "count": "target_count",
      "elem": [
       {
        "n": "v",

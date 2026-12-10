@@ -23,7 +23,7 @@ import (
 // packets (skill_data, object_perform_skill, object_be_attacked,
 // set_cooldown, can_not_cast_skill ...), HP/MP changes and deaths.
 //
-// Player death and revival follow gs PlayerImpl: player_dead around,
+// Player death and revival follow gs PlayerImpl: player_be_killed to self, player_dead around,
 // resurrect_info to the player (dead count, wait from RESURRECT_TIME_CONFIG
 // resurrect[dead count - 1].resurrect_wait_time), C2S resurrect_op with
 // free = 1 revives at the world's resurrect point (WorldTemplate::
@@ -547,8 +547,11 @@ func (s *Server) playerDie(id, killer int64) {
 	}
 	deaths, wait := a.deaths, a.reviveWait
 	c.mu.Unlock()
+	// gs PlayerDispatcher::on_death: player_be_killed (client HOST_DIED, the
+	// only packet that marks the host dead) to self, player_dead to others.
+	v := s.world.snap(p)
+	s.sendCmd(p, "player_be_killed", map[string]any{"idKiller": killer, "x": v.X, "y": v.Y, "z": v.Z, "autoRevive": 0})
 	pkt := map[string]any{"idKiller": killer, "idPlayer": id}
-	s.sendCmd(p, "player_dead", pkt)
 	for _, o := range s.world.watchers(p) {
 		s.sendCmd(o, "player_dead", pkt)
 	}
