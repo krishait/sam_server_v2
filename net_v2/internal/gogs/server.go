@@ -96,6 +96,9 @@ type Server struct {
 
 	equip     *equipState // equip.go
 	equipOnce sync.Once
+
+	reward     *rewardState // reward.go
+	rewardOnce sync.Once
 }
 
 // New makes a line; Start connects it.
@@ -308,6 +311,7 @@ func (s *Server) leave(roleID int64) {
 	s.mountLeave(roleID)
 	s.invLeave(roleID)
 	s.equipLeave(roleID)
+	s.rewardLeave(roleID)
 	log.Printf("gogs: role %d left", roleID)
 }
 
@@ -345,6 +349,7 @@ func (s *Server) putRole(p *Player) error {
 	v.Detail.WorldTid, v.Detail.Posx, v.Detail.Posy, v.Detail.Posz, v.Detail.Dir = p.WorldTid, p.X, p.Y, p.Z, p.Dir
 	v.Detail.MountData = s.mountSave(p, v.Detail.MountData) // mount.go
 	s.invSave(p, &v)                                        // inventory.go: bag only when it changed
+	s.rewardSave(p, &v)                                     // reward.go: level, exp, stored exp
 	res, err := s.db.call(uproto.TypePutRole, &uproto.PutRoleReq{Key: uproto.RoleId{Id: p.RoleID}, LineId: s.cfg.LineID, Value: v}, s.cfg.RPCTimeout)
 	if err != nil {
 		return err

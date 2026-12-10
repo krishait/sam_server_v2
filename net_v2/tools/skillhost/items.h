@@ -44,3 +44,11 @@ EquipResult items_equip(EquipCtx* c, unsigned char* prop, const ItemRec& bagItem
 
 // PlayerImpl::CalcEquipmentInfo: equipment crc (player_info equipCRC) and data.
 uint16_t items_equip_crc(EquipCtx* c, std::vector<unsigned char>* data);
+
+// For reward.cpp: the loaded gs data (nullptr without the item system), and
+// whether PlayerTemplate (level, exp and drop tables) loaded.
+void* items_dataman();
+bool items_pt_loaded();
+// A gs ItemData (ItemManager::GenerateItem) as gs puts it into a bag:
+// MakeItemEntry(Item&, ItemData const&) then ConvertToDBItem.
+ItemRec items_from_data(const void* itemData, int index);

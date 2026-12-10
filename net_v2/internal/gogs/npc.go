@@ -455,6 +455,7 @@ func (s *Server) sendNPCInfo(p *Player, list []*NPC) {
 
 // refreshNPCs brings a player's NPCs up to date after entering or moving.
 func (s *Server) refreshNPCs(p *Player) {
+	s.refreshMatters(p) // reward.go
 	if s.npcs == nil {
 		return
 	}

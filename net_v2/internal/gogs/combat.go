@@ -175,7 +175,8 @@ func (c *combatSys) addPlayer(p *Player) {
 	w := &skillW{}
 	w.i64(p.RoleID).i32(v.WorldTid).f32(v.X).f32(v.Y).f32(v.Z).u8(v.Dir).u8(v.Prof).u8(v.Level).
 		i32(hp).i32(mp).u32(uint32(len(skills))).raw(skills)
-	c.s.equipTail(p, w) // equip.go
+	c.s.equipTail(p, w)  // equip.go
+	c.s.rewardTail(p, w) // reward.go
 	c.link.send(0x02, w)
 }
 
@@ -476,6 +477,10 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onEquipped(r)
 	case 0x8C: // equip.go: player properties
 		s.onProps(r)
+	case 0x8D: // reward.go: experience
+		s.onExp(r)
+	case 0x8E: // reward.go: drop
+		s.onDrop(r)
 	case 0x8A: // npc_policy.go: policy skill answer
 		id, skill, ret, rng := r.i64(), r.i32(), r.i32(), r.f32()
 		if !r.bad {

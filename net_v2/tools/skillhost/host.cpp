@@ -13,6 +13,7 @@
 #include "abi.h"
 #include "gsimage.h"
 #include "items.h"
+#include "reward.h"
 #include "wrapper.h"
 
 #include <arpa/inet.h>
@@ -154,10 +155,18 @@ struct ActiveImpl {
 
   EquipCtx* eq = nullptr;  // player: gs equipment (items.cpp), nullptr without the gs item system
 
+  // NPC: experience (NPCTemplate::BuildBaseProp basic exp, from gogs), exp_mode
+  // and the damage list (NPCImpl::AddHurtEntry: player -> damage, level).
+  int expMode = 0;
+  struct Hurt { int64_t dmg = 0; int level = 0; };
+  std::map<int64_t, Hurt> hurt;
+
   ActiveImpl() { memset(prop, 0, sizeof prop); }
   ~ActiveImpl() { items_free(eq); }
   unsigned char& level() { return prop[0]; }
   unsigned char& prof() { return prop[1]; }
+  int64_t& exp() { return *(int64_t*)(prop + 8); }    // active_prop::Exp (NPC: the kill exp)
+  int64_t& exp2() { return *(int64_t*)(prop + 16); }  // active_prop::Exp2 (stored exp)
   int& hp() { return *(int*)(prop + 24); }
   int& mp() { return *(int*)(prop + 28); }
   int* base() { return (int*)(prop + 40); }
@@ -479,6 +488,18 @@ void ObjectInterface::RegionEnchant3(RegionEnchant3Param& p, AttackMSG& m, int d
   });
 }
 
+static void onKilled(ActiveImpl* npc);  // reward part below
+
+// NPCImpl::OnAttacked / OnHurt -> AddHurtEntry: a player's damage on an NPC
+static void addHurt(ActiveImpl* t, const XID& att, int dmg) {
+  if (!t->npc || dmg <= 0) return;
+  ActiveImpl* a = find(att);
+  if (!a || a->npc) return;
+  ActiveImpl::Hurt& h = t->hurt[a->id.id];
+  h.dmg += dmg;
+  h.level = a->level();
+}
+
 static void die(ActiveImpl* t, const XID& killer) {
   if (t->dead) return;
   t->dead = true;
@@ -488,6 +509,7 @@ static void die(ActiveImpl* t, const XID& killer) {
   Out o;
   o.i64(t->id.id).i64(killer.id);
   sendFrame(0x84, o);
+  if (t->npc) onKilled(t);
 }
 
 // ActiveImpl::BeAttacked (gs 0x51dc3a): be_attacked packet, damage, death
@@ -505,6 +527,7 @@ int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool 
     sendHP(t, att);
   }
   LOGV("skillhost: %lld hit by %lld skill %u dmg %d crit %d hp %d\n", (long long)t->id.id, (long long)att.id, m.skill_id, dmg, crit, t->hp());
+  addHurt(t, att, dmg);
   if (t->hp() == 0) die(t, att);
   return dmg;
 }
@@ -519,6 +542,7 @@ void ObjectInterface::BeHurt(const XID& att, const attacker_info_t&, int dmg, bo
   t->hp() -= dmg;
   if (t->hp() < 0) t->hp() = 0;
   sendHP(t, att);
+  addHurt(t, att, dmg);
   if (t->hp() == 0) die(t, att);
 }
 void ObjectInterface::SendPerformSkill(unsigned short skill, unsigned char lvl, unsigned char stage, unsigned short ptime,
@@ -685,6 +709,131 @@ static void sendFullProps(ActiveImpl* a) {
   sendFrame(0x8C, o);
 }
 
+// ------------------------------------------------------------------ reward
+// Experience and drop for a kill, as gs NPCImpl::OnDeath -> DispatchExp /
+// DropReward for players without a team (gogs has no teams). gs tables come
+// from the gs image (reward.cpp); without them kills give nothing.
+
+// 0x8D: {i64 role, i32 gained, u8 exp type (0 exp, 1 stored exp), f32 x, f32 z,
+// i64 exp, i64 stored exp, u8 level, u8 levelled up}. gogs sends receive_exp,
+// then player_exp, or level_up; after a level up 0x85 and 0x8C follow.
+static void sendExp(ActiveImpl* a, int64_t gained, int type, const Vector3& pos, bool up) {
+  Out o;
+  o.i64(a->id.id).i32((int32_t)gained).u8((uint8_t)type).f32(pos.x).f32(pos.z);
+  o.i64(a->exp()).i64(a->exp2()).u8(a->level()).u8(up ? 1 : 0);
+  sendFrame(0x8D, o);
+}
+
+// PlayerImpl::IncExp2: stored experience
+static void incExp2(ActiveImpl* a, int64_t n, const Vector3& pos) {
+  if (n <= 0) return;
+  a->exp2() += n;
+  sendExp(a, n, 1, pos, false);
+}
+
+// PlayerImpl::LevelUp(false): one level when the experience is there.
+static bool levelUp(ActiveImpl* a) {
+  int lvl = a->level();
+  if (lvl >= rw_max_open_level()) return false;
+  if (rw_level_limit() && lvl >= rw_level_limit()) return false;
+  int64_t need = rw_lvlup_exp(lvl);
+  if (a->exp() < need) return false;
+  if (rw_lvlup_skill_exp(lvl) > 0) return false;  // SkillInterface::GetExpenditure is 0 in gs
+  if (a->prof() > 31 || lvl == 0 || lvl >= 200) return false;  // PlayerTemplate::_LevelUp
+  a->exp() -= need;
+  a->level() = (unsigned char)(lvl + 1);
+  int fv = 0;
+  g_buildPlayer(PT, a->prof(), a->level(), a->base(), &fv);  // _BuildPlayerProp (base properties)
+  if (!a->dead) {  // SetHP(GetMaxHP()) / SetMP before property_policy::UpdatePlayer, as gs
+    a->hp() = a->maxHP();
+    a->mp() = a->maxMP();
+  }
+  updateProps(a);
+  LOGI("skillhost: player %lld level up to %d\n", (long long)a->id.id, a->level());
+  return true;
+}
+
+// PlayerImpl::IncExp(exp, reason 2 = kill): exp ratios are 1 here (no exp
+// items, server stage or double exp on this line).
+static void incExp(ActiveImpl* a, int64_t exp, const Vector3& pos) {
+  if (exp <= 0) return;
+  int lvl = a->level();
+  int64_t need = rw_lvlup_exp(lvl);
+  int maxOpen = rw_max_open_level();
+  if (lvl >= maxOpen && a->exp() >= need) {
+    incExp2(a, (int64_t)((float)exp * 1.0f), pos);  // * _exp2_inc_ratio (1.0)
+    return;
+  }
+  int64_t over = 0;
+  if (lvl == maxOpen && a->exp() + exp >= need) {
+    over = a->exp() + exp - need;
+    exp = need - a->exp();
+  }
+  a->exp() += exp;
+  bool up = a->exp() >= need && levelUp(a);
+  sendExp(a, exp, 0, pos, up);
+  if (up) {
+    sendProps(a);
+    sendFullProps(a);
+  }
+  if (over > 0) incExp2(a, (int64_t)((float)over * 1.0f), pos);
+}
+
+// 0x8E: {i64 npc, i64 owner, i32 world, f32 x, y, z, f32 body, u16 n, n x {u32
+// money, u8 delay}, u16 n, n x {u8 quality, u8 delay, item}}: the matters
+// gogs puts around the corpse; the owner picks each up after its delay.
+static void sendDrop(ActiveImpl* npc, ActiveImpl* owner, const Drop& d) {
+  Out o;
+  o.i64(npc->id.id).i64(owner->id.id).i32(npc->world).vec(npc->pos).f32(npc->body);
+  o.u16((uint16_t)d.money.size());
+  for (int64_t m : d.money) o.u32((uint32_t)m).u8((uint8_t)d.moneyDelay);
+  o.u16((uint16_t)d.items.size());
+  for (auto& it : d.items) {
+    o.u8((uint8_t)it.quality).u8((uint8_t)it.delay);
+    putItem(o, it.item);
+  }
+  sendFrame(0x8E, o);
+}
+
+static void onKilled(ActiveImpl* npc) {
+  if (npc->hurt.empty()) return;
+  std::map<int64_t, ActiveImpl::Hurt> hurt;
+  hurt.swap(npc->hurt);  // ClearDamageList
+  if (!reward_ready()) return;
+  // NPCImpl::DispatchExp: share by damage over max(total, max HP); the top
+  // damage owns the drop
+  int64_t total = 0, top = -1;
+  ActiveImpl* owner = nullptr;
+  for (auto& kv : hurt) {
+    total += kv.second.dmg;
+    ActiveImpl* p = findID(kv.first);
+    if (p && !p->npc && kv.second.dmg > top) { top = kv.second.dmg; owner = p; }
+  }
+  if (total < npc->maxHP()) total = npc->maxHP();
+  double ratio = 1.0 / (double)total;
+  int64_t npcExp = npc->exp() > 0 ? npc->exp() : 0;
+  for (auto& kv : hurt) {
+    ActiveImpl* p = findID(kv.first);
+    if (!p || p->npc || p->world != npc->world) continue;
+    int64_t e = npc->expMode == 2 ? npcExp : (int64_t)(npcExp * ratio * kv.second.dmg + 0.5);
+    float dx = p->pos.x - npc->pos.x, dy = p->pos.y - npc->pos.y, dz = p->pos.z - npc->pos.z;
+    if (dx * dx + dy * dy + dz * dz > 3600.f) continue;  // PlayerImpl::MessageHandler MSG_EXP: 60 m
+    // PlayerImpl::ReceiveExp(msg_exp_t): level punishment or the task exp factor
+    if (npc->expMode == 2) e = (int64_t)(e * rw_task_exp_factor(p->level()) / 100.0f + 0.5f);
+    else e = (int64_t)(e * rw_exp_punishment(p->level() - npc->level()) + 0.5f);
+    LOGV("skillhost: player %lld gets %lld exp for %lld (dmg %lld of %lld)\n", (long long)p->id.id, (long long)e,
+         (long long)npc->id.id, (long long)kv.second.dmg, (long long)total);
+    incExp(p, e, npc->pos);
+  }
+  // NPCImpl::DropReward -> DropMananger::GenerateRewardForPlayer
+  if (!owner || !npc->monster) return;
+  Drop d;
+  rw_drop(npc->tid, hurt[owner->id.id].level ? hurt[owner->id.id].level : owner->level(), owner->prof(), d);
+  if (!d.money.empty() || !d.items.empty()) sendDrop(npc, owner, d);
+  LOGV("skillhost: npc %lld tid %d drops %zu money, %zu items for %lld\n", (long long)npc->id.id, npc->tid, d.money.size(),
+       d.items.size(), (long long)owner->id.id);
+}
+
 static void setDir(ActiveImpl* a, unsigned char dir) {
   a->dir = dir;
   float ang = dir * (float)M_PI / 128.f;
@@ -736,12 +885,16 @@ static void opAddPlayer(In& in) {
     int n = in.get<uint16_t>();
     for (int i = 0; i < n && !in.bad; i++) equipment.push_back(getItem(in));
   }
+  // optional tail after the equipment: i64 exp, i64 stored exp (reward)
+  int64_t exp = 0, exp2 = 0;
+  if (!in.bad && in.off + 16 <= in.n) { exp = in.get<int64_t>(); exp2 = in.get<int64_t>(); }
   if (in.bad || !g_inited) return;
   delActor(id);
   ActiveImpl* a = new ActiveImpl();
   a->id = XID(XID_PLAYER, id);
   a->world = world; a->pos = pos; setDir(a, dir);
   a->level() = level; a->prof() = prof;
+  a->exp() = exp; a->exp2() = exp2;
   int fv = 0;
   g_buildPlayer(PT, prof, level, a->base(), &fv);  // PlayerTemplate::_BuildPlayerProp
   *(float*)(a->prop + 4804) = 20.f;  // _max_run_speed
@@ -832,12 +985,17 @@ static void opAddNPC(In& in) {
   if (in.off + 16 <= in.n) for (int& v : pray) v = in.get<int32_t>();
   float body = 0;
   if (in.off + 4 <= in.n) body = in.get<float>();
+  int64_t npcExp = 0;  // optional: i64 kill exp, u8 exp_mode (reward)
+  int expMode = 0;
+  if (in.off + 9 <= in.n) { npcExp = in.get<int64_t>(); expMode = in.get<uint8_t>(); }
   *(float*)(a->prop + 4804) = 20.f;
   updateProps(a);
   a->hp() = hp > 0 ? std::min(hp, a->maxHP()) : a->maxHP();
   a->mp() = a->maxMP();
   g_actors[id] = a;
   memcpy(a->pray, pray, sizeof pray);
+  a->exp() = npcExp > 0 ? npcExp : 0;
+  a->expMode = expMode;
   a->body = body > 0 ? body : 0;
   ObjectInterface oi(a);
   if (passive > 0) a->skill.NpcLearnSkill((uint16_t)passive, oi, passiveLvl > 0 ? passiveLvl : 1);  // NPCSpawner::CreateMobBase
@@ -932,6 +1090,7 @@ static void handle(uint8_t op, In& in) {
       if (ActiveImpl* a = findID(id)) {
         a->dead = false;
         a->combatUntil = 0;
+        a->hurt.clear();  // NPC back home: NPCImpl::ClearDamageList
         a->cast.on = false;
         a->queued.clear();
         a->hp() = std::max(1, (int)(a->maxHP() * ratio + 0.5f));

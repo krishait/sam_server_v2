@@ -1,0 +1,119 @@
+// reward: gs experience tables and monster drops from the gs image (see reward.h).
+#include "reward.h"
+#include "gsimage.h"
+#include <cstdio>
+#include <cstring>
+
+namespace {
+
+struct DropInfo {  // itemdataman::drop_item_info
+  int tid, count, addonProc;
+};
+struct ItemDataHead {  // ItemData (packed)
+  int tid;
+  unsigned long total, mall, pile;
+  int proc;
+} __attribute__((packed));
+static_assert(sizeof(ItemDataHead) == 32, "ItemData head");
+
+const int kDropMax = 64;  // DropMananger: drop_item_info[64], money[64]
+
+long (*LvlupExp)(unsigned char);
+long (*LvlupSkillExp)(unsigned char);
+unsigned char (*MaxOpenLevel)();
+float (*ExpPunishment)(int);
+float (*TaskExpFactor)(int);
+float (*BindAdjust)(int);
+int (*GenFromMonster)(void*, int, float, DropInfo*, unsigned long, unsigned char, float, float, int, bool, float);
+int (*GenFromConfig)(void*, unsigned, float, int, DropInfo*, unsigned long, unsigned char, float, float, int, bool, float);
+bool (*GenMoney)(void*, unsigned, long*, unsigned long, unsigned long&, float, int, int);
+void* (*GenerateItem)(void*, int, int*, void*, unsigned long);
+void (*FreeItem)(void*);
+int (*PickUpDelay)(int);
+const int* g_cfg = nullptr;  // g_config (world_config)
+
+bool g_ok = false, g_tried = false;
+
+bool resolve() {
+#define R(v, n) if (!(*(void**)&v = gsimage_sym(n))) { fprintf(stderr, "skillhost reward: gs symbol %s missing\n", n); return false; }
+  R(LvlupExp, "_ZN14PlayerTemplate11GetLvlupExpEh");
+  R(LvlupSkillExp, "_ZN14PlayerTemplate16GetLvlupSkillExpEh");
+  R(MaxOpenLevel, "_ZN14PlayerTemplate15GetMaxOpenLevelEv");
+  R(ExpPunishment, "_ZN14PlayerTemplate16GetExpPunishmentEi");
+  R(TaskExpFactor, "_ZN14PlayerTemplate16GetTaskExpFactorEi");
+  R(BindAdjust, "_Z18GetBindAdjustRatioi");
+  R(GenFromMonster, "_ZN11itemdataman26generate_item_from_monsterEifPNS_14drop_item_infoEmhffibf");
+  R(GenFromConfig, "_ZN11itemdataman17GenItemFromConfigEjfiPNS_14drop_item_infoEmhffibf");
+  R(GenMoney, "_ZN11itemdataman27generate_money_from_monsterEjPlmRmfii");
+  R(GenerateItem, "_ZN11ItemManager12GenerateItemER11itemdatamaniPiP12gen_item_argm");
+  R(FreeItem, "_Z8FreeItemP8ItemData");
+  R(PickUpDelay, "_Z17GetPickUpDelaySeci");
+  R(g_cfg, "g_config");
+#undef R
+  return true;
+}
+
+// DropMananger::CreateItemMatterList -> CreateItemMatter -> ItemMatterImpl::InitData
+// (no bind) and EndInit (pick-up delay) for each generated entry.
+void makeItems(const DropInfo* l, int n, Drop& out) {
+  void* dm = items_dataman();
+  for (int i = 0; i < n && i < kDropMax; i++) {
+    if (l[i].tid <= 0) continue;
+    int quality = 0;
+    void* d = GenerateItem(dm, l[i].tid, &quality, nullptr, 0);
+    if (!d) continue;
+    ItemDataHead* h = (ItemDataHead*)d;
+    unsigned long count = l[i].count > 0 ? (unsigned long)l[i].count : 1;
+    h->total = h->pile < count ? h->pile : count;
+    h->mall = 0;
+    h->proc |= l[i].addonProc;
+    DropItem it;
+    it.quality = quality;
+    it.delay = (unsigned char)PickUpDelay(quality);  // _pickup_delay_sec is a char
+    if (it.delay == 0) it.delay = 1;
+    it.item = items_from_data(d, 0);
+    FreeItem(d);
+    if (it.item.tid) out.items.push_back(it);
+  }
+}
+
+}  // namespace
+
+bool reward_ready() {
+  if (!g_tried) {
+    g_tried = true;
+    g_ok = items_pt_loaded() && resolve();
+    if (!g_ok) fprintf(stderr, "skillhost reward: no gs level tables, kills give no experience and no drop\n");
+  }
+  return g_ok;
+}
+
+int64_t rw_lvlup_exp(int level) { return LvlupExp((unsigned char)level); }
+int64_t rw_lvlup_skill_exp(int level) { return LvlupSkillExp((unsigned char)level); }
+int rw_max_open_level() { return MaxOpenLevel(); }
+int rw_level_limit() { return g_cfg[0x40 / 4]; }
+float rw_exp_punishment(int levelDiff) { return ExpPunishment(levelDiff); }
+float rw_task_exp_factor(int level) { return TaskExpFactor(level); }
+
+void rw_drop(int monsterTid, int ownerLevel, int ownerProf, Drop& out) {
+  if (!reward_ready()) return;
+  void* dm = items_dataman();
+  // GenerateRewardForPlayer: drop punishment is set to 1.0; fatigue drop ratio 1.0
+  // (RandUniform() <= 1.0 always); not an instance (difficulty 0); no map owner.
+  float bind = BindAdjust(0);  // task activity 0
+  DropInfo l[kDropMax];
+  memset(l, 0, sizeof l);
+  int n = GenFromMonster(dm, monsterTid, bind, l, kDropMax, (unsigned char)ownerProf, 0.f, 1.f, 0, false, 1.f);
+  if (n > 0) makeItems(l, n, out);
+  memset(l, 0, sizeof l);  // ItemMatterFromConfig
+  n = GenFromConfig(dm, (unsigned)monsterTid, bind, ownerLevel, l, kDropMax, (unsigned char)ownerProf, 0.f, 1.f, 0, false, 1.f);
+  if (n > 0) makeItems(l, n, out);
+  // PlayerMoneyMatter (fatigue money ratio 1.0)
+  long money[kDropMax];
+  unsigned long m = 0;
+  if (GenMoney(dm, (unsigned)monsterTid, money, kDropMax, m, 1.f, 0, 1))
+    for (unsigned long i = 0; i < m && i < (unsigned long)kDropMax; i++)
+      if (money[i] > 0) out.money.push_back(money[i]);
+  out.moneyDelay = (unsigned char)g_cfg[0x4c / 4];  // MoneyMatterImpl _pickup_delay_sec
+  if (out.moneyDelay == 0) out.moneyDelay = 1;
+}

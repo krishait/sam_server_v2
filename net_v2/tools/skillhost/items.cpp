@@ -74,6 +74,7 @@ void (*RstEnhanceLevel)(const void*, const void*, int);
 void (*OctetsCtor)(void*);
 void (*OctetsDtor)(void*);
 void* (*OctetsBegin)(void*);
+bool (*MakeEntry)(void*, const void*);  // MakeItemEntry(Item&, ItemData const&)
 size_t (*OctetsSize)(const void*);
 unsigned short (*Crc16)(const void*, int);
 
@@ -102,6 +103,7 @@ bool resolve() {
   R(OctetsCtor, "_ZN6UEBASE6octetsC1Ev"); R(OctetsDtor, "_ZN6UEBASE6octetsD1Ev");
   R(OctetsBegin, "_ZN6UEBASE6octets5beginEv"); R(OctetsSize, "_ZNK6UEBASE6octets4sizeEv");
   R(Crc16, "abase_crc16");
+  R(MakeEntry, "_Z13MakeItemEntryR4ItemRK8ItemData");
 #undef R
   return true;
 }
@@ -384,4 +386,18 @@ uint16_t items_equip_crc(EquipCtx* c, std::vector<unsigned char>* data) {
   if (data) data->assign(p, p + n);
   OctetsDtor(oct);
   return crc;
+}
+
+void* items_dataman() { return g_ready ? g_dm : nullptr; }
+bool items_pt_loaded() { return g_ready && g_ptLoaded; }
+
+ItemRec items_from_data(const void* itemData, int index) {
+  ItemRec r;
+  if (!g_ready || !itemData) return r;
+  alignas(16) unsigned char it[kItemSize];
+  ItemCtor(it);
+  if (MakeEntry(it, itemData)) r = fromItem(it, index);
+  ItemClear(it);
+  ItemDtor(it);
+  return r;
 }

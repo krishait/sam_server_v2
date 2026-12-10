@@ -9,7 +9,8 @@
 - `wrapper.h` — `base_wrapper` (archive gs) з методами в порядку vtable gs.
 - `gsimage.cpp` — мапить файл `gs` у пам'ять, щоб викликати його формули характеристик.
 - `items.cpp` — система предметів gs з того самого образу: одягнене спорядження і його характеристики (`docs/GOGS.md`, розділ «Одягнути спорядження і характеристики»).
+- `reward.cpp` — досвід, підвищення рівня і дроп з таблиць gs (`docs/GOGS.md`, розділ «Досвід, гроші і дроп»).
 - `gen_stubs.py` — заглушки для функцій gs, які ще не реалізовані (повертають 0, з `-v` пишуть назву в лог).
 - `build.sh` — збірка: `LIBDIR=папка/з/libskill.so sh build.sh`.
 
-Запуск: `./skillhost -listen 127.0.0.1:29900 -gs шлях/до/gs [-v] [-skdebug] [-noitems]`. Поруч із `gs` мають бути `gs.conf` і `config/` (для спорядження); `-noitems` — без системи предметів. `libskill.so` має лежати поруч із skillhost (rpath `$ORIGIN`) або в `LD_LIBRARY_PATH`.
+Запуск: `./skillhost -listen 127.0.0.1:29900 -gs шлях/до/gs [-v] [-skdebug] [-noitems]`. Поруч із `gs` мають бути `gs.conf` і `config/` (для спорядження, досвіду і дропу); `-noitems` — без системи предметів (тоді вбивства не дають ні досвіду, ні дропу). `libskill.so` має лежати поруч із skillhost (rpath `$ORIGIN`) або в `LD_LIBRARY_PATH`.

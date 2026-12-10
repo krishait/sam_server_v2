@@ -173,6 +173,7 @@ func (s *Server) syncNPCs(p *Player) {
 			w.i64(o.ID).i32(o.World).f32(o.X).f32(o.Y).f32(o.Z).u8(o.Dir).i32(int32(o.TID)).u8(o.Level).
 				i32(cb.hp).u8(1).u16(uint16(len(ext))).raw(ext)
 			npcAddTail(w, cb.raw, o.Strong) // npc_ai.go
+			npcRewardTail(w, cb.raw)        // reward.go
 			adds = append(adds, w)
 			added = append(added, o.ID)
 			cb.reg = true

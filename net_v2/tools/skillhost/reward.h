@@ -1,0 +1,33 @@
+#pragma once
+// reward: gs experience and level tables (PlayerTemplate) and the monster
+// drop generation (itemdataman, ItemManager) called in the gs image, so a kill
+// gives what it gives in gs. Needs the gs item system (items.h).
+#include <cstdint>
+#include <vector>
+#include "items.h"
+
+// PlayerTemplate and the item tables are loaded (items_init ran with data).
+bool reward_ready();
+
+int64_t rw_lvlup_exp(int level);        // PlayerTemplate::GetLvlupExp
+int64_t rw_lvlup_skill_exp(int level);  // PlayerTemplate::GetLvlupSkillExp
+int rw_max_open_level();                // PlayerTemplate::GetMaxOpenLevel
+int rw_level_limit();                   // g_config.level_limit (0: none)
+float rw_exp_punishment(int levelDiff); // PlayerTemplate::GetExpPunishment(player - monster)
+float rw_task_exp_factor(int level);    // PlayerTemplate::GetTaskExpFactor
+
+struct DropItem {
+  int quality = 0;  // ItemManager::GenerateItem quality (pick-up delay)
+  int delay = 1;    // seconds before the owner picks it up (GetPickUpDelaySec, at least 1)
+  ItemRec item;     // as it goes into a bag (location = PlayerImpl::GetLocation)
+};
+struct Drop {
+  std::vector<int64_t> money;  // one money matter each
+  int moneyDelay = 1;          // g_config.money_drop_show_time, at least 1
+  std::vector<DropItem> items;
+};
+
+// DropMananger::GenerateRewardForPlayer for one player (no team, no league,
+// no fatigue or anti-wallow, not an instance): PlayerItemMatter (monster drop
+// tables, then ItemMatterFromConfig) and PlayerMoneyMatter.
+void rw_drop(int monsterTid, int ownerLevel, int ownerProf, Drop& out);
