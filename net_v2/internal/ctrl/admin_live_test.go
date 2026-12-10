@@ -99,7 +99,7 @@ func TestAdminKickOfflinePendingAndLateOfflineRe(t *testing.T) {
 	if err := decodeProto(waitFrame(t, h.frames[1], uproto.TypePlayerOffline, "PlayerOffline to GS"), &off); err != nil {
 		t.Fatal(err)
 	}
-	if off.Roleid != roleID || off.Reason != 32 || off.GateID != 5 || off.UclientSid != 5002 {
+	if off.Roleid != roleID || off.Reason != 33 || off.GateID != 5 || off.UclientSid != 5002 {
 		t.Fatalf("unexpected PlayerOffline: %+v", off)
 	}
 
@@ -107,7 +107,7 @@ func TestAdminKickOfflinePendingAndLateOfflineRe(t *testing.T) {
 	if err := decodeProto(waitFrame(t, h.gateFr, uproto.TypeKickoutAccount, "KickoutAccount to Gate"), &kick); err != nil {
 		t.Fatal(err)
 	}
-	if kick.Cause != 32 || kick.UclientSid != 5002 {
+	if kick.Cause != 33 || kick.UclientSid != 5002 {
 		t.Fatalf("unexpected KickoutAccount: %+v", kick)
 	}
 	if _, ok := h.srv.roles.GetOnline(roleID); ok {

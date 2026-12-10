@@ -153,7 +153,8 @@ func (s *Server) AdminServices() map[string]any {
 
 var errNotOnline = errors.New("персонаж не в грі")
 
-// AdminKick disconnects an online role (cause 32, the client shows "kicked"),
+// AdminKick disconnects an online role (cause 33 = ERR_KICKOUT: the client shows its "logged in on another device"
+// dialog and does not reconnect; it has no text of its own for a GM kick),
 // clears it synchronously from ctrl, notifies its GS line via PlayerOffline, and
 // blocks premature reconnects until GS acknowledges with PlayerOffline_Re.
 func (s *Server) AdminKick(roleID int64) error {
@@ -162,7 +163,7 @@ func (s *Server) AdminKick(roleID int64) error {
 		return errNotOnline
 	}
 	if s.isRobotRole(roleID) { // offline_robot.go: may have no client
-		if !s.robotKickout(roleID, 32) {
+		if !s.robotKickout(roleID, kickCauseOtherDevice) {
 			return errNotOnline
 		}
 		return nil
@@ -181,11 +182,11 @@ func (s *Server) AdminKick(roleID int64) error {
 	}
 	// Mark offline-pending and kick GS BEFORE notifying the gate so a fast
 	// auto-reconnect cannot race ahead of PlayerOffline_Re.
-	s.finalizeRoleOffline(removed, 32, true)
+	s.finalizeRoleOffline(removed, kickCauseOtherDevice, true)
 	if !s.gates.SendProtoToGate(removed.GateSID, uproto.TypeKickoutAccount, &uproto.KickoutAccount{
 		Accountid:  removed.AccountID,
 		UclientSid: removed.UclientSid,
-		Cause:      32,
+		Cause:      kickCauseOtherDevice,
 	}) {
 		return fmt.Errorf("gate для персонажа %d недоступний", roleID)
 	}
