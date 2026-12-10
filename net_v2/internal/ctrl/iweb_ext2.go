@@ -25,9 +25,11 @@ import (
 //     to every GS; SetFightValueActThreshold: GMSetFightValueActThreshold.
 //   - SwitchWorldCtrl: GMSwitchWorldCtrl {world_tid, ctrl_id, active} to the
 //     GS of line_id only (always answered OK).
-//   - ModifyAuctionLimit / ForbidAccountTradeSwitch / SetPlayerLimit only set
-//     values of managers that net_v2 does not have (auction role price
-//     limits, automatic trade ban, login queue); they are kept and shown.
+//   - ModifyAuctionLimit / SetPlayerLimit only set values of managers that
+//     net_v2 does not have (auction role price limits, login queue); they are
+//     kept and shown. ForbidAccountTradeSwitch sets the automatic same-IP
+//     trade ban switches (ForbidAccountTrade::SetForbidSwitch /
+//     SetPermitSwitch, forbid_trade_auto.go) and is kept and shown too.
 //   - ShutDownServer: GMRestartServer: every `interval` s left_time drops by
 //     interval; while > 0 players get the ShutDownServerHint (sprintf with
 //     seconds left), logins are closed when left <= forbid_login or
@@ -205,12 +207,15 @@ func (s *Server) IWEBSetAuctionLimit(accPrice, onePrice, limitNum, limitTime int
 	st.mu.Unlock()
 }
 
-// IWEBSetTradeSwitch keeps ForbidAccountTradeSwitch's flags.
+// IWEBSetTradeSwitch is ForbidAccountTradeSwitch: it sets the automatic
+// trade ban switches at runtime (until restart, as the original) and keeps
+// the flags for IWEBExtView.
 func (s *Server) IWEBSetTradeSwitch(autoForbid, autoPermit bool) {
 	st := &s.ext.iwebExt
 	st.mu.Lock()
 	st.tradeSwitchSet, st.autoForbid, st.autoPermit = true, autoForbid, autoPermit
 	st.mu.Unlock()
+	s.autoTrade().setSwitches(autoForbid, autoPermit)
 }
 
 // IWEBSetPlayerLimit keeps SetPlayerLimit's values (AccountManager limits).
@@ -321,6 +326,7 @@ func (s *Server) IWEBExtView() map[string]any {
 	if st.tradeSwitchSet {
 		out["trade_switch"] = map[string]bool{"auto_forbid": st.autoForbid, "auto_permit": st.autoPermit}
 	}
+	out["auto_trade"] = s.autoTradeView() // forbid_trade_auto.go
 	if st.playerLimitSet {
 		out["player_limit"] = map[string]int64{"max_player_num": st.maxPlayer, "vip_player_max": st.vipMax, "relogin_player_max": st.relg}
 	}

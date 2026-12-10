@@ -116,6 +116,21 @@ type AccountManager struct {
 	mu          sync.RWMutex
 	byID        map[string]*AccountSession
 	offlineWait map[string]*offlineWaitEntry
+	// onErase runs (outside the lock) for a session that leaves the manager
+	// or is replaced by a login from another IP (AccountManager::EraseAccount
+	// -> EraseAccountTrade, forbid_trade_auto.go).
+	onErase func(*AccountSession)
+}
+
+func (m *AccountManager) erased(list ...*AccountSession) {
+	if m.onErase == nil {
+		return
+	}
+	for _, s := range list {
+		if s != nil {
+			m.onErase(s)
+		}
+	}
 }
 
 func newAccountManager() *AccountManager {
@@ -290,6 +305,9 @@ func (m *AccountManager) Put(sess *AccountSession) *AccountSession {
 	old := m.byID[sess.AccountKey]
 	m.byID[sess.AccountKey] = sess
 	m.mu.Unlock()
+	if old != nil && old != sess && old.LoginIP != sess.LoginIP {
+		m.erased(old)
+	}
 	return old
 }
 
@@ -357,6 +375,7 @@ func (m *AccountManager) RemoveIfMatch(aid []byte, gateSID, uclientSID uint32) (
 	if s != nil && s.GateSID == gateSID && s.UclientSid == uclientSID {
 		delete(m.byID, key)
 		m.mu.Unlock()
+		m.erased(s)
 		return s, true
 	}
 	m.mu.Unlock()
@@ -373,6 +392,7 @@ func (m *AccountManager) PopByGateSID(gateSID uint32) []*AccountSession {
 		}
 	}
 	m.mu.Unlock()
+	m.erased(removed...)
 	return removed
 }
 
@@ -837,6 +857,7 @@ func (s *Server) handleAccountLogin(p *PeerConn, xid uint32, body []byte) {
 	}
 
 	old := s.acct.Put(sess)
+	s.autoTradeOnLogin(sess) // forbid_trade_auto.go (GetAccount::CheckAccountForbid)
 	if old != nil && !s.cfg.CentralCS && old.RemoteState == 2 && s.cross != nil {
 		s.cross.KickRemoteOrUnfreeze(old.AccountID, old.RoleID)
 	}
@@ -1554,6 +1575,7 @@ func (s *Server) handleSyncRoleData(body []byte) {
 	if s.platform != nil {
 		s.platform.arenaOnSyncRoleData(msg.Roleid, msg.WorldType) // platform_arena.go
 	}
+	s.autoTradeOnSyncRoleData(&msg) // forbid_trade_auto.go (same-IP trade ban)
 	var name []byte
 	var gender uint8
 	s.roles.mu.Lock()

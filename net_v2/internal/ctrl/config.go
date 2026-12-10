@@ -63,6 +63,16 @@ type Config struct {
 	// chaos_war_member_count, used by a central ctrl to match (central_platform_register.go).
 	BattleMemberCount   int
 	ChaosWarMemberCount int
+
+	// [AntiCheat] automatic same-IP account trade ban (forbid_trade_auto.go),
+	// read as the original PostOffice::LoadTemplate: forbid_trade_switch
+	// atoi != 0 (missing = off); same_ip_account_max used only when != 0
+	// (0 here = the original default 50); the no-auto hours are atoi
+	// (missing = 0, an end hour <= 0 means no window).
+	ForbidTradeSwitch          bool
+	SameIPAccountMax           uint32
+	NoAutoForbidTradeStartHour int
+	NoAutoForbidTradeEndHour   int
 }
 
 // DefaultConfig returns sensible defaults matching server2.
@@ -156,6 +166,12 @@ func LoadConfig(path string) (Config, error) {
 	if tp, ok := sections["TeamPlatform"]; ok { // central_platform_register.go
 		cfg.BattleMemberCount = parseIntDef(tp["battle_member_count"], 0)
 		cfg.ChaosWarMemberCount = parseIntDef(tp["chaos_war_member_count"], 0)
+	}
+	if ac, ok := sections["AntiCheat"]; ok { // forbid_trade_auto.go
+		cfg.ForbidTradeSwitch = atoiC(ac["forbid_trade_switch"]) != 0
+		cfg.SameIPAccountMax = uint32(atoiC(ac["same_ip_account_max"]))
+		cfg.NoAutoForbidTradeStartHour = atoiC(ac["no_auto_forbid_trade_start_hour"])
+		cfg.NoAutoForbidTradeEndHour = atoiC(ac["no_auto_forbid_trade_end_hour"])
 	}
 	if ls, ok := sections["LineServer"]; ok {
 		cfg.LineListen = defStr(ls["address"], "127.0.0.1") + ":" + defStr(ls["port"], "31300")
@@ -274,6 +290,28 @@ func defStr(v, d string) string {
 		return d
 	}
 	return v
+}
+
+// atoiC is C atoi: leading spaces, optional sign, digits up to the first
+// other character; 0 when there are none.
+func atoiC(v string) int {
+	v = strings.TrimLeft(v, " \t")
+	neg := false
+	if v != "" && (v[0] == '-' || v[0] == '+') {
+		neg = v[0] == '-'
+		v = v[1:]
+	}
+	n := 0
+	for i := 0; i < len(v) && v[i] >= '0' && v[i] <= '9'; i++ {
+		n = n*10 + int(v[i]-'0')
+		if n > 1<<31 {
+			n = 1 << 31
+		}
+	}
+	if neg {
+		return -n
+	}
+	return n
 }
 
 func parseIntDef(v string, d int) int {

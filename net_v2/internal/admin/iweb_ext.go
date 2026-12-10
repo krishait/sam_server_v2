@@ -17,7 +17,9 @@ package admin
 //   DeductRoleAward (roleid, cash, bind_cash, money, item_info)
 //   AddTimeMail (MailToPlayer + time), DelTimeMail (index), QueryTimeMail
 //   ConfirmServerInfo (cluster_id, game_id)
-//   ModifyAuctionLimit, ForbidAccountTradeSwitch, SetPlayerLimit: values kept
+//   ModifyAuctionLimit, SetPlayerLimit: values kept
+//   ForbidAccountTradeSwitch (auto_forbid, auto_permit): automatic same-IP
+//     trade ban switches, see ctrl/forbid_trade_auto.go
 //   ShutDownServer (left_time, forbid_login, interval): countdown, see
 //     ctrl/iweb_ext2.go (samnet itself does not exit)
 //   SetMailAttachLimit: the original does nothing and sends NO reply.
@@ -260,7 +262,7 @@ func (w *IWEB) dispatchExt(cmd string, at map[string]string, send func([]byte)) 
 		if !needCtrl() {
 			return true
 		}
-		c.IWEBSetTradeSwitch(num("auto_forbid") != 0, num("auto_permit") != 0)
+		c.IWEBSetTradeSwitch(num("auto_forbid") > 0, num("auto_permit") > 0) // atoi > 0 as the original
 		send(replyOK(cmd))
 	case "SetPlayerLimit":
 		if !needCtrl() {

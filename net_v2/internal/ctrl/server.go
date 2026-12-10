@@ -56,6 +56,9 @@ type Server struct {
 	accForbid     *accountForbids // IWEB account bans, see iweb_support.go
 	accForbidOnce sync.Once
 
+	autoTradeState *autoTradeForbid // same-IP trade ban, forbid_trade_auto.go
+	autoTradeOnce  sync.Once
+
 	gateVersion      atomic.Int32
 	dataDataVer      atomic.Int32
 	dataStructVer    atomic.Int32
@@ -95,6 +98,7 @@ func NewServer(cfg Config, auth *AuthChecker) *Server {
 		unknownIDs:  make(map[uint32]uint64),
 	}
 	s.initVersions()
+	s.acct.onErase = s.autoTradeOnErase // forbid_trade_auto.go
 	s.commonData = newCommonDataMan(s)
 	s.postOffice = newPostOffice(s)
 	s.cross = newCrossManager(s)
