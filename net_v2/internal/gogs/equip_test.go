@@ -163,6 +163,11 @@ func TestEquipSkillhost(t *testing.T) {
 	if props[0][2] != 0 {
 		t.Fatalf("enter: diff tip %d", props[0][2])
 	}
+	// base speeds come from the gs PlayerTemplate (prof_data run_speed); 0
+	// makes the client run on the spot
+	if v, _ := s.spec.Decode(gsproto.S2C, props[0]).Fields.Get("runSpeed"); v == nil || v.(float64) <= 0 {
+		t.Fatalf("enter: run speed %v", v)
+	}
 	mu.Unlock()
 
 	d := binary.LittleEndian.AppendUint16(nil, 16)

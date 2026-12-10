@@ -90,6 +90,15 @@ typedef char (*gen_hpmp_fn)(void* prop, bool combat);  // active_prop::GenHPandM
 static gen_hpmp_fn g_genHPMP = nullptr;
 static std::vector<prop_fn> g_updPlayer, g_updNPC;
 static build_player_fn g_buildPlayer = nullptr;
+// The PlayerTemplate that _BuildPlayerProp reads: the gs one filled by
+// PlayerTemplate::Load (profession base properties with walk/run/mount/fly
+// speed) when the gs item system loaded, else ours (filled from gogs for
+// libskill only: no speeds, the client then runs on the spot).
+static void* buildPT() {
+  static void* gsPT = nullptr;
+  if (!gsPT && items_pt_loaded()) gsPT = gsimage_sym("_ZN14PlayerTemplate9_instanceE");
+  return gsPT ? gsPT : (void*)PT;
+}
 
 static bool loadGsCode(const char* gs) {
   std::string err;
@@ -743,7 +752,7 @@ static bool levelUp(ActiveImpl* a) {
   a->exp() -= need;
   a->level() = (unsigned char)(lvl + 1);
   int fv = 0;
-  g_buildPlayer(PT, a->prof(), a->level(), a->base(), &fv);  // _BuildPlayerProp (base properties)
+  g_buildPlayer(buildPT(), a->prof(), a->level(), a->base(), &fv);  // _BuildPlayerProp (base properties)
   if (!a->dead) {  // SetHP(GetMaxHP()) / SetMP before property_policy::UpdatePlayer, as gs
     a->hp() = a->maxHP();
     a->mp() = a->maxMP();
@@ -896,7 +905,7 @@ static void opAddPlayer(In& in) {
   a->level() = level; a->prof() = prof;
   a->exp() = exp; a->exp2() = exp2;
   int fv = 0;
-  g_buildPlayer(PT, prof, level, a->base(), &fv);  // PlayerTemplate::_BuildPlayerProp
+  g_buildPlayer(buildPT(), prof, level, a->base(), &fv);  // PlayerTemplate::_BuildPlayerProp
   *(float*)(a->prop + 4804) = 20.f;  // _max_run_speed
   *(float*)(a->prop + 4808) = 0.f;   // _min_run_speed
   if (haveEq && items_ready()) {

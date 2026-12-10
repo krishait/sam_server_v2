@@ -416,7 +416,14 @@ func TestRewardSkillhost(t *testing.T) {
 		t.Fatal("drop event but no matter on the ground")
 	}
 	if nd > 0 {
-		waitFor(t, "auto pick up", func() bool { return l.count("matter_pickup") > 0 })
+		// the pick-up delay of rare items (rare_drop_show_time) can be longer
+		// than waitFor's 5 s
+		for end := time.Now().Add(30 * time.Second); l.count("matter_pickup") == 0 && time.Now().Before(end); {
+			time.Sleep(100 * time.Millisecond)
+		}
+		if l.count("matter_pickup") == 0 {
+			t.Fatal("matters not picked up")
+		}
 		b := s.bagOf(p)
 		b.mu.Lock()
 		t.Logf("bag money %d, normal bag used %d, items dropped %d, pickup_item %d", b.money, b.inv[invNormal].used(),
