@@ -1,0 +1,6 @@
+INT	INT	INT	INT	INT	INT	INT
+id	hide_npc	hide_background	wide_screen	effect_blackwhite	effect_distortion	effect_shake
+#编号	是否隐藏NPC	是否隐藏场景	是否宽屏	画面效果_黑白	画面效果_扭曲	画面效果_摇晃
+1	0	0	1	1	0	0
+2	0	0	0	0	0	0
+3	0	0	0	1	0	0

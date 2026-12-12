@@ -1,0 +1,66 @@
+<?xml version="1.0" ?>
+<FunctionCtrl>
+
+<!-- 如果服务器没有选择分组，则默认使用本分组。同时也定义了各功能开关的默认值-->
+	<FunctionGroup name="default">
+		<function name="DisableEnterHome" 		tag="0">	0	</function><!-- 家园入口-->
+		<function name="DisableHelpHint" 		tag="1">	0	</function><!-- 新手帮助-->
+		<function name="DisableMessagePush" 		tag="2">	0	</function><!-- 消息推送-->
+		<function name="DisableVIP" 			tag="3">	0	</function><!-- VIP功能-->
+		<function name="DisableFightPower" 		tag="4">	0	</function><!-- 战斗力小助手-->
+		<function name="DisableTipCommon" 		tag="5">	0	</function><!-- 通用提示-->
+		<function name="DisableCharge" 		tag="6">	0	</function> <!-- 冲值-->
+		<function name="DisableFreeCashTask" 		tag="7">	1	</function> <!-- 给元宝的任务-->
+		<function name="DisableShowUpdating" tag="8"> 0 </function><!-- 更新说明-->
+		<function name="DisableVoiceChat" tag="9"> 0 </function><!-- 语音聊天 -->
+		<function name="DisableEmotion" tag="10"> 0 </function><!-- 表情开关 -->
+		<function name="DisableLimitTimeCharge" tag="11"> 0 </function><!-- 限时充值 -->
+		<function name="DisableAward" tag="12"> 0 </function><!-- 领奖 -->
+		<function name="DisableChargeGiveLeaf" tag="13"> 0 </function><!-- 充值送叶子 -->
+		<function name="DisableBindCashShop" tag="14"> 0 </function><!-- 绑定商城 -->
+		<function name="DisableBattleWar" tag="15"> 0 </function><!-- 战场 -->
+	</FunctionGroup>
+	
+<!--AppStore送审旧版 -->
+	<FunctionGroup name="IOS_AppStore_Audit">
+		<function name="DisableEnterHome" 		tag="0">	0	</function>
+		<function name="DisableHelpHint" 		tag="1">	0	</function>
+		<function name="DisableMessagePush" 		tag="2">	0	</function>
+		<function name="DisableVIP" 			tag="3">	0	</function>
+		<function name="DisableFightPower" 		tag="4">	0	</function>
+		<function name="DisableTipCommon" 		tag="5">	0	</function>
+	</FunctionGroup>
+<!--AppStore审批, 凡是没有定义的，直接取default分组中定义的值-->
+	<FunctionGroup name="IOS_AppStore_Audit_after_0421">
+		<function name="DisableEnterHome" 		tag="0">	1	</function>
+		<function name="DisableHelpHint" 		tag="1">	1	</function>
+		<function name="DisableMessagePush" 		tag="2">	1	</function>
+		<function name="DisableVIP" 			tag="3">	1	</function>
+		<function name="DisableFightPower" 		tag="4">	1	</function>
+		<function name="DisableTipCommon" 		tag="5">	1	</function>
+		<function name="DisableFreeCashTask" 		tag="7">	1	</function> <!-- 禁止给元宝的任务-->
+	</FunctionGroup>
+	
+<!--开发最新-->
+	<FunctionGroup name="dev">
+		<!-- 为空，会直接使用default分组中的值 -->
+	</FunctionGroup>
+
+<!-- 1.16号的冲值不删档ios测试服务器 -->
+	<FunctionGroup name="20140116iostest">
+		<function name="DisableEnterHome" 		tag="0">	1	</function><!-- 家园入口-->
+		<function name="DisableHelpHint" 		tag="1">	1	</function><!-- 新手帮助-->
+		<function name="DisableMessagePush" 		tag="2">	1	</function><!-- 消息推送-->
+		<function name="DisableVIP" 			tag="3">	1	</function><!-- VIP功能-->
+		<function name="DisableFightPower" 		tag="4">	1	</function><!-- 战斗力小助手-->
+		<function name="DisableTipCommon" 		tag="5">	1	</function><!-- 通用提示-->
+		<function name="DisableCharge" 	tag="6">	1	</function> <!-- 冲值-->
+		<function name="DisableFreeCashTask" 	tag="7">	0	</function> <!-- 有给元宝的任务-->
+		<function name="DisableShowUpdating" tag="8"> 1 </function><!-- 更新说明-->
+	</FunctionGroup>
+
+	<FunctionGroup name="20140116iostest_after_0421">
+		<function name="DisableCharge" 	tag="6">	0	</function> <!-- 冲值-->
+		<function name="DisableFreeCashTask" 	tag="7">	1	</function> <!-- 有给元宝的任务-->
+	</FunctionGroup>
+</FunctionCtrl>

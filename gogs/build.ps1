@@ -11,4 +11,8 @@ $env:GOARCH = 'amd64'
 & $go build -trimpath -ldflags '-s -w' -o (Join-Path $out 'gogs') './cmd/gogs'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Get-Item (Join-Path $out 'gogs') | Format-Table Name, Length, LastWriteTime
+# ready-to-run folder with the gs data (gogs_server/RUN.md)
+$kit = Join-Path $PSScriptRoot '..\gogs_server'
+Copy-Item (Join-Path $out 'gogs') (Join-Path $kit 'gogs') -Force
+
+Get-Item (Join-Path $out 'gogs'), (Join-Path $kit 'gogs') | Format-Table Name, Length, LastWriteTime

@@ -1,0 +1,5 @@
+INT	INT	INT	ARRAY
+id	atype	aid	factors
+1	0	10324	1,2,3
+2	0	14689	1,2,3
+3	0	10763	1,2,3

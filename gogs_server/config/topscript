@@ -1,0 +1,6 @@
+#!/bin/sh
+#因为多个gs共用config目录，所以topdata后边加了后缀.
+#$1是线号
+mkdir -p log
+tee log/topdata.txt | ./config/toplist | tee log/titledata.txt
+#tee log/topdata$1.txt | ./toplist | tee log/titledata$1.txt

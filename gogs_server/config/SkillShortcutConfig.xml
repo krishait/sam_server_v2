@@ -1,0 +1,2461 @@
+﻿<SkillShortcutList>
+  <shortcutSet id = "1" name = "战士初始">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "4" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "4" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "5" priority = "2" premiseSkillId = "4" activeTime ="1000"/>
+        <shortcut skillId = "6" priority = "3" premiseSkillId = "5" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "23" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "23" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "7" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "7" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "268" priority = "2" premiseSkillId = "7" activeTime ="5000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "21" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "21" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "819" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "819" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "8" priority = "2" premiseSkillId = "819" activeTime ="10000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "2" name = "风系战士">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "4" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "4" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "5" priority = "2" premiseSkillId = "4" activeTime ="1000"/>
+        <shortcut skillId = "6" priority = "3" premiseSkillId = "5" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "23" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "23" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "157" postSkillIDs="1123">
+        <!--符文1-->
+        <shortcut skillId = "157" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "158" postSkillIDs="1124">
+        <!--符文2-->
+        <shortcut skillId = "158" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "159" postSkillIDs="1125">
+        <!--符文3-->
+        <shortcut skillId = "159" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "7" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "7" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "268" priority = "2" premiseSkillId = "7" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "143" postSkillIDs="1126">
+        <!--符文1-->
+        <shortcut skillId = "143" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "268" priority = "2" premiseSkillId = "143" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "144" postSkillIDs="1127">
+        <!--符文2-->
+        <shortcut skillId = "144" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "268" priority = "2" premiseSkillId = "144" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "145" postSkillIDs="1128">
+        <!--符文3-->
+        <shortcut skillId = "145" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "195" priority = "2" premiseSkillId = "145" activeTime ="10000"/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "21" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "21" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "150" postSkillIDs="1129">
+        <!--符文1-->
+        <shortcut skillId = "150" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "151" postSkillIDs="1130">
+        <!--符文2-->
+        <shortcut skillId = "151" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "152" postSkillIDs="1131">
+        <!--符文3-->
+        <shortcut skillId = "152" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "819" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "819" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "8" priority = "2" premiseSkillId = "819" activeTime ="10000"/>
+
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "821" postSkillIDs="1132">
+        <!--符文1-->
+        <shortcut skillId = "821" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "136" priority = "2" premiseSkillId = "821" activeTime ="10000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "822" postSkillIDs="1133">
+        <!--符文2-->
+        <shortcut skillId = "822" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "137" priority = "2" premiseSkillId = "822" activeTime ="7000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "823" postSkillIDs="1134">
+        <!--符文3-->
+        <shortcut skillId = "823" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "138" priority = "2" premiseSkillId = "823" activeTime ="10000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "3" name = "光系战士">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "132" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "132" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "133" priority = "2" premiseSkillId = "132" activeTime ="1000"/>
+        <shortcut skillId = "134" priority = "3" premiseSkillId = "133" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "156" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "156" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "160" postSkillIDs="1135">
+        <!--符文1-->
+        <shortcut skillId = "160" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "161" postSkillIDs="1136">
+        <!--符文2-->
+        <shortcut skillId = "161" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "162" postSkillIDs="1137">
+        <!--符文3-->
+        <shortcut skillId = "162" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "142" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "142" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "386" priority = "2" premiseSkillId = "142" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "146" postSkillIDs="1138">
+        <!--符文1-->
+        <shortcut skillId = "146" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "386" priority = "2" premiseSkillId = "146" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "147" postSkillIDs="1139">
+        <!--符文2-->
+        <shortcut skillId = "147" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "386" priority = "2" premiseSkillId = "147" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "148" postSkillIDs="1140">
+        <!--符文3-->
+        <shortcut skillId = "148" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "387" priority = "2" premiseSkillId = "148" activeTime ="5000"/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "149" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "149" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "153" postSkillIDs="1141">
+        <!--符文1-->
+        <shortcut skillId = "153" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "262" postSkillIDs="1142">
+        <!--符文2-->
+        <shortcut skillId = "262" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "154" postSkillIDs="1143">
+        <!--符文3-->
+        <shortcut skillId = "154" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "820" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "820" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "135" priority = "2" premiseSkillId = "820" activeTime ="10000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "824" postSkillIDs="1144">
+        <!--符文1-->
+        <shortcut skillId = "824" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "139" priority = "2" premiseSkillId = "824" activeTime ="10000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "825" postSkillIDs="1145">
+        <!--符文2-->
+        <shortcut skillId = "825" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "140" priority = "2" premiseSkillId = "825" activeTime ="10000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "826" postSkillIDs="1146">
+        <!--符文3-->
+        <shortcut skillId = "826" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "141" priority = "2" premiseSkillId = "826" activeTime ="10000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "4" name = "狩魔初始">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "84" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "84" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "85" priority = "2" premiseSkillId = "84" activeTime ="1000"/>
+        <shortcut skillId = "86" priority = "3" premiseSkillId = "85" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "89" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "89" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "87" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "87" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "267" priority = "2" premiseSkillId = "87" activeTime ="3000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "90" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "90" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "91" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "91" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "244" priority = "2" premiseSkillId = "91" activeTime ="5000"/>
+        <shortcut skillId = "272" priority = "3" premiseSkillId = "244" activeTime ="5000"/>
+        <shortcut skillId = "273" priority = "3" premiseSkillId = "272" activeTime ="5000"/>
+        <shortcut skillId = "274" priority = "3" premiseSkillId = "273" activeTime ="5000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "5" name = "暗系狩魔人">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "84" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "84" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "85" priority = "2" premiseSkillId = "84" activeTime ="1500"/>
+        <shortcut skillId = "86" priority = "3" premiseSkillId = "85" activeTime ="1500"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "89" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "89" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "104" postSkillIDs="1147">
+        <!--符文1-->
+        <shortcut skillId = "104" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "105" postSkillIDs="1148">
+        <!--符文2-->
+        <shortcut skillId = "105" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "106" postSkillIDs="1149">
+        <!--符文3-->
+        <shortcut skillId = "106" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "87" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "87" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "267" priority = "2" premiseSkillId = "87" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "107" postSkillIDs="1150">
+        <!--符文1-->
+        <shortcut skillId = "107" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "267" priority = "2" premiseSkillId = "107" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "108" postSkillIDs="1151">
+        <!--符文2-->
+        <shortcut skillId = "108" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "267" priority = "2" premiseSkillId = "108" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "109" postSkillIDs="1152">
+        <!--符文3-->
+        <shortcut skillId = "109" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "664" priority = "2" premiseSkillId = "109" activeTime ="3000"/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "90" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "90" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "110" postSkillIDs="1153">
+        <!--符文1-->
+        <shortcut skillId = "110" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "111" postSkillIDs="1154">
+        <!--符文2-->
+        <shortcut skillId = "111" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "112" postSkillIDs="1155">
+        <!--符文3-->
+        <shortcut skillId = "112" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "91" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "91" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "244" priority = "2" premiseSkillId = "91" activeTime ="5000"/>
+        <shortcut skillId = "272" priority = "3" premiseSkillId = "244" activeTime ="5000"/>
+        <shortcut skillId = "273" priority = "4" premiseSkillId = "272" activeTime ="5000"/>
+        <shortcut skillId = "274" priority = "5" premiseSkillId = "273" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "101" postSkillIDs="1156">
+        <!--符文1-->
+        <shortcut skillId = "101" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "614" priority = "2" premiseSkillId = "101" activeTime ="5000"/>
+        <shortcut skillId = "615" priority = "3" premiseSkillId = "614" activeTime ="5000"/>
+        <shortcut skillId = "616" priority = "4" premiseSkillId = "615" activeTime ="5000"/>
+        <shortcut skillId = "617" priority = "5" premiseSkillId = "616" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "626" postSkillIDs="1157">
+        <!--符文2-->
+        <shortcut skillId = "626" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "625" priority = "2" premiseSkillId = "626" activeTime ="5000"/>
+        <shortcut skillId = "627" priority = "3" premiseSkillId = "625" activeTime ="5000"/>
+        <shortcut skillId = "628" priority = "4" premiseSkillId = "627" activeTime ="5000"/>
+        <shortcut skillId = "629" priority = "5" premiseSkillId = "628" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "639" postSkillIDs="1158">
+        <!--符文3-->
+        <shortcut skillId = "639" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "638" priority = "2" premiseSkillId = "639" activeTime ="3000"/>
+        <shortcut skillId = "117" priority = "3" premiseSkillId = "638" activeTime ="6000"/>
+		<shortcut skillId = "640" priority = "3" premiseSkillId = "117" activeTime ="3000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "6" name = "火系狩魔人">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "113" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "113" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "114" priority = "2" premiseSkillId = "113" activeTime ="1500"/>
+        <shortcut skillId = "115" priority = "3" premiseSkillId = "114" activeTime ="1500"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "120" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "120" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "121" postSkillIDs="1159">
+        <!--符文1-->
+        <shortcut skillId = "121" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "122" postSkillIDs="1160">
+        <!--符文2-->
+        <shortcut skillId = "122" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "123" postSkillIDs="1161">
+        <!--符文3-->
+        <shortcut skillId = "123" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "124" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "124" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "399" priority = "2" premiseSkillId = "124" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "125" postSkillIDs="1162">
+        <!--符文1-->
+        <shortcut skillId = "125" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "399" priority = "2" premiseSkillId = "125" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "126" postSkillIDs="1163">
+        <!--符文2-->
+        <shortcut skillId = "126" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "400" priority = "2" premiseSkillId = "126" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "127" postSkillIDs="1164">
+        <!--符文3-->
+        <shortcut skillId = "127" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "401" priority = "2" premiseSkillId = "127" activeTime ="3000"/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "128" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "128" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "129" postSkillIDs="1165">
+        <!--符文1-->
+        <shortcut skillId = "129" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "130" postSkillIDs="1166">
+        <!--符文2-->
+        <shortcut skillId = "130" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "131" postSkillIDs="1167">
+        <!--符文3-->
+        <shortcut skillId = "131" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "116" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "116" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+        <shortcut skillId = "395" priority = "2" premiseSkillId = "116" activeTime ="5000"/>
+        <shortcut skillId = "396" priority = "3" premiseSkillId = "395" activeTime ="5000"/>
+        <shortcut skillId = "397" priority = "4" premiseSkillId = "396" activeTime ="5000"/>
+        <shortcut skillId = "398" priority = "5" premiseSkillId = "397" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "618" postSkillIDs="1168">
+        <!--符文1-->
+        <shortcut skillId = "618" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+        <shortcut skillId = "619" priority = "2" premiseSkillId = "618" activeTime ="5000"/>
+        <shortcut skillId = "620" priority = "3" premiseSkillId = "619" activeTime ="5000"/>
+        <shortcut skillId = "621" priority = "4" premiseSkillId = "620" activeTime ="5000"/>
+        <shortcut skillId = "622" priority = "5" premiseSkillId = "621" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "642" postSkillIDs="1169">
+        <!--符文2-->
+        <shortcut skillId = "642" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+        <shortcut skillId = "643" priority = "2" premiseSkillId = "642" activeTime ="5000"/>
+        <shortcut skillId = "644" priority = "3" premiseSkillId = "643" activeTime ="5000"/>
+        <shortcut skillId = "645" priority = "4" premiseSkillId = "644" activeTime ="5000"/>
+        <shortcut skillId = "646" priority = "5" premiseSkillId = "645" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "647" postSkillIDs="1170">
+        <!--符文3-->
+        <shortcut skillId = "647" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+        <shortcut skillId = "648" priority = "2" premiseSkillId = "647" activeTime ="5000"/>
+        <shortcut skillId = "649" priority = "3" premiseSkillId = "648" activeTime ="5000"/>
+        <shortcut skillId = "650" priority = "4" premiseSkillId = "649" activeTime ="5000"/>
+        <shortcut skillId = "651" priority = "5" premiseSkillId = "650" activeTime ="5000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "7" name = "法师初始">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "15" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "15" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "25" priority = "2" premiseSkillId = "15" activeTime ="1000"/>
+        <shortcut skillId = "26" priority = "3" premiseSkillId = "25" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "17" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "17" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "19" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "19" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "16" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "16" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "251" priority = "2" premiseSkillId = "16" activeTime ="4000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "18" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "18" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+        <shortcut skillId = "24" priority = "2" premiseSkillId = "18" activeTime ="8000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "8" name = "火系法师">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "15" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "15" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "25" priority = "2" premiseSkillId = "15" activeTime ="1000"/>
+        <shortcut skillId = "26" priority = "3" premiseSkillId = "25" activeTime ="2000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "17" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "17" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "299" postSkillIDs="1171">
+        <!--符文1-->
+        <shortcut skillId = "299" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "300" postSkillIDs="1172">
+        <!--符文2-->
+        <shortcut skillId = "300" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "301" postSkillIDs="1173">
+        <!--符文3-->
+        <shortcut skillId = "301" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "19" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "19" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "303" postSkillIDs="1174">
+        <!--符文1-->
+        <shortcut skillId = "303" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "304" postSkillIDs="1175">
+        <!--符文2-->
+        <shortcut skillId = "304" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "305" postSkillIDs="1176">
+        <!--符文3-->
+        <shortcut skillId = "305" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "16" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "16" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "251" priority = "1" premiseSkillId = "16" activeTime ="4000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "321" postSkillIDs="1177">
+        <!--符文1-->
+        <shortcut skillId = "321" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "322" priority = "2" premiseSkillId = "321" activeTime ="4000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "323" postSkillIDs="1178">
+        <!--符文2-->
+        <shortcut skillId = "323" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "324" priority = "2" premiseSkillId = "323" activeTime ="4000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "325" postSkillIDs="1179">
+        <!--符文3-->
+        <shortcut skillId = "325" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "326" priority = "2" premiseSkillId = "325" activeTime ="4000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "18" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "18" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+        <shortcut skillId = "24" priority = "2" premiseSkillId = "18" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "333" postSkillIDs="1180">
+        <!--符文1-->
+        <shortcut skillId = "333" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "336" priority = "2" premiseSkillId = "333" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "334" postSkillIDs="1181">
+        <!--符文2-->
+        <shortcut skillId = "334" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "337" priority = "2" premiseSkillId = "334" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "335" postSkillIDs="1182">
+        <!--符文3-->
+        <shortcut skillId = "335" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "338" priority = "2" premiseSkillId = "335" activeTime ="8000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "9" name = "水系法师">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "345" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "345" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "346" priority = "2" premiseSkillId = "345" activeTime ="1000"/>
+        <shortcut skillId = "347" priority = "3" premiseSkillId = "346" activeTime ="2000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "392" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "392" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "310" postSkillIDs="1185">
+        <!--符文1-->
+        <shortcut skillId = "310" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "311" postSkillIDs="1186">
+        <!--符文2-->
+        <shortcut skillId = "311" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "312" postSkillIDs="1187">
+        <!--符文3-->
+        <shortcut skillId = "312" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "393" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "393" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "306" postSkillIDs="1188">
+        <!--符文1-->
+        <shortcut skillId = "306" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "307" postSkillIDs="1189">
+        <!--符文2-->
+        <shortcut skillId = "307" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "308" postSkillIDs="1190">
+        <!--符文3-->
+        <shortcut skillId = "308" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "359" priority = "2" premiseSkillId = "308" activeTime ="5000"/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "363" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "363" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "364" priority = "2" premiseSkillId = "363" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "327" postSkillIDs="1191">
+        <!--符文1-->
+        <shortcut skillId = "327" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "330" priority = "2" premiseSkillId = "327" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "328" postSkillIDs="1192">
+        <!--符文2-->
+        <shortcut skillId = "328" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "331" priority = "2" premiseSkillId = "328" activeTime ="5000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "329" postSkillIDs="1193">
+        <!--符文3-->
+        <shortcut skillId = "329" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "365" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "365" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "366" priority = "2" premiseSkillId = "365" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "342" postSkillIDs="1194">
+        <!--符文1-->
+        <shortcut skillId = "342" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "339" priority = "2" premiseSkillId = "342" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "343" postSkillIDs="1195">
+        <!--符文2-->
+        <shortcut skillId = "343" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "340" priority = "2" premiseSkillId = "343" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "344" postSkillIDs="1196">
+        <!--符文3-->
+        <shortcut skillId = "344" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "341" priority = "2" premiseSkillId = "344" activeTime ="8000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "10" name = "舞娘初始">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "59" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "59" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "60" priority = "2" premiseSkillId = "59" activeTime ="1000"/>
+        <shortcut skillId = "61" priority = "3" premiseSkillId = "60" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "62" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "62" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "677" priority = "2" premiseSkillId = "" activeTime ="5000"/>
+        <shortcut skillId = "678" priority = "3" premiseSkillId = "" activeTime ="5000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "63" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "63" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "64" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "64" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "65" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "65" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "11" name = "光系舞娘">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "59" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "59" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "60" priority = "2" premiseSkillId = "59" activeTime ="1000"/>
+        <shortcut skillId = "61" priority = "3" premiseSkillId = "60" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "62" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "62" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "677" priority = "2" premiseSkillId = "62" activeTime ="3000"/>
+        <shortcut skillId = "678" priority = "3" premiseSkillId = "677" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "680" postSkillIDs="1197">
+        <!--符文1-->
+        <shortcut skillId = "680" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "735" priority = "2" premiseSkillId = "680" activeTime ="3000"/>
+        <shortcut skillId = "736" priority = "3" premiseSkillId = "735" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "681" postSkillIDs="1198">
+        <!--符文2-->
+        <shortcut skillId = "681" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "737" priority = "2" premiseSkillId = "681" activeTime ="3000"/>
+        <shortcut skillId = "738" priority = "3" premiseSkillId = "737" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "752" postSkillIDs="1199">
+        <!--符文3-->
+        <shortcut skillId = "752" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "753" priority = "2" premiseSkillId = "752" activeTime ="3000"/>
+        <shortcut skillId = "754" priority = "3" premiseSkillId = "753" activeTime ="3000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "63" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "63" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "687" postSkillIDs="1200">
+        <!--符文1-->
+        <shortcut skillId = "687" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "688" postSkillIDs="1201">
+        <!--符文2-->
+        <shortcut skillId = "688" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "689" postSkillIDs="1202">
+        <!--符文3-->
+        <shortcut skillId = "689" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "64" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "64" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "693" postSkillIDs="1203">
+        <!--符文1-->
+        <shortcut skillId = "693" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "694" postSkillIDs="1204">
+        <!--符文2-->
+        <shortcut skillId = "694" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "695" postSkillIDs="1205">
+        <!--符文3-->
+        <shortcut skillId = "695" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "65" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "65" priority = "1" premiseSkillId = "" activeTime =""/>
+
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "701" postSkillIDs="1206">
+        <!--符文1-->
+        <shortcut skillId = "701" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "702" postSkillIDs="1207">
+        <!--符文2-->
+        <shortcut skillId = "702" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "703" postSkillIDs="1208">
+        <!--符文3-->
+        <shortcut skillId = "703" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "12" name = "暗系舞娘">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "707" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "707" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "708" priority = "2" premiseSkillId = "707" activeTime ="1000"/>
+        <shortcut skillId = "709" priority = "3" premiseSkillId = "708" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "679" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "679" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "713" priority = "2" premiseSkillId = "679" activeTime ="3000"/>
+        <shortcut skillId = "714" priority = "3" premiseSkillId = "713" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "683" postSkillIDs="1209">
+        <!--符文1-->
+        <shortcut skillId = "683" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "755" priority = "2" premiseSkillId = "683" activeTime ="3000"/>
+        <shortcut skillId = "756" priority = "3" premiseSkillId = "755" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "684" postSkillIDs="1210">
+        <!--符文2-->
+        <shortcut skillId = "684" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "685" postSkillIDs="1211">
+        <!--符文3-->
+        <shortcut skillId = "685" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "758" priority = "2" premiseSkillId = "685" activeTime ="3000"/>
+        <shortcut skillId = "759" priority = "3" premiseSkillId = "758" activeTime ="3000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "686" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "686" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "690" postSkillIDs="1212">
+        <!--符文1-->
+        <shortcut skillId = "690" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "691" postSkillIDs="1213">
+        <!--符文2-->
+        <shortcut skillId = "691" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "692" postSkillIDs="1214">
+        <!--符文3-->
+        <shortcut skillId = "692" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "696" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "696" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "697" postSkillIDs="1215">
+        <!--符文1-->
+        <shortcut skillId = "697" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "698" postSkillIDs="1216">
+        <!--符文2-->
+        <shortcut skillId = "698" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "699" postSkillIDs="1217">
+        <!--符文3-->
+        <shortcut skillId = "699" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "700" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "700" priority = "1" premiseSkillId = "" activeTime =""/>
+
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "704" postSkillIDs="1218">
+        <!--符文1-->
+        <shortcut skillId = "704" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "705" postSkillIDs="1219">
+        <!--符文2-->
+        <shortcut skillId = "705" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "706" postSkillIDs="1220">
+        <!--符文3-->
+        <shortcut skillId = "706" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "13" name = "新手本光系舞娘">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "59" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "59" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "60" priority = "2" premiseSkillId = "59" activeTime ="1000"/>
+        <shortcut skillId = "61" priority = "3" premiseSkillId = "60" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "62" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "62" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "677" priority = "2" premiseSkillId = "62" activeTime ="3000"/>
+        <shortcut skillId = "678" priority = "3" premiseSkillId = "677" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "680" postSkillIDs="">
+        <!--符文1-->
+        <shortcut skillId = "680" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "735" priority = "2" premiseSkillId = "680" activeTime ="3000"/>
+        <shortcut skillId = "736" priority = "3" premiseSkillId = "735" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "681" postSkillIDs="">
+        <!--符文2-->
+        <shortcut skillId = "681" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "737" priority = "2" premiseSkillId = "681" activeTime ="3000"/>
+        <shortcut skillId = "738" priority = "3" premiseSkillId = "737" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "752" postSkillIDs="">
+        <!--符文3-->
+        <shortcut skillId = "752" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "753" priority = "2" premiseSkillId = "752" activeTime ="3000"/>
+        <shortcut skillId = "754" priority = "3" premiseSkillId = "753" activeTime ="3000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "63" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "63" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "687" postSkillIDs="">
+        <!--符文1-->
+        <shortcut skillId = "687" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "688" postSkillIDs="">
+        <!--符文2-->
+        <shortcut skillId = "688" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "689" postSkillIDs="">
+        <!--符文3-->
+        <shortcut skillId = "689" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "804" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "804" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "693" postSkillIDs="">
+        <!--符文1-->
+        <shortcut skillId = "693" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "694" postSkillIDs="">
+        <!--符文2-->
+        <shortcut skillId = "694" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "695" postSkillIDs="">
+        <!--符文3-->
+        <shortcut skillId = "695" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "65" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "65" priority = "1" premiseSkillId = "" activeTime =""/>
+
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "701" postSkillIDs="">
+        <!--符文1-->
+        <shortcut skillId = "701" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "702" postSkillIDs="">
+        <!--符文2-->
+        <shortcut skillId = "702" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "703" postSkillIDs="">
+        <!--符文3-->
+        <shortcut skillId = "703" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "14" name = "新手本暗系舞娘">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "707" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "707" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "708" priority = "2" premiseSkillId = "707" activeTime ="1000"/>
+        <shortcut skillId = "709" priority = "3" premiseSkillId = "708" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "679" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "679" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "713" priority = "2" premiseSkillId = "679" activeTime ="3000"/>
+        <shortcut skillId = "714" priority = "3" premiseSkillId = "713" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "683" postSkillIDs="">
+        <!--符文1-->
+        <shortcut skillId = "683" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "755" priority = "2" premiseSkillId = "683" activeTime ="3000"/>
+        <shortcut skillId = "756" priority = "3" premiseSkillId = "755" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "684" postSkillIDs="">
+        <!--符文2-->
+        <shortcut skillId = "684" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "757" priority = "2" premiseSkillId = "684" activeTime ="3000"/>
+        <shortcut skillId = "760" priority = "3" premiseSkillId = "757" activeTime ="3000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "685" postSkillIDs="">
+        <!--符文3-->
+        <shortcut skillId = "685" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "758" priority = "2" premiseSkillId = "685" activeTime ="3000"/>
+        <shortcut skillId = "759" priority = "3" premiseSkillId = "758" activeTime ="3000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "686" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "686" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "690" postSkillIDs="">
+        <!--符文1-->
+        <shortcut skillId = "690" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "691" postSkillIDs="">
+        <!--符文2-->
+        <shortcut skillId = "691" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "692" postSkillIDs="">
+        <!--符文3-->
+        <shortcut skillId = "692" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "805" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "805" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "697" postSkillIDs="">
+        <!--符文1-->
+        <shortcut skillId = "697" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "698" postSkillIDs="">
+        <!--符文2-->
+        <shortcut skillId = "698" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "699" postSkillIDs="">
+        <!--符文3-->
+        <shortcut skillId = "699" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "700" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "700" priority = "1" premiseSkillId = "" activeTime =""/>
+
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "704" postSkillIDs="">
+        <!--符文1-->
+        <shortcut skillId = "704" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "705" postSkillIDs="">
+        <!--符文2-->
+        <shortcut skillId = "705" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "706" postSkillIDs="">
+        <!--符文3-->
+        <shortcut skillId = "706" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "15" name = "游侠初始">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1056" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1056" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1057" priority = "2" premiseSkillId = "1056" activeTime ="1000"/>
+        <shortcut skillId = "1058" priority = "3" premiseSkillId = "1057" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+          <runeSkill id = "0" defaultSkillId = "1071" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1071" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1072" priority = "2" premiseSkillId = "1071" activeTime ="4000"/>
+        <shortcut skillId = "1073" priority = "3" premiseSkillId = "1072" activeTime ="4000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1095" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1095" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1103" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1103" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1112" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1112" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "16" name = "水系游侠">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1056" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1056" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1057" priority = "2" premiseSkillId = "1056" activeTime ="1000"/>
+        <shortcut skillId = "1058" priority = "3" premiseSkillId = "1057" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1071" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1071" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1072" priority = "2" premiseSkillId = "1071" activeTime ="2000"/>
+        <shortcut skillId = "1073" priority = "3" premiseSkillId = "1072" activeTime ="2000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1074" postSkillIDs="1221">
+        <!--符文1-->
+        <shortcut skillId = "1074" priority = "1" premiseSkillId = "" activeTime =""/>
+		<shortcut skillId = "1075" priority = "2" premiseSkillId = "1074" activeTime ="2000"/>
+        <shortcut skillId = "1076" priority = "3" premiseSkillId = "1075" activeTime ="2000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1077" postSkillIDs="1222">
+        <!--符文2-->
+        <shortcut skillId = "1077" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1080" postSkillIDs="1223">
+        <!--符文3-->
+        <shortcut skillId = "1080" priority = "1" premiseSkillId = "" activeTime =""/>
+		<shortcut skillId = "1081" priority = "2" premiseSkillId = "1080" activeTime ="2000"/>
+        <shortcut skillId = "1082" priority = "3" premiseSkillId = "1081" activeTime ="2000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1095" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1095" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1096" postSkillIDs="1224">
+        <!--符文1-->
+        <shortcut skillId = "1096" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1097" postSkillIDs="1225">
+        <!--符文2-->
+        <shortcut skillId = "1097" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1098" postSkillIDs="1226">
+        <!--符文3-->
+        <shortcut skillId = "1098" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1103" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1103" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1104" postSkillIDs="1227">
+        <!--符文1-->
+        <shortcut skillId = "1104" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1105" postSkillIDs="1228">
+        <!--符文2-->
+        <shortcut skillId = "1105" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1106" postSkillIDs="1229">
+        <!--符文3-->
+        <shortcut skillId = "1106" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1112" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1112" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1113" postSkillIDs="1230">
+        <!--符文1-->
+        <shortcut skillId = "1113" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1114" postSkillIDs="1231">
+        <!--符文2-->
+        <shortcut skillId = "1114" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1115" postSkillIDs="1232">
+        <!--符文3-->
+        <shortcut skillId = "1115" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "17" name = "风系游侠">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1053" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1053" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1054" priority = "2" premiseSkillId = "1053" activeTime ="1000"/>
+        <shortcut skillId = "1055" priority = "3" premiseSkillId = "1054" activeTime ="1000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1059" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1059" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1060" priority = "2" premiseSkillId = "1059" activeTime ="2000"/>
+        <shortcut skillId = "1061" priority = "3" premiseSkillId = "1060" activeTime ="2000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1062" postSkillIDs="1233">
+        <!--符文1-->
+        <shortcut skillId = "1062" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1063" priority = "2" premiseSkillId = "1062" activeTime ="2000"/>
+        <shortcut skillId = "1064" priority = "3" premiseSkillId = "1063" activeTime ="2000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1065" postSkillIDs="1234">
+        <!--符文2-->
+        <shortcut skillId = "1065" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1066" priority = "2" premiseSkillId = "1065" activeTime ="2000"/>
+        <shortcut skillId = "1067" priority = "3" premiseSkillId = "1066" activeTime ="2000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1068" postSkillIDs="1235">
+        <!--符文3-->
+        <shortcut skillId = "1068" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1091" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1091" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1092" postSkillIDs="1236">
+        <!--符文1-->
+        <shortcut skillId = "1092" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1093" postSkillIDs="1237">
+        <!--符文2-->
+        <shortcut skillId = "1093" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1094" postSkillIDs="1238">
+        <!--符文3-->
+        <shortcut skillId = "1094" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1099" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1099" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1100" postSkillIDs="1239">
+        <!--符文1-->
+        <shortcut skillId = "1100" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1101" postSkillIDs="1240">
+        <!--符文2-->
+        <shortcut skillId = "1101" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1102" postSkillIDs="1241">
+        <!--符文3-->
+        <shortcut skillId = "1102" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1108" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1108" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1109" postSkillIDs="1242">
+        <!--符文1-->
+        <shortcut skillId = "1109" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1110" postSkillIDs="1243">
+        <!--符文2-->
+        <shortcut skillId = "1110" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1111" postSkillIDs="1244">
+        <!--符文3-->
+        <shortcut skillId = "1111" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+<shortcutSet id = "18" name = "迅刺初始">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1605" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1605" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1606" priority = "2" premiseSkillId = "1605" activeTime ="1500"/>
+        <shortcut skillId = "1607" priority = "3" premiseSkillId = "1606" activeTime ="1500"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1611" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1611" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1612" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1612" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1613" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1613" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1676" priority = "2" premiseSkillId = "1613" activeTime ="8000"/>
+        <shortcut skillId = "1677" priority = "3" premiseSkillId = "1676" activeTime ="8000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1614" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1614" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1615" priority = "2" premiseSkillId = "1614" activeTime ="8000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "19" name = "风系迅刺">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1605" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1605" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1606" priority = "2" premiseSkillId = "1605" activeTime ="1500"/>
+        <shortcut skillId = "1607" priority = "3" premiseSkillId = "1606" activeTime ="1500"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1611" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1611" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1617" postSkillIDs="1651">
+        <!--符文1-->
+        <shortcut skillId = "1617" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1618" postSkillIDs="1652">
+        <!--符文2-->
+        <shortcut skillId = "1618" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1619" postSkillIDs="1653">
+        <!--符文3-->
+        <shortcut skillId = "1619" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1612" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1612" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1624" postSkillIDs="1654">
+        <!--符文1-->
+        <shortcut skillId = "1624" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1625" postSkillIDs="1655">
+        <!--符文2-->
+        <shortcut skillId = "1625" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1626" postSkillIDs="1656">
+        <!--符文3-->
+        <shortcut skillId = "1626" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1613" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1613" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1676" priority = "2" premiseSkillId = "1613" activeTime ="8000"/>
+        <shortcut skillId = "1677" priority = "3" premiseSkillId = "1676" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1631" postSkillIDs="1657">
+        <!--符文1-->
+        <shortcut skillId = "1631" priority = "1" premiseSkillId = "" activeTime =""/>        
+        <shortcut skillId = "1678" priority = "2" premiseSkillId = "1631" activeTime ="8000"/>
+        <shortcut skillId = "1679" priority = "3" premiseSkillId = "1678" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1632" postSkillIDs="1658">
+        <!--符文2-->
+        <shortcut skillId = "1632" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1680" priority = "2" premiseSkillId = "1632" activeTime ="8000"/>
+        <shortcut skillId = "1681" priority = "3" premiseSkillId = "1680" activeTime ="8000"/>
+        <shortcut skillId = "1682" priority = "3" premiseSkillId = "1681" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1633" postSkillIDs="1659">
+        <!--符文3-->
+        <shortcut skillId = "1633" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1683" priority = "2" premiseSkillId = "1633" activeTime ="8000"/>
+        <shortcut skillId = "1684" priority = "3" premiseSkillId = "1683" activeTime ="8000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1614" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1614" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1615" priority = "2" premiseSkillId = "1614" activeTime ="8000"/>
+
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1639" postSkillIDs="1660">
+        <!--符文1-->
+        <shortcut skillId = "1639" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1640" priority = "2" premiseSkillId = "1639" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1641" postSkillIDs="1661">
+        <!--符文2-->
+        <shortcut skillId = "1641" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1642" priority = "2" premiseSkillId = "1641" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1643" postSkillIDs="1662">
+        <!--符文3-->
+        <shortcut skillId = "1643" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1644" priority = "2" premiseSkillId = "1643" activeTime ="8000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "20" name = "火系迅刺">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1608" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1608" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1609" priority = "2" premiseSkillId = "1608" activeTime ="1500"/>
+        <shortcut skillId = "1610" priority = "3" premiseSkillId = "1609" activeTime ="1500"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1616" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1616" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1620" postSkillIDs="1663">
+        <!--符文1-->
+        <shortcut skillId = "1620" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1621" postSkillIDs="1664">
+        <!--符文2-->
+        <shortcut skillId = "1621" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1622" postSkillIDs="1665">
+        <!--符文3-->
+        <shortcut skillId = "1622" priority = "1" premiseSkillId = "" activeTime =""/>
+		    <shortcut skillId = "1757" priority = "2" premiseSkillId = "1622" activeTime ="5000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1623" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1623" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1627" postSkillIDs="1666">
+        <!--符文1-->
+        <shortcut skillId = "1627" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1628" postSkillIDs="1667">
+        <!--符文2-->
+        <shortcut skillId = "1628" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1629" postSkillIDs="1668">
+        <!--符文3-->
+        <shortcut skillId = "1629" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1630" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1630" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1685" priority = "2" premiseSkillId = "1630" activeTime ="8000"/>
+        <shortcut skillId = "1686" priority = "3" premiseSkillId = "1685" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1634" postSkillIDs="1669">
+        <!--符文1-->
+        <shortcut skillId = "1634" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1687" priority = "2" premiseSkillId = "1634" activeTime ="8000"/>
+        <shortcut skillId = "1688" priority = "3" premiseSkillId = "1687" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1635" postSkillIDs="1670">
+        <!--符文2-->
+        <shortcut skillId = "1635" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1689" priority = "2" premiseSkillId = "1635" activeTime ="8000"/>
+        <shortcut skillId = "1690" priority = "3" premiseSkillId = "1689" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1636" postSkillIDs="1671">
+        <!--符文3-->
+        <shortcut skillId = "1636" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1691" priority = "2" premiseSkillId = "1636" activeTime ="8000"/>
+        <shortcut skillId = "1692" priority = "3" premiseSkillId = "1691" activeTime ="8000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1637" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1637" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1638" priority = "2" premiseSkillId = "1637" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "1" defaultSkillId = "1645" postSkillIDs="1672">
+        <!--符文1-->
+        <shortcut skillId = "1645" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1646" priority = "2" premiseSkillId = "1645" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "2" defaultSkillId = "1647" postSkillIDs="1673">
+        <!--符文2-->
+        <shortcut skillId = "1647" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1648" priority = "2" premiseSkillId = "1647" activeTime ="8000"/>
+      </runeSkill>
+      <runeSkill id = "3" defaultSkillId = "1649" postSkillIDs="1674">
+        <!--符文3-->
+        <shortcut skillId = "1649" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1650" priority = "2" premiseSkillId = "1649" activeTime ="8000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "100" name = "天使变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "216" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "216" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "217" priority = "2" premiseSkillId = "216" activeTime ="2000"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "285" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "285" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "284" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "284" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "196" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "196" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "281" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "281" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "101" name = "天使变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "216" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "216" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "217" priority = "2" premiseSkillId = "216" activeTime ="2400"/>
+        <shortcut skillId = "218" priority = "3" premiseSkillId = "217" activeTime ="2600"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "285" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "285" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "209" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "209" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "210" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "210" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "211" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "211" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "102" name = "刺甲人变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "220" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "220" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "221" priority = "2" premiseSkillId = "220" activeTime ="1050"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "222" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "222" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "223" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "223" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "224" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "224" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "225" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "225" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+        <shortcut skillId = "228" priority = "2" premiseSkillId = "225" activeTime ="3000"/>
+        <shortcut skillId = "229" priority = "3" premiseSkillId = "228" activeTime ="3000"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "103" name = "咻咻变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "531" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "531" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "654" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "654" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "527" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "527" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "656" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "656" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "655" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "655" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "104" name = "毛毛熊变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "532" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "532" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "527" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "527" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "528" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "528" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "529" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "529" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "530" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "530" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "105" name = "母子树变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "533" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "533" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "527" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "527" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "528" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "528" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "529" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "529" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "530" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "530" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "106" name = "望天象变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "534" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "534" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "527" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "527" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "528" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "528" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "529" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "529" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "530" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "530" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "107" name = "战车">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "883" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "883" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "884" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "884" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "885" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "885" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "886" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "886" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "887" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "887" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  <shortcutSet id = "108" name = "大圣变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1025" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1025" priority = "1" premiseSkillId = "" activeTime =""/>
+        <shortcut skillId = "1030" priority = "2" premiseSkillId = "1025" activeTime ="1620"/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1028" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1028" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1029" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1029" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1026" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1026" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--大招技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1027" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1027" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+
+ <shortcutSet id = "109" name = "放浪王变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1348" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1348" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1347" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1347" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1349" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1349" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1351" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1351" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--大招技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1350" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1350" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+
+
+<shortcutSet id = "110" name = "羊羊变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1346" postSkillIDs="">
+        <!--无符文-->
+         <shortcut skillId = "1346" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1353" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1353" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1352" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1352" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1358" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1358" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--大招技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1371" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1371" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+
+<shortcutSet id = "111" name = "土狼变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1381" postSkillIDs="">
+        <!--无符文-->
+         <shortcut skillId = "1381" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1355" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1355" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1356" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1356" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1357" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1357" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--大招技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1354" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1354" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+
+
+<shortcutSet id = "112" name = "卡西迪奥变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1402" postSkillIDs="">
+        <!--无符文-->
+         <shortcut skillId = "1402" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1405" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1405" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1404" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1404" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1406" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1406" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--大招技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1403" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1403" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+
+
+  <shortcutSet id = "113" name = "85副本天使变身">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1461" postSkillIDs="">
+        <!--无符文-->
+         <shortcut skillId = "1461" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1460" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1460" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1459" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1459" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1458" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1458" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--大招技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1457" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1457" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  
+
+  <shortcutSet id = "114" name = "变身剪刀">
+       <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1703" postSkillIDs="">
+        <!--无符文-->
+         <shortcut skillId = "1703" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--大招技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  
+  
+    <shortcutSet id = "115" name = "变身石头">
+       <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1702" postSkillIDs="">
+        <!--无符文-->
+         <shortcut skillId = "1702" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--大招技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  
+  
+    <shortcutSet id = "116" name = "变身布">
+       <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1704" postSkillIDs="">
+        <!--无符文-->
+         <shortcut skillId = "1704" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--大招技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  
+  
+    <shortcutSet id = "117" name = "变身放浪王">
+       <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1705" postSkillIDs="">
+        <!--无符文-->
+         <shortcut skillId = "1705" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--大招技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  
+      <shortcutSet id = "118" name = "变身丧尸">
+       <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+         <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--大招技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1730" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1730" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+  
+    <shortcutSet id = "119" name = "阵营战战车">
+    <skillMacro id = "0">
+      <!--基础攻击按钮-->
+      <runeSkill id = "0" defaultSkillId = "1788" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1788" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "1">
+      <!--群攻技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1789" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1789" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "2">
+      <!--控制技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1790" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1790" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "3">
+      <!--防御技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1791" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1791" priority = "1" premiseSkillId = "" activeTime =""/>
+      </runeSkill>
+    </skillMacro>
+    <skillMacro id = "4">
+      <!--爆发技能按钮-->
+      <runeSkill id = "0" defaultSkillId = "1792" postSkillIDs="">
+        <!--无符文-->
+        <shortcut skillId = "1792" priority = "1" premiseSkillId = "0" activeTime ="0"/>
+      </runeSkill>
+    </skillMacro>
+  </shortcutSet>
+
+  <profession id="1" name="战士快捷键定义">
+    <branchSetting branch = "0" shortcutsetID = "1" name = "初始状态技能"/>
+    <branchSetting branch = "1" shortcutsetID = "2" name = "风系战士"/>
+    <branchSetting branch = "2" shortcutsetID = "3" name = "光系战士"/>
+  </profession>
+  <profession id="2" name="狩魔人快捷键定义">
+    <branchSetting branch = "0" shortcutsetID = "4" name = "初始状态技能"/>
+    <branchSetting branch = "1" shortcutsetID = "5" name = "暗系狩魔人"/>
+    <branchSetting branch = "2" shortcutsetID = "6" name = "火系狩魔人"/>
+  </profession>
+  <profession id="3" name="法师快捷键定义">
+    <branchSetting branch = "0" shortcutsetID = "7" name = "初始状态技能"/>
+    <branchSetting branch = "1" shortcutsetID = "8" name = "火系法师"/>
+    <branchSetting branch = "2" shortcutsetID = "9" name = "水系法师"/>
+  </profession>
+  <profession id="4" name="舞娘快捷键定义">
+    <branchSetting branch = "0" shortcutsetID = "10" name = "初始状态技能"/>
+    <branchSetting branch = "1" shortcutsetID = "11" name = "光明舞娘"/>
+    <branchSetting branch = "2" shortcutsetID = "12" name = "黑暗舞娘"/>
+  </profession>
+  <profession id="5" name="游侠快捷键定义">
+    <branchSetting branch = "0" shortcutsetID = "15" name = "初始状态技能"/>
+    <branchSetting branch = "1" shortcutsetID = "16" name = "水系游侠"/>
+    <branchSetting branch = "2" shortcutsetID = "17" name = "风系游侠"/>
+  </profession>
+  <profession id="6" name="迅刺快捷键定义">
+    <branchSetting branch = "0" shortcutsetID = "18" name = "初始状态技能"/>
+    <branchSetting branch = "1" shortcutsetID = "19" name = "风系迅刺"/>
+    <branchSetting branch = "2" shortcutsetID = "20" name = "火系迅刺"/>
+  </profession>
+</SkillShortcutList>

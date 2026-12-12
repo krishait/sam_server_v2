@@ -1,0 +1,7 @@
+INT	STRING	INT	INT	STRING	INT	INT	INT	STRING	STRING	INT	INT	INT	INT	INT	INT	INT	INT
+id	name	type	base_id	invisible_server_list	visible_server	visible_role	time_limit_type	time_begin	time_end	delay	period	currency_type	currency_id	price	times	award_id	finish_clear
+1	7167(回归荣光-1)	1	1	0	0	0	1	2018/06/21-5:00:00	2018/07/05-5:00:00	0	0	3	0	10	5	1960	1
+2	7168(回归荣光-2)	0	1	0	0	0	1	2018/06/21-5:00:01	2018/07/05-5:00:00	0	0	3	0	50	2	1961	1
+3	7169(回归荣光-3)	0	1	0	0	0	1	2018/06/21-5:00:02	2018/07/05-5:00:00	0	0	3	0	80	2	1962	1
+4	7170(回归荣光-4)	0	1	0	0	0	1	2018/06/21-5:00:03	2018/07/05-5:00:00	0	0	3	0	120	1	1963	1
+5	7171(回归荣光-5)	0	1	0	0	0	1	2018/06/21-5:00:04	2018/07/05-5:00:00	0	0	3	0	160	1	1964	1

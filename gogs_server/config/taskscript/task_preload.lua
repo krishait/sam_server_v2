@@ -1,0 +1,2 @@
+--xdofile "config/taskscript/task_list_type.lua"
+--xdofile "config/taskscript/task_list.lua"
