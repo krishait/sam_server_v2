@@ -1,0 +1,12 @@
+# Runtime copy of the C++ gs data (not in git): only the code is tracked.
+/config/
+/log/
+/*.conf
+/*.so
+/*.so.*
+/*.bak
+/*.lua
+/*.txt
+/foo
+/restart
+/stop.sh

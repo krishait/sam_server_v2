@@ -1,3 +1,5 @@
+> Код go-gs тепер у папці `gogs/` (окремий Go-модуль `samnet/gogs`, спільні пакети бере з `../net_v2`): `internal/gogs`, `cmd/gogs`, `skillhost`. Шляхи `internal/gogs`, `cmd/gogs`, `skillhost` нижче — від папки `gogs/`. `gamedata`, `gsbot` лишилися в `net_v2`.
+
 # Розділ 4: gamedata, gsbot, go-gs (2026-12-06)
 
 ## gamedata (internal/gamedata, cmd/gamedata)
@@ -132,9 +134,9 @@ NPC і монстри ходять навколо місця появи так �
 
 Тест на справжніх даних: `GOGS_GS_CONF=... GOGS_GS_DATA=... GOGS_GS_EXT=... go test ./internal/gogs/ -run WanderRealData -v`.
 
-### Бій, смерть і поява знову (2026-12-09, `internal/gogs/combat.go`, `npc_combat.go`, `tools/skillhost`)
+### Бій, смерть і поява знову (2026-12-09, `internal/gogs/combat.go`, `npc_combat.go`, `skillhost`)
 
-Скіли — це оригінальний `libskill.so` C++ gs. Його не переписуємо: окремий процес **skillhost** (C++, `tools/skillhost`) завантажує той самий `libskill.so` і реалізує функції gs, які він викликає (`ObjectInterface`). Формули характеристик (property_policy, `PlayerTemplate::_BuildPlayerProp`, `active_prop::GenHPandMP`) skillhost бере прямо з машинного коду файлу `gs` (мапить його в пам'ять), тому вони такі самі, як у gs. gogs лишається на чистому Go і говорить зі skillhost через локальний TCP.
+Скіли — це оригінальний `libskill.so` C++ gs. Його не переписуємо: окремий процес **skillhost** (C++, `skillhost`) завантажує той самий `libskill.so` і реалізує функції gs, які він викликає (`ObjectInterface`). Формули характеристик (property_policy, `PlayerTemplate::_BuildPlayerProp`, `active_prop::GenHPandMP`) skillhost бере прямо з машинного коду файлу `gs` (мапить його в пам'ять), тому вони такі самі, як у gs. gogs лишається на чистому Go і говорить зі skillhost через локальний TCP.
 
 Запуск на сервері (Linux, поруч із `libskill.so` з `server2/game`):
 
@@ -166,7 +168,7 @@ skill_host: 127.0.0.1:29900   # порожньо = бою немає
 
 Статус лічить `combat.npc_registered`, `combat.npc_dead`, `combat.npc_respawn`, `combat.no_skillhost` і кожен пакет від skillhost (`s2c.<назва>`).
 
-Збірка skillhost (на сервері або на будь-якому Linux з glibc ≥ 2.34): `LIBDIR=/data/server2/game sh tools/skillhost/build.sh` (потрібні g++, python3, binutils). Тест разом із gogs на справжніх даних: `GOGS_SKILLHOST=шлях/до/skillhost GOGS_GS_BIN=.../game/gs GOGS_GS_CONF=.../game/gs.conf GOGS_GS_DATA=.../config LD_LIBRARY_PATH=папка/з/libskill go test ./internal/gogs/ -run CombatSkillhost -v` (Linux).
+Збірка skillhost (на сервері або на будь-якому Linux з glibc ≥ 2.34): `LIBDIR=/data/server2/game sh skillhost/build.sh` (потрібні g++, python3, binutils). Тест разом із gogs на справжніх даних: `GOGS_SKILLHOST=шлях/до/skillhost GOGS_GS_BIN=.../game/gs GOGS_GS_CONF=.../game/gs.conf GOGS_GS_DATA=.../config LD_LIBRARY_PATH=папка/з/libskill go test ./internal/gogs/ -run CombatSkillhost -v` (Linux).
 
 ### Маунти: сісти і злізти (2026-12-09, `internal/gogs/mount.go`)
 
@@ -216,7 +218,7 @@ skill_host: 127.0.0.1:29900   # порожньо = бою немає
 
 Ще не зроблено: використання речей, отримання речей і грошей (дроп, завдання), продаж і викуп, термін дії речей, `NeedInit`-речі.
 
-### Одягнути спорядження і характеристики (2026-12-09, `internal/gogs/equip.go`, `tools/skillhost/items.cpp`)
+### Одягнути спорядження і характеристики (2026-12-09, `internal/gogs/equip.go`, `skillhost/items.cpp`)
 
 Як `PlayerImpl::CmdEquipItem` gs:
 
@@ -238,7 +240,7 @@ skill_host: 127.0.0.1:29900   # порожньо = бою немає
 
 Тест: `TestEquipLocal` (дані gs) і `TestEquipSkillhost` (як `TestCombatSkillhost`; `GOGS_GS_BIN` — `gs`, поруч із яким `gs.conf` і `config/`): max HP 6100 → 8100 після одягання речі 10, повторна реєстрація зберігає характеристики, друга річ на те саме місце повертає першу в сумку.
 
-### Досвід, гроші і дроп (2026-12-10, `internal/gogs/reward.go`, `tools/skillhost/reward.cpp`)
+### Досвід, гроші і дроп (2026-12-10, `internal/gogs/reward.go`, `skillhost/reward.cpp`)
 
 Як у gs `NPCImpl::OnDeath` → `DispatchExp` і `DropReward` → `DropMananger::GenerateRewardForPlayer`:
 

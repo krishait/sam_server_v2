@@ -31,7 +31,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"samnet/internal/gogs"
+	"samnet/gogs/internal/gogs"
 )
 
 func main() {

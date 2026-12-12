@@ -14,7 +14,7 @@ import (
 // templates (no data_base.bytes needed).
 func testNPCSystem(t *testing.T) (*npcSystem, *npcWorld) {
 	t.Helper()
-	g, err := gamedata.LoadObjGen(filepath.Join("..", "gamedata", "testdata", "c1_objgen.bytes"))
+	g, err := gamedata.LoadObjGen(filepath.Join("..", "..", "..", "net_v2", "internal", "gamedata", "testdata", "c1_objgen.bytes"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestNPCSpawnAndView(t *testing.T) {
 }
 
 func TestNPCControllerOff(t *testing.T) {
-	g, err := gamedata.LoadObjGen(filepath.Join("..", "gamedata", "testdata", "c1_objgen.bytes"))
+	g, err := gamedata.LoadObjGen(filepath.Join("..", "..", "..", "net_v2", "internal", "gamedata", "testdata", "c1_objgen.bytes"))
 	if err != nil {
 		t.Fatal(err)
 	}
