@@ -1,0 +1,29 @@
+# samnet unified network service config for cross central server (cluster_id = 100)
+cluster_id: 100
+game_id: 520038
+local_id: 100
+
+listen: 127.0.0.1:11400
+admin_listen: 127.0.0.1:11403
+admin_pass: ""
+
+db_path: data/db.sqlite
+backup_dir: data/backups
+act_templ: ../../config/tab/act_templ.txt
+max_frame_bytes: 16777216
+delrole_timeout: 604800
+forbid_trade_cash: 50
+
+log_file: logs/samnet.log
+log_level: info
+
+query_listen: 127.0.0.1:11600
+query_name_file: ../../config/data_name_essence.bytes
+query_data_file: ../../config/data_base.bytes
+query_page_size: 18
+
+ctrl_conf: ctrl/gamesys.conf
+# ctrlext_conf: ctrl/ctrlext.conf
+
+gate_conf: gate/gamesys.conf
+gate_ids: [1, 2, 3, 4, 5, 6]

@@ -1,0 +1,6 @@
+# Optional auth enforcement for ctrl (copied from server_old/ctrlext example).
+# Uncomment ctrlext_conf in ../samnet.yaml to enable.
+mode = observe
+# secret = change-me
+# secret2 =
+# allow_matrix = 0

@@ -1,0 +1,255 @@
+<?xml version="1.0" ?>
+<FunctionCtrl>
+
+<!-- Èç¹û·þÎñÆ÷Ã»ÓÐÑ¡Ôñ·Ö×é£¬ÔòÄ¬ÈÏÊ¹ÓÃ±¾·Ö×é¡£Í¬Ê±Ò²¶¨ÒåÁË¸÷¹¦ÄÜ¿ª¹ØµÄÄ¬ÈÏÖµ-->
+	<FunctionGroup name="default">
+		<function name="CashConfirm" 				tag="0">	0	</function><!-- Ïû·Ñ2´ÎÈ·ÈÏ -->
+		<function name="GiftCard" 					tag="1">	1	</function><!-- ÀñÆ·¿¨ -->
+		<function name="Battle" 						tag="2">	1	</function><!-- Õ½³¡ -->
+		<function name="VIP" 								tag="3">	1	</function><!-- VIP -->
+		<function name="DispCommingProf" 		tag="4">	1	</function><!-- Î´¿ª·ÅÖ°Òµ -->
+		<function name="GrabRankList" 			tag="5">	1	</function><!-- ×¥È¡ÅÅÐÐ°ñÊý¾Ý -->
+		<function name="SimplifySKEME1"			tag="6">	1	</function><!-- Î´ÏÔÊ¾Íæ¼Ò²»¼ÓÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò -->
+		<function name="SimplifySKEME2"			tag="7">	1	</function><!-- Òþ²Ø5ÃëºóÍæ¼ÒÐ¶ÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò-->
+		<function name="TimeCheck"					tag="8">	0	</function><!-- ¿Í»§¶ËÒ»ÃëÖÓÏò·þÎñÆ÷·¢ËÍÒ»ÌõÊ±¼äÐ£ÑéÐ­Òé --> 
+		<function name="GSCmdNoStateCheck"	tag="9">	0	</function><!-- GSÐ­ÒéµÄ·¢ËÍ²»×öClientState¼ì²é -->
+		<function name="OpenCharge"					tag="10">	1	</function><!-- ¿ªÆô³äÖµ -->
+		<function name="OpenSDKWindow"			tag="11">	1	</function><!-- ÏÔÊ¾SDKÐü¸¡´° -->
+		<function name="Open3DTouth"				tag="12">	0	</function><!-- 3DTouch -->
+		<function name="Show6YuanWelfare"		tag="13">	0	</function><!-- ÏÔÊ¾6ÔªÐ¡¶î»ù½ð¸£Àû -->
+		<function name="ChaosWar"						tag="14">	1	</function><!-- »ìÂÒÖ®Õ½ -->
+		<function name="ClientService"			tag="15">	0	</function><!-- ÏÔÊ¾¿Í»§·þÎñÏà¹ØµÄ°´Å¥ -->
+		<function name="OpenSpread"					tag="16">	1	</function><!-- ¿ªÆôÍÆ¹ãÔ±¹¦ÄÜ -->
+		<function name="ColorfulChat"				tag="17">	1	</function><!-- ¿ªÆôÔÊÐíÍæ¼ÒÍæÑÕÉ«¹¦ÄÜ -->
+		<function name="AccountFriend"			tag="18">	1	</function><!-- ¿ªÆôKakao¡¢LINEµÈµÚÈý·½ºÃÓÑ¹¦ÄÜ(Ä¬ÈÏ¿ªÆô£¬¶«ÄÏÑÇiosËÍÉó·þ¹Ø±Õ)-->
+	</FunctionGroup>
+
+<!-- ¶ÔÍâ·¢²¼ -->
+	<FunctionGroup name="duiwaifabu">
+		<function name="CashConfirm" 				tag="0">	0	</function><!-- Ïû·Ñ2´ÎÈ·ÈÏ -->
+		<function name="GiftCard" 					tag="1">	1	</function><!-- ÀñÆ·¿¨ -->
+		<function name="Battle" 						tag="2">	1	</function><!-- Õ½³¡ -->
+		<function name="VIP" 								tag="3">	1	</function><!-- VIP -->
+		<function name="DispCommingProf" 		tag="4">	1	</function><!-- Î´¿ª·ÅÖ°Òµ -->
+		<function name="GrabRankList" 			tag="5">	1	</function><!-- ×¥È¡ÅÅÐÐ°ñÊý¾Ý -->
+		<function name="SimplifySKEME1"			tag="6">	1	</function><!-- Î´ÏÔÊ¾Íæ¼Ò²»¼ÓÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò -->
+		<function name="SimplifySKEME2"			tag="7">	1	</function><!-- Òþ²Ø5ÃëºóÍæ¼ÒÐ¶ÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò-->
+		<function name="TimeCheck"					tag="8">	0	</function><!-- ¿Í»§¶ËÒ»ÃëÖÓÏò·þÎñÆ÷·¢ËÍÒ»ÌõÊ±¼äÐ£ÑéÐ­Òé --> 
+		<function name="GSCmdNoStateCheck"	tag="9">	0	</function><!-- GSÐ­ÒéµÄ·¢ËÍ²»×öClientState¼ì²é -->
+		<function name="OpenCharge"					tag="10">	1	</function><!-- ¿ªÆô³äÖµ -->
+		<function name="OpenSDKWindow"			tag="11">	1	</function><!-- ÏÔÊ¾SDKÐü¸¡´° -->
+		<function name="Open3DTouth"				tag="12">	0	</function><!-- 3DTouch -->
+		<function name="Show6YuanWelfare"		tag="13">	0	</function><!-- ÏÔÊ¾6ÔªÐ¡¶î»ù½ð¸£Àû -->
+		<function name="ChaosWar"						tag="14">	1	</function><!-- »ìÂÒÖ®Õ½ -->
+		<function name="ClientService"			tag="15">	0	</function><!-- ÏÔÊ¾¿Í»§·þÎñÏà¹ØµÄ°´Å¥ -->
+		<function name="OpenSpread"					tag="16">	1	</function><!-- ¿ªÆôÍÆ¹ãÔ±¹¦ÄÜ -->
+		<function name="ColorfulChat"				tag="17">	1	</function><!-- ¿ªÆôÔÊÐíÍæ¼ÒÍæÑÕÉ«¹¦ÄÜ -->
+		<function name="AccountFriend"			tag="18">	1	</function><!-- ¿ªÆôKakao¡¢LINEµÈµÚÈý·½ºÃÓÑ¹¦ÄÜ(Ä¬ÈÏ¿ªÆô£¬¶«ÄÏÑÇiosËÍÉó·þ¹Ø±Õ)-->
+	</FunctionGroup>
+
+<!-- IOSËÍÉó -->
+	<FunctionGroup name="IOSSubmit">
+		<function name="CashConfirm" 				tag="0">	1	</function><!-- Ïû·Ñ2´ÎÈ·ÈÏ -->
+		<function name="GiftCard" 					tag="1">	0	</function><!-- ÀñÆ·¿¨ -->
+		<function name="Battle" 						tag="2">	1	</function><!-- Õ½³¡ -->
+		<function name="VIP" 								tag="3">	0	</function><!-- VIP -->
+		<function name="DispCommingProf" 		tag="4">	0	</function><!-- Î´¿ª·ÅÖ°Òµ -->
+		<function name="GrabRankList" 			tag="5">	0	</function><!-- ×¥È¡ÅÅÐÐ°ñÊý¾Ý -->
+		<function name="SimplifySKEME1" 		tag="6">	1	</function><!-- Î´ÏÔÊ¾Íæ¼Ò²»¼ÓÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò -->
+		<function name="SimplifySKEME2" 		tag="7">	1	</function><!-- Òþ²Ø5ÃëºóÍæ¼ÒÐ¶ÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò-->
+		<function name="TimeCheck"					tag="8">	0	</function><!-- ¿Í»§¶ËÒ»ÃëÖÓÏò·þÎñÆ÷·¢ËÍÒ»ÌõÊ±¼äÐ£ÑéÐ­Òé --> 
+		<function name="GSCmdNoStateCheck"	tag="9">	0	</function><!-- GSÐ­ÒéµÄ·¢ËÍ²»×öClientState¼ì²é -->
+		<function name="OpenCharge"					tag="10">	1	</function><!-- ¿ªÆô³äÖµ -->
+		<function name="OpenSDKWindow"			tag="11">	0	</function><!-- ÏÔÊ¾SDKÐü¸¡´° -->
+		<function name="Open3DTouth"				tag="12">	1	</function><!-- 3DTouch -->
+		<function name="Show6YuanWelfare"		tag="13">	1	</function><!-- ÏÔÊ¾6ÔªÐ¡¶î»ù½ð¸£Àû -->
+		<function name="ChaosWar"						tag="14">	1	</function><!-- »ìÂÒÖ®Õ½ -->
+		<function name="ClientService"			tag="15">	0	</function><!-- ÏÔÊ¾¿Í»§·þÎñÏà¹ØµÄ°´Å¥ -->
+		<function name="OpenSpread"					tag="16">	0	</function><!-- ¿ªÆôÍÆ¹ãÔ±¹¦ÄÜ -->
+		<function name="ColorfulChat"				tag="17">	1	</function><!-- ¿ªÆôÔÊÐíÍæ¼ÒÍæÑÕÉ«¹¦ÄÜ -->
+		<function name="AccountFriend"			tag="18">	1	</function><!-- ¿ªÆôKakao¡¢LINEµÈµÚÈý·½ºÃÓÑ¹¦ÄÜ(Ä¬ÈÏ¿ªÆô£¬¶«ÄÏÑÇiosËÍÉó·þ¹Ø±Õ)-->
+	</FunctionGroup>
+	
+<!-- ¹ú·þIOS -->
+	<FunctionGroup name="IOS">
+		<function name="CashConfirm" 				tag="0">	0	</function><!-- Ïû·Ñ2´ÎÈ·ÈÏ -->
+		<function name="GiftCard" 					tag="1">	1	</function><!-- ÀñÆ·¿¨ -->
+		<function name="Battle" 						tag="2">	1	</function><!-- Õ½³¡ -->
+		<function name="VIP" 								tag="3">	1	</function><!-- VIP -->
+		<function name="DispCommingProf" 		tag="4">	1	</function><!-- Î´¿ª·ÅÖ°Òµ -->
+		<function name="GrabRankList" 			tag="5">	1	</function><!-- ×¥È¡ÅÅÐÐ°ñÊý¾Ý -->
+		<function name="SimplifySKEME1" 		tag="6">	1	</function><!-- Î´ÏÔÊ¾Íæ¼Ò²»¼ÓÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò -->
+		<function name="SimplifySKEME2" 		tag="7">	1	</function><!-- Òþ²Ø5ÃëºóÍæ¼ÒÐ¶ÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò-->
+		<function name="TimeCheck"					tag="8">	0	</function><!-- ¿Í»§¶ËÒ»ÃëÖÓÏò·þÎñÆ÷·¢ËÍÒ»ÌõÊ±¼äÐ£ÑéÐ­Òé --> 
+		<function name="GSCmdNoStateCheck"	tag="9">	0	</function><!-- GSÐ­ÒéµÄ·¢ËÍ²»×öClientState¼ì²é -->
+		<function name="OpenCharge"					tag="10">	1	</function><!-- ¿ªÆô³äÖµ -->
+		<function name="OpenSDKWindow"			tag="11">	1	</function><!-- ÏÔÊ¾SDKÐü¸¡´° -->
+		<function name="Open3DTouth"				tag="12">	0	</function><!-- 3DTouch -->
+		<function name="Show6YuanWelfare"		tag="13">	0	</function><!-- ÏÔÊ¾6ÔªÐ¡¶î»ù½ð¸£Àû -->
+		<function name="ChaosWar"						tag="14">	1	</function><!-- »ìÂÒÖ®Õ½ -->
+		<function name="ClientService"			tag="15">	0	</function><!-- ÏÔÊ¾¿Í»§·þÎñÏà¹ØµÄ°´Å¥ -->
+		<function name="OpenSpread"					tag="16">	1	</function><!-- ¿ªÆôÍÆ¹ãÔ±¹¦ÄÜ -->
+		<function name="ColorfulChat"				tag="17">	1	</function><!-- ¿ªÆôÔÊÐíÍæ¼ÒÍæÑÕÉ«¹¦ÄÜ -->
+		<function name="AccountFriend"			tag="18">	1	</function><!-- ¿ªÆôKakao¡¢LINEµÈµÚÈý·½ºÃÓÑ¹¦ÄÜ(Ä¬ÈÏ¿ªÆô£¬¶«ÄÏÑÇiosËÍÉó·þ¹Ø±Õ)-->
+	</FunctionGroup>
+	
+<!-- ¹ú·þAndrod -->
+	<FunctionGroup name="Androd">
+		<function name="CashConfirm" 				tag="0">	0	</function><!-- Ïû·Ñ2´ÎÈ·ÈÏ -->
+		<function name="GiftCard" 					tag="1">	1	</function><!-- ÀñÆ·¿¨ -->
+		<function name="Battle" 						tag="2">	1	</function><!-- Õ½³¡ -->
+		<function name="VIP" 								tag="3">	1	</function><!-- VIP -->
+		<function name="DispCommingProf" 		tag="4">	1	</function><!-- Î´¿ª·ÅÖ°Òµ -->
+		<function name="GrabRankList" 			tag="5">	1	</function><!-- ×¥È¡ÅÅÐÐ°ñÊý¾Ý -->
+		<function name="SimplifySKEME1" 		tag="6">	1	</function><!-- Î´ÏÔÊ¾Íæ¼Ò²»¼ÓÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò -->
+		<function name="SimplifySKEME2" 		tag="7">	1	</function><!-- Òþ²Ø5ÃëºóÍæ¼ÒÐ¶ÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò-->
+		<function name="TimeCheck"					tag="8">	0	</function><!-- ¿Í»§¶ËÒ»ÃëÖÓÏò·þÎñÆ÷·¢ËÍÒ»ÌõÊ±¼äÐ£ÑéÐ­Òé --> 
+		<function name="GSCmdNoStateCheck"	tag="9">	0	</function><!-- GSÐ­ÒéµÄ·¢ËÍ²»×öClientState¼ì²é -->
+		<function name="OpenCharge"					tag="10">	1	</function><!-- ¿ªÆô³äÖµ -->
+		<function name="OpenSDKWindow"			tag="11">	1	</function><!-- ÏÔÊ¾SDKÐü¸¡´° -->
+		<function name="Open3DTouth"				tag="12">	0	</function><!-- 3DTouch -->
+		<function name="Show6YuanWelfare"		tag="13">	0	</function><!-- ÏÔÊ¾6ÔªÐ¡¶î»ù½ð¸£Àû -->
+		<function name="ChaosWar"						tag="14">	1	</function><!-- »ìÂÒÖ®Õ½ -->
+		<function name="ClientService"			tag="15">	0	</function><!-- ÏÔÊ¾¿Í»§·þÎñÏà¹ØµÄ°´Å¥ -->
+		<function name="OpenSpread"					tag="16">	1	</function><!-- ¿ªÆôÍÆ¹ãÔ±¹¦ÄÜ -->
+		<function name="ColorfulChat"				tag="17">	1	</function><!-- ¿ªÆôÔÊÐíÍæ¼ÒÍæÑÕÉ«¹¦ÄÜ -->
+		<function name="AccountFriend"			tag="18">	1	</function><!-- ¿ªÆôKakao¡¢LINEµÈµÚÈý·½ºÃÓÑ¹¦ÄÜ(Ä¬ÈÏ¿ªÆô£¬¶«ÄÏÑÇiosËÍÉó·þ¹Ø±Õ)-->
+	</FunctionGroup>
+	
+<!-- Ì¨ÍåIOSËÍÉó -->
+	<FunctionGroup name="IOSSubmit-TaiWan">
+		<function name="CashConfirm" 				tag="0">	1	</function><!-- Ïû·Ñ2´ÎÈ·ÈÏ -->
+		<function name="GiftCard" 					tag="1">	0	</function><!-- ÀñÆ·¿¨ -->
+		<function name="Battle" 						tag="2">	1	</function><!-- Õ½³¡ -->
+		<function name="VIP" 								tag="3">	0	</function><!-- VIP -->
+		<function name="DispCommingProf" 		tag="4">	0	</function><!-- Î´¿ª·ÅÖ°Òµ -->
+		<function name="GrabRankList" 			tag="5">	0	</function><!-- ×¥È¡ÅÅÐÐ°ñÊý¾Ý -->
+		<function name="SimplifySKEME1" 		tag="6">	1	</function><!-- Î´ÏÔÊ¾Íæ¼Ò²»¼ÓÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò -->
+		<function name="SimplifySKEME2" 		tag="7">	1	</function><!-- Òþ²Ø5ÃëºóÍæ¼ÒÐ¶ÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò-->
+		<function name="TimeCheck"					tag="8">	0	</function><!-- ¿Í»§¶ËÒ»ÃëÖÓÏò·þÎñÆ÷·¢ËÍÒ»ÌõÊ±¼äÐ£ÑéÐ­Òé --> 
+		<function name="GSCmdNoStateCheck"	tag="9">	0	</function><!-- GSÐ­ÒéµÄ·¢ËÍ²»×öClientState¼ì²é -->
+		<function name="OpenCharge"					tag="10">	1	</function><!-- ¿ªÆô³äÖµ -->
+		<function name="OpenSDKWindow"			tag="11">	0	</function><!-- ÏÔÊ¾SDKÐü¸¡´° -->
+		<function name="Open3DTouth"				tag="12">	1	</function><!-- 3DTouch -->
+		<function name="Show6YuanWelfare"		tag="13">	1	</function><!-- ÏÔÊ¾6ÔªÐ¡¶î»ù½ð¸£Àû -->
+		<function name="ChaosWar"						tag="14">	1	</function><!-- »ìÂÒÖ®Õ½ -->
+		<function name="ClientService"			tag="15">	0	</function><!-- ÏÔÊ¾¿Í»§·þÎñÏà¹ØµÄ°´Å¥ -->
+		<function name="OpenSpread"					tag="16">	0	</function><!-- ¿ªÆôÍÆ¹ãÔ±¹¦ÄÜ -->
+		<function name="ColorfulChat"				tag="17">	1	</function><!-- ¿ªÆôÔÊÐíÍæ¼ÒÍæÑÕÉ«¹¦ÄÜ -->
+		<function name="AccountFriend"			tag="18">	1	</function><!-- ¿ªÆôKakao¡¢LINEµÈµÚÈý·½ºÃÓÑ¹¦ÄÜ(Ä¬ÈÏ¿ªÆô£¬¶«ÄÏÑÇiosËÍÉó·þ¹Ø±Õ)-->
+	</FunctionGroup>	
+
+<!-- Ì¨Íå¹«²â -->
+	<FunctionGroup name="OpenBeta-TaiWan">
+		<function name="CashConfirm" 				tag="0">	1	</function><!-- Ïû·Ñ2´ÎÈ·ÈÏ -->
+		<function name="GiftCard" 					tag="1">	1	</function><!-- ÀñÆ·¿¨ -->
+		<function name="Battle" 						tag="2">	1	</function><!-- Õ½³¡ -->
+		<function name="VIP" 								tag="3">	1	</function><!-- VIP -->
+		<function name="DispCommingProf" 		tag="4">	1	</function><!-- Î´¿ª·ÅÖ°Òµ -->
+		<function name="GrabRankList" 			tag="5">	1	</function><!-- ×¥È¡ÅÅÐÐ°ñÊý¾Ý -->
+		<function name="SimplifySKEME1" 		tag="6">	1	</function><!-- Î´ÏÔÊ¾Íæ¼Ò²»¼ÓÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò -->
+		<function name="SimplifySKEME2" 		tag="7">	1	</function><!-- Òþ²Ø5ÃëºóÍæ¼ÒÐ¶ÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò-->
+		<function name="TimeCheck"					tag="8">	0	</function><!-- ¿Í»§¶ËÒ»ÃëÖÓÏò·þÎñÆ÷·¢ËÍÒ»ÌõÊ±¼äÐ£ÑéÐ­Òé --> 
+		<function name="GSCmdNoStateCheck"	tag="9">	0	</function><!-- GSÐ­ÒéµÄ·¢ËÍ²»×öClientState¼ì²é -->
+		<function name="OpenCharge"					tag="10">	1	</function><!-- ¿ªÆô³äÖµ -->
+		<function name="OpenSDKWindow"			tag="11">	0	</function><!-- ÏÔÊ¾SDKÐü¸¡´° -->
+		<function name="Open3DTouth"				tag="12">	0	</function><!-- 3DTouch -->
+		<function name="Show6YuanWelfare"		tag="13">	0	</function><!-- ÏÔÊ¾6ÔªÐ¡¶î»ù½ð¸£Àû -->
+		<function name="ChaosWar"						tag="14">	1	</function><!-- »ìÂÒÖ®Õ½ -->
+		<function name="ClientService"			tag="15">	0	</function><!-- ÏÔÊ¾¿Í»§·þÎñÏà¹ØµÄ°´Å¥ -->
+		<function name="OpenSpread"					tag="16">	1	</function><!-- ¿ªÆôÍÆ¹ãÔ±¹¦ÄÜ -->
+		<function name="ColorfulChat"				tag="17">	1	</function><!-- ¿ªÆôÔÊÐíÍæ¼ÒÍæÑÕÉ«¹¦ÄÜ -->
+		<function name="AccountFriend"			tag="18">	1	</function><!-- ¿ªÆôKakao¡¢LINEµÈµÚÈý·½ºÃÓÑ¹¦ÄÜ(Ä¬ÈÏ¿ªÆô£¬¶«ÄÏÑÇiosËÍÉó·þ¹Ø±Õ)-->
+	</FunctionGroup>	
+
+
+<!-- TestFlight²âÊÔ -->
+	<FunctionGroup name="TestFlight">
+		<function name="CashConfirm" 				tag="0">	0	</function><!-- Ïû·Ñ2´ÎÈ·ÈÏ -->
+		<function name="GiftCard" 					tag="1">	0	</function><!-- ÀñÆ·¿¨ -->
+		<function name="Battle" 						tag="2">	1	</function><!-- Õ½³¡ -->
+		<function name="VIP" 								tag="3">	1	</function><!-- VIP -->
+		<function name="DispCommingProf" 		tag="4">	0	</function><!-- Î´¿ª·ÅÖ°Òµ -->
+		<function name="GrabRankList" 			tag="5">	0	</function><!-- ×¥È¡ÅÅÐÐ°ñÊý¾Ý -->
+		<function name="SimplifySKEME1" 		tag="6">	1	</function><!-- Î´ÏÔÊ¾Íæ¼Ò²»¼ÓÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò -->
+		<function name="SimplifySKEME2" 		tag="7">	1	</function><!-- Òþ²Ø5ÃëºóÍæ¼ÒÐ¶ÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò-->
+		<function name="TimeCheck"					tag="8">	0	</function><!-- ¿Í»§¶ËÒ»ÃëÖÓÏò·þÎñÆ÷·¢ËÍÒ»ÌõÊ±¼äÐ£ÑéÐ­Òé --> 
+		<function name="GSCmdNoStateCheck"	tag="9">	0	</function><!-- GSÐ­ÒéµÄ·¢ËÍ²»×öClientState¼ì²é -->
+		<function name="OpenCharge"					tag="10">	0	</function><!-- ¿ªÆô³äÖµ -->
+		<function name="OpenSDKWindow"			tag="11">	0	</function><!-- ÏÔÊ¾SDKÐü¸¡´° -->
+		<function name="Open3DTouth"				tag="12">	0	</function><!-- 3DTouch -->
+		<function name="Show6YuanWelfare"		tag="13">	0	</function><!-- ÏÔÊ¾6ÔªÐ¡¶î»ù½ð¸£Àû -->
+		<function name="ChaosWar"						tag="14">	1	</function><!-- »ìÂÒÖ®Õ½ -->
+		<function name="ClientService"			tag="15">	0	</function><!-- ÏÔÊ¾¿Í»§·þÎñÏà¹ØµÄ°´Å¥ -->
+		<function name="OpenSpread"					tag="16">	1	</function><!-- ¿ªÆôÍÆ¹ãÔ±¹¦ÄÜ -->
+		<function name="ColorfulChat"				tag="17">	1	</function><!-- ¿ªÆôÔÊÐíÍæ¼ÒÍæÑÕÉ«¹¦ÄÜ -->
+		<function name="AccountFriend"			tag="18">	1	</function><!-- ¿ªÆôKakao¡¢LINEµÈµÚÈý·½ºÃÓÑ¹¦ÄÜ(Ä¬ÈÏ¿ªÆô£¬¶«ÄÏÑÇiosËÍÉó·þ¹Ø±Õ)-->
+	</FunctionGroup>
+
+<!-- º«¹úIOSËÍÉó -->
+	<FunctionGroup name="IOSSubmit-Korea">
+		<function name="CashConfirm" 				tag="0">	1	</function><!-- Ïû·Ñ2´ÎÈ·ÈÏ -->
+		<function name="GiftCard" 					tag="1">	0	</function><!-- ÀñÆ·¿¨ -->
+		<function name="Battle" 						tag="2">	1	</function><!-- Õ½³¡ -->
+		<function name="VIP" 								tag="3">	0	</function><!-- VIP -->
+		<function name="DispCommingProf" 		tag="4">	0	</function><!-- Î´¿ª·ÅÖ°Òµ -->
+		<function name="GrabRankList" 			tag="5">	0	</function><!-- ×¥È¡ÅÅÐÐ°ñÊý¾Ý -->
+		<function name="SimplifySKEME1" 		tag="6">	1	</function><!-- Î´ÏÔÊ¾Íæ¼Ò²»¼ÓÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò -->
+		<function name="SimplifySKEME2" 		tag="7">	1	</function><!-- Òþ²Ø5ÃëºóÍæ¼ÒÐ¶ÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò-->
+		<function name="TimeCheck"					tag="8">	0	</function><!-- ¿Í»§¶ËÒ»ÃëÖÓÏò·þÎñÆ÷·¢ËÍÒ»ÌõÊ±¼äÐ£ÑéÐ­Òé --> 
+		<function name="GSCmdNoStateCheck"	tag="9">	0	</function><!-- GSÐ­ÒéµÄ·¢ËÍ²»×öClientState¼ì²é -->
+		<function name="OpenCharge"					tag="10">	1	</function><!-- ¿ªÆô³äÖµ -->
+		<function name="OpenSDKWindow"			tag="11">	0	</function><!-- ÏÔÊ¾SDKÐü¸¡´° -->
+		<function name="Open3DTouth"				tag="12">	1	</function><!-- 3DTouch -->
+		<function name="Show6YuanWelfare"		tag="13">	1	</function><!-- ÏÔÊ¾6ÔªÐ¡¶î»ù½ð¸£Àû -->
+		<function name="ChaosWar"						tag="14">	1	</function><!-- »ìÂÒÖ®Õ½ -->
+		<function name="ClientService"			tag="15">	1	</function><!-- ÏÔÊ¾¿Í»§·þÎñÏà¹ØµÄ°´Å¥ -->
+		<function name="OpenSpread"					tag="16">	0	</function><!-- ¿ªÆôÍÆ¹ãÔ±¹¦ÄÜ -->
+		<function name="ColorfulChat"				tag="17">	1	</function><!-- ¿ªÆôÔÊÐíÍæ¼ÒÍæÑÕÉ«¹¦ÄÜ -->
+		<function name="AccountFriend"			tag="18">	1	</function><!-- ¿ªÆôKakao¡¢LINEµÈµÚÈý·½ºÃÓÑ¹¦ÄÜ(Ä¬ÈÏ¿ªÆô£¬¶«ÄÏÑÇiosËÍÉó·þ¹Ø±Õ)-->
+	</FunctionGroup>
+<!-- º«¹ú¹«²âó -->
+	<FunctionGroup name="Korea">
+		<function name="CashConfirm" 				tag="0">	1	</function><!-- Ïû·Ñ2´ÎÈ·ÈÏ -->
+		<function name="GiftCard" 					tag="1">	1	</function><!-- ÀñÆ·¿¨ -->
+		<function name="Battle" 						tag="2">	1	</function><!-- Õ½³¡ -->
+		<function name="VIP" 								tag="3">	1	</function><!-- VIP -->
+		<function name="DispCommingProf" 		tag="4">	1	</function><!-- Î´¿ª·ÅÖ°Òµ -->
+		<function name="GrabRankList" 			tag="5">	1	</function><!-- ×¥È¡ÅÅÐÐ°ñÊý¾Ý -->
+		<function name="SimplifySKEME1" 		tag="6">	1	</function><!-- Î´ÏÔÊ¾Íæ¼Ò²»¼ÓÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò -->
+		<function name="SimplifySKEME2" 		tag="7">	1	</function><!-- Òþ²Ø5ÃëºóÍæ¼ÒÐ¶ÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò-->
+		<function name="TimeCheck"					tag="8">	0	</function><!-- ¿Í»§¶ËÒ»ÃëÖÓÏò·þÎñÆ÷·¢ËÍÒ»ÌõÊ±¼äÐ£ÑéÐ­Òé --> 
+		<function name="GSCmdNoStateCheck"	tag="9">	0	</function><!-- GSÐ­ÒéµÄ·¢ËÍ²»×öClientState¼ì²é -->
+		<function name="OpenCharge"					tag="10">	1	</function><!-- ¿ªÆô³äÖµ -->
+		<function name="OpenSDKWindow"			tag="11">	0	</function><!-- ÏÔÊ¾SDKÐü¸¡´° -->
+		<function name="Open3DTouth"				tag="12">	0	</function><!-- 3DTouch -->
+		<function name="Show6YuanWelfare"		tag="13">	0	</function><!-- ÏÔÊ¾6ÔªÐ¡¶î»ù½ð¸£Àû -->
+		<function name="ChaosWar"						tag="14">	1	</function><!-- »ìÂÒÖ®Õ½ -->
+		<function name="ClientService"			tag="15">	1	</function><!-- ÏÔÊ¾¿Í»§·þÎñÏà¹ØµÄ°´Å¥ -->
+		<function name="OpenSpread"					tag="16">	1	</function><!-- ¿ªÆôÍÆ¹ãÔ±¹¦ÄÜ -->
+		<function name="ColorfulChat"				tag="17">	1	</function><!-- ¿ªÆôÔÊÐíÍæ¼ÒÍæÑÕÉ«¹¦ÄÜ -->
+		<function name="AccountFriend"			tag="18">	1	</function><!-- ¿ªÆôKakao¡¢LINEµÈµÚÈý·½ºÃÓÑ¹¦ÄÜ(Ä¬ÈÏ¿ªÆô£¬¶«ÄÏÑÇiosËÍÉó·þ¹Ø±Õ)-->
+	</FunctionGroup>
+<!-- LINE -->
+	<FunctionGroup name="LINE">
+		<function name="CashConfirm" 				tag="0">	0	</function><!-- Ïû·Ñ2´ÎÈ·ÈÏ -->
+		<function name="GiftCard" 					tag="1">	0	</function><!-- ÀñÆ·¿¨ -->
+		<function name="Battle" 						tag="2">	1	</function><!-- Õ½³¡ -->
+		<function name="VIP" 								tag="3">	1	</function><!-- VIP -->
+		<function name="DispCommingProf" 		tag="4">	1	</function><!-- Î´¿ª·ÅÖ°Òµ -->
+		<function name="GrabRankList" 			tag="5">	1	</function><!-- ×¥È¡ÅÅÐÐ°ñÊý¾Ý -->
+		<function name="SimplifySKEME1" 		tag="6">	1	</function><!-- Î´ÏÔÊ¾Íæ¼Ò²»¼ÓÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò -->
+		<function name="SimplifySKEME2" 		tag="7">	1	</function><!-- Òþ²Ø5ÃëºóÍæ¼ÒÐ¶ÔØÆ¤·ô¡¢×°±¸¡¢×øÆï¡¢³á°ò-->
+		<function name="TimeCheck"					tag="8">	0	</function><!-- ¿Í»§¶ËÒ»ÃëÖÓÏò·þÎñÆ÷·¢ËÍÒ»ÌõÊ±¼äÐ£ÑéÐ­Òé --> 
+		<function name="GSCmdNoStateCheck"	tag="9">	0	</function><!-- GSÐ­ÒéµÄ·¢ËÍ²»×öClientState¼ì²é -->
+		<function name="OpenCharge"					tag="10">	1	</function><!-- ¿ªÆô³äÖµ -->
+		<function name="OpenSDKWindow"			tag="11">	1	</function><!-- ÏÔÊ¾SDKÐü¸¡´° -->
+		<function name="Open3DTouth"				tag="12">	0	</function><!-- 3DTouch -->
+		<function name="Show6YuanWelfare"		tag="13">	0	</function><!-- ÏÔÊ¾6ÔªÐ¡¶î»ù½ð¸£Àû -->
+		<function name="ChaosWar"						tag="14">	1	</function><!-- »ìÂÒÖ®Õ½ -->
+		<function name="ClientService"			tag="15">	0	</function><!-- ÏÔÊ¾¿Í»§·þÎñÏà¹ØµÄ°´Å¥ -->
+		<function name="OpenSpread"					tag="16">	1	</function><!-- ¿ªÆôÍÆ¹ãÔ±¹¦ÄÜ -->
+		<function name="ColorfulChat"				tag="17">	1	</function><!-- ¿ªÆôÔÊÐíÍæ¼ÒÍæÑÕÉ«¹¦ÄÜ -->
+		<function name="AccountFriend"			tag="18">	1	</function><!-- ¿ªÆôKakao¡¢LINEµÈµÚÈý·½ºÃÓÑ¹¦ÄÜ(Ä¬ÈÏ¿ªÆô£¬¶«ÄÏÑÇiosËÍÉó·þ¹Ø±Õ)-->
+	</FunctionGroup>
+</FunctionCtrl>

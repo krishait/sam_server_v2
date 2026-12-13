@@ -1,0 +1,30 @@
+# Go gs line (gogs) for server1 as line 6.
+# Ports match server1/net: ctrl LineServer 21300, samnet DB 21400, gates 1..6 = 21301..21306.
+line_id: 6
+line_name: Go6
+player_limit: 50
+attr: 0                      # visible: gate does not let players pick a hidden line
+ctrl_addr: 127.0.0.1:21300
+db_addr: 127.0.0.1:21400
+gates:
+  - {id: 1, addr: 127.0.0.1:21301}
+  - {id: 2, addr: 127.0.0.1:21302}
+  - {id: 3, addr: 127.0.0.1:21303}
+  - {id: 4, addr: 127.0.0.1:21304}
+  - {id: 5, addr: 127.0.0.1:21305}
+  - {id: 6, addr: 127.0.0.1:21306}
+# Must match C++ gs lines if running side-by-side, or gate rejects the line.
+data_data_version: 229089
+data_struct_version: 1
+task_data_version: 231332
+task_struct_version: 101
+default_world: 1
+view_radius: 60
+save_roles: false            # set true when using gogs as a persistent line
+register_worlds: false       # set true when gogs hosts world changes
+# NPCs, monsters and maps:
+gs_conf: gs.conf
+gs_ext_conf: ext6.conf
+gs_data_root: ../../config
+# Combat via skillhost (remove to disable combat):
+skill_host: 127.0.0.1:29900

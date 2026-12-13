@@ -11,7 +11,7 @@
 ```
 go build ./...
 go test ./...
-powershell -File build.ps1   # linux/amd64 -> ..\net_v2\dist\gogs і ..\gogs_server\gogs
+powershell -File build.ps1   # linux/amd64 -> ..\net_v2\dist\gogs і ..\gogs_server\bin\gogs
 ```
 
-Готова до запуску папка з бінарниками і даними C++ gs — `../gogs_server` (див. `gogs_server/RUN.md`). `build.ps1` кладе свіжий `gogs` і туди.
+Готова релізна папка з бінарниками і даними — `../gogs_server` (див. `gogs_server/RUN.md`). `build.ps1` кладе свіжий `gogs` у `bin/`.

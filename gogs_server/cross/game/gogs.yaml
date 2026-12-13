@@ -1,0 +1,30 @@
+# Go gs line (gogs) for cross server as line 1.
+# Ports match cross/net: ctrl LineServer 11300, samnet DB 11400, gates 1..6 = 11301..11306.
+line_id: 1
+line_name: Cross1
+player_limit: 50
+attr: 0
+ctrl_addr: 127.0.0.1:11300
+db_addr: 127.0.0.1:11400
+gates:
+  - {id: 1, addr: 127.0.0.1:11301}
+  - {id: 2, addr: 127.0.0.1:11302}
+  - {id: 3, addr: 127.0.0.1:11303}
+  - {id: 4, addr: 127.0.0.1:11304}
+  - {id: 5, addr: 127.0.0.1:11305}
+  - {id: 6, addr: 127.0.0.1:11306}
+# Must match C++ gs lines if running side-by-side, or gate rejects the line.
+data_data_version: 229089
+data_struct_version: 1
+task_data_version: 231332
+task_struct_version: 101
+default_world: 1
+view_radius: 60
+save_roles: false
+register_worlds: false
+# NPCs, monsters and maps:
+gs_conf: gs.conf
+gs_ext_conf: ext1.conf
+gs_data_root: ../../config
+# Combat via skillhost (remove to disable combat):
+skill_host: 127.0.0.1:19900

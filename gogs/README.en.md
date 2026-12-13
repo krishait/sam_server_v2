@@ -11,7 +11,7 @@ Separate Go module `samnet/gogs`; shared packages (`gnet`, `uproto`, `gsproto`, 
 ```
 go build ./...
 go test ./...
-powershell -File build.ps1   # linux/amd64 -> ..\net_v2\dist\gogs and ..\gogs_server\gogs
+powershell -File build.ps1   # linux/amd64 -> ..\net_v2\dist\gogs and ..\gogs_server\bin\gogs
 ```
 
-A ready-to-run directory with binaries and C++ `gs` data is in `../gogs_server` (see [gogs_server/RUN.en.md](../gogs_server/RUN.en.md)). `build.ps1` places the fresh `gogs` binary there as well.
+The ready-to-run release directory with binaries and game data is in `../gogs_server` (see [gogs_server/RUN.en.md](../gogs_server/RUN.en.md)). `build.ps1` places the fresh `gogs` binary in `bin/`.

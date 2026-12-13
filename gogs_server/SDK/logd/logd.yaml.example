@@ -1,0 +1,38 @@
+# SAM logd v2 example config. servman.sh setup copies this to logd.yaml
+# on first run; change web.password before exposing via SSH tunnel.
+# Relative paths are resolved from this file.
+
+# gs, ctrl, gate and db connect here ([LogClient] in gamesys.conf).
+listen: 127.0.0.1:11000
+max_frame_size: 2097152
+
+# Directory where daily logs (<YYYY-MM-DD>/{err,info,formatlog,trace,stat,chat}.log) are stored.
+# Change to /export/logs in production if desired.
+log_path: ./export_logs
+threshold: info
+
+files:
+  err: err
+  info: info
+  format: formatlog
+  debug: trace
+  stat: stat
+  chat: chat
+
+retention:
+  keep_days: 30
+  compress_after_days: 1
+  max_total_mb: 20480
+  max_file_mb_per_day: 2048
+  min_free_mb: 2048
+
+web:
+  # Search page (open via SSH tunnel: ssh -L 11003:127.0.0.1:11003 user@host).
+  listen: 127.0.0.1:11003
+  user: admin
+  password: change-me
+
+log:
+  file: ./logs/logd.log
+  max_mb: 10
+  keep: 5

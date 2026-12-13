@@ -1,0 +1,48 @@
+# SAM billing v2 example config. servman.sh setup copies this to billing.yaml
+# on first run; change admin.password and add your website IP in notify.allow_ips.
+# Relative paths are resolved from this file.
+
+gnet:
+  # ctrl connects here ([BillingClient] in net/ctrl/gamesys.conf).
+  listen: 127.0.0.1:10001
+  max_frame_size: 1048576
+
+notify:
+  # Website posts paid orders here (/longtu/chargenotify).
+  listen: 0.0.0.0:10002
+  paths: [/longtu/chargenotify]
+  allow_ips:
+    - 127.0.0.1
+    # - 1.2.3.4 # add your website IP here
+  # Optional extra protection: when set, site signs requests with HMAC-SHA256.
+  hmac_secret: ""
+
+admin:
+  # Billing management page (open via SSH tunnel: ssh -L 10003:127.0.0.1:10003 user@host).
+  listen: 127.0.0.1:10003
+  user: admin
+  password: change-me
+
+db: ./data/billing.db
+charge_xml: ./Charge.xml
+funcswitch_xml: ./funcswitch.xml
+send_funcswitch: false
+
+clusters:
+  1: Lumina
+  2: Test
+cluster_alias: {}
+accept_unknown_clusters: true
+
+delivery:
+  retry_seconds: 30
+  max_attempts: 20
+
+log:
+  file: ./logs/billing.log
+  max_mb: 20
+  keep: 10
+  debug: false
+
+giftcards:
+  enabled: false

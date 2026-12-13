@@ -6,7 +6,7 @@ Rewritten Go services for Sword and Magic (SAM): the network stack (`net_v2/`) r
 
 - `net_v2/` — Unified `samnet` service (`cmd/samnet`, `cmd/dbproxy`, `cmd/wdb2sqlite`, `cmd/gsbot`, `cmd/gamedata`, `internal/*`); see [net_v2/README.md](net_v2/README.md) ([Українська](net_v2/README.uk.md)).
 - `gogs/` — Experimental Go `gs` game line (`cmd/gogs`, `internal/gogs`) and C++ `skillhost/`; see [gogs/README.en.md](gogs/README.en.md) ([Українська](gogs/README.md)).
-- `gogs_server/` — Ready-to-run server bundle for the `gogs` line (`gogs`, `gogs.yaml`, `skillhost`, configs, `config/`); see [gogs_server/RUN.en.md](gogs_server/RUN.en.md) ([Українська](gogs_server/RUN.md)).
+- `gogs_server/` — Ready-to-run full v2 server release (`bin/`, `config/`, `SDK/`, `server1/`, `cross/`, `servman.sh`); see [gogs_server/RUN.en.md](gogs_server/RUN.en.md) ([Українська](gogs_server/RUN.md)).
 - `sdk_v2/` — `billing` (+ `billingctl`), `logd`, `hestia` (`cmd/*`, shared `internal/gnet`); see [sdk_v2/README.md](sdk_v2/README.md).
 
 ## Documentation
@@ -40,4 +40,7 @@ Rewritten Go services for Sword and Magic (SAM): the network stack (`net_v2/`) r
 cd net_v2   # or sdk_v2, or gogs
 go test -count=1 ./...
 .\build.ps1
+
+# Or build all linux/amd64 release binaries into gogs_server/:
+..\build_release.ps1
 ```

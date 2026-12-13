@@ -1,0 +1,21 @@
+<root>
+<item itemID="com.longtugame.jymf.z1" itemName="Luxury Benefits" itemDes="" itemCurrency="2" itemPrice="2" priceRate="10" activityID="32" cashAdd="120" itemType="0" itemSubType="32" itemLeafType="0" vipWeight="1"/>
+<item itemID="com.longtugame.jymf.y1" itemName="Supreme advantages" itemDes="" itemCurrency="8" itemPrice="8" priceRate="10" activityID="14" cashAdd="500" itemType="0" itemSubType="14" itemLeafType="0" vipWeight="1"/>
+<item itemID="com.longtugame.jymf.d6" itemName="7500 Topazes" itemDes="" itemCurrency="100" itemPrice="100" priceRate="10" activityID="97" cashAdd="7500" itemType="1" itemSubType="6480" itemLeafType="0" vipWeight="1"/>
+<item itemID="com.longtugame.jymf.d5" itemName="3600 Topazes" itemDes="" itemCurrency="50" itemPrice="50" priceRate="10" activityID="96" cashAdd="3600" itemType="1" itemSubType="3280" itemLeafType="0" vipWeight="1"/>
+<item itemID="com.longtugame.jymf.d4" itemName="2100 Topazes" itemDes="" itemCurrency="30" itemPrice="30" priceRate="10" activityID="95" cashAdd="2100" itemType="1" itemSubType="1980" itemLeafType="0" vipWeight="1"/>
+<item itemID="com.longtugame.jymf.d3" itemName="1000 Topazes" itemDes="" itemCurrency="15" itemPrice="15" priceRate="10" activityID="94" cashAdd="1000" itemType="1" itemSubType="980" itemLeafType="0" vipWeight="1"/>
+<item itemID="com.longtugame.jymf.d2" itemName="320 Topazes" itemDes="" itemCurrency="5" itemPrice="5" priceRate="10" activityID="93" cashAdd="320" itemType="1" itemSubType="300" itemLeafType="0" vipWeight="1"/>
+<item itemID="com.longtugame.jymf.d1" itemName="60 Topazes" itemDes="" itemCurrency="1" itemPrice="1" priceRate="10" activityID="92" cashAdd="60" itemType="1" itemSubType="60" itemLeafType="0" vipWeight="1"/>
+<item itemID="com.longtugame.jymf.f1" itemName="400 Topazes" itemDes="" itemCurrency="40" itemPrice="40" priceRate="10" activityID="38" cashAdd="400" itemType="0" itemSubType="38" itemLeafType="0" vipWeight="1"/>
+<item itemID="com.longtugame.jymf.f2" itemName="680 Topazes" itemDes="" itemCurrency="68" itemPrice="68" priceRate="10" activityID="38" cashAdd="680" itemType="0" itemSubType="38" itemLeafType="1" vipWeight="1"/>
+<item itemID="com.longtugame.jymf.f3" itemName="60 Topazes" itemDes="" itemCurrency="6" itemPrice="6" priceRate="10" activityID="38" cashAdd="60" itemType="0" itemSubType="38" itemLeafType="2" vipWeight="1"/>
+
+<item itemID="com.uegame.sam.f1" itemName="Double surprise 1" itemDes="Includes 300 diamonds" itemPrice="4.99" priceRate="10" activityID="38" cashAdd="300" itemType="0" itemSubType="38" itemLeafType="0" vipWeight="1" itemCurrency=""/>
+<item itemID="com.uegame.sam.f2" itemName="Double Surprise 2" itemDes="Contains 600 diamonds" itemPrice="9.99" priceRate="10" activityID="38" cashAdd="600" itemType="0" itemSubType="38" itemLeafType="1" vipWeight="1" itemCurrency=""/>
+
+<item itemID="com.uegame.sam.e1" itemName="6 Yuan Home Coin Gift Pack 1" itemDes="6 Yuan Home Coin Gift Pack" itemPrice="1.99" priceRate="10" activityID="10326" cashAdd="0" itemType="0" itemSubType="82" itemLeafType="0" vipWeight="1" itemCurrency=""/>
+<item itemID="com.uegame.sam.e2" itemName="68 Yuan Home Coins Gift Pack 2" itemDes="68 Yuan Home Coin Gift Pack" itemPrice="4.99" priceRate="10" activityID="63" cashAdd="0" itemType="0" itemSubType="632" itemLeafType="1" vipWeight="1" itemCurrency=""/>
+<item itemID="com.uegame.sam.e3" itemName="388 Yuan Home Coins Gift Pack 3" itemDes="388 Yuan Home Coin Gift Pack" itemPrice="9.99" priceRate="10" activityID="63" cashAdd="0" itemType="0" itemSubType="63" itemLeafType="2" vipWeight="1" itemCurrency=""/>
+<item itemID="com.uegame.sam.t1" itemName="Test Login Pack" itemDes="Test Login Gift Pack" itemPrice="1.99" priceRate="10" activityID="3158" cashAdd="0" itemType="0" itemSubType="3158" itemLeafType="0" vipWeight="1" itemCurrency=""/>
+</root>

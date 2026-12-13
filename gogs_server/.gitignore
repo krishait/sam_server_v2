@@ -1,0 +1,26 @@
+# Unpacked C++ gs binary (extracted from bin/gs.gz by servman.sh setup)
+bin/gs
+
+# Runtime PIDs, logs, SQLite DBs, and backups
+run/
+logs/
+config_backup/
+*/net/data/
+*/net/logs/
+*/game/logs/
+SDK/*/data/
+SDK/*/logs/
+SDK/*/events/
+SDK/logd/export_logs/
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.pid
+
+# Live local configs with passwords/secrets (copied from *.example on setup)
+SDK/billing/billing.yaml
+SDK/logd/logd.yaml
+SDK/hestia/hestia.env
+*/net/ctrl/ctrlext.conf
