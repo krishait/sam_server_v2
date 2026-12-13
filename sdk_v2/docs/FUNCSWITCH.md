@@ -1,3 +1,5 @@
+> [English version](FUNCSWITCH.en.md)
+
 # Перемикач функцій (funcswitch.xml → SyncFunctionSwitch 502)
 
 Старий billing читав `funcswitch.xml` (FunctionSwitch::LoadFromFile) і слав

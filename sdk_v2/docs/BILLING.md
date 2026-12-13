@@ -1,3 +1,5 @@
+> [English version](BILLING.en.md)
+
 # SAM billing v2
 
 Нова служба оплат замість `SDK/billing`. Вона повністю сумісна зі старою службою по протоколу: ctrl, gamedb і сайт працюють з нею без змін.

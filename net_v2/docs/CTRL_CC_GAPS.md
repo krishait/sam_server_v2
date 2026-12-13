@@ -1,3 +1,5 @@
+> [English version](CTRL_CC_GAPS.en.md)
+
 # ctrl: CommonCommand 2/6/24 і debug-команди від gs (2026-12-08)
 
 Портовано з оригінального ctrl (`UENET::CommonCommand::Handle`, `UENET::DebugCommand::Handle`).

@@ -1,3 +1,5 @@
+> [English version](README.en.md)
+
 # skillhost
 
 Процес, який виконує скіли оригінального C++ gs (`libskill.so`) для лінії gogs. Опис протоколу і як це працює — у `../docs/GOGS.md`, розділ «Бій, смерть і поява знову».

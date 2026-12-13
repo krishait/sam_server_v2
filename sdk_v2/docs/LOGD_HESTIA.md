@@ -1,3 +1,5 @@
+> [English version](LOGD_HESTIA.en.md)
+
 # SAM logd v2 і заглушка hestia
 
 ## logd v2 (замість SDK/logd)

@@ -1,3 +1,5 @@
+> [English version](GAME_MANAGERS.en.md)
+
 # Ігрові менеджери ctrl (розділ 1, 2026-12-06)
 
 Порт з оригінального C++ ctrl (`server_old/.../net/ctrl/ctrl`, дизасемблер). Нові

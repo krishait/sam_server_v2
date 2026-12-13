@@ -1,3 +1,5 @@
+> [English version](README.en.md)
+
 # gogs: лінія gs на Go
 
 - `cmd/gogs` — програма лінії, `internal/gogs` — сервер лінії.

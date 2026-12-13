@@ -1,3 +1,5 @@
+> [English version](GOGS.en.md)
+
 > Код go-gs тепер у папці `gogs/` (окремий Go-модуль `samnet/gogs`, спільні пакети бере з `../net_v2`): `internal/gogs`, `cmd/gogs`, `skillhost`. Шляхи `internal/gogs`, `cmd/gogs`, `skillhost` нижче — від папки `gogs/`. `gamedata`, `gsbot` лишилися в `net_v2`.
 
 # Розділ 4: gamedata, gsbot, go-gs (2026-12-06)

@@ -1,3 +1,5 @@
+> [English version](HESTIA_SITE_PUSH.en.md)
+
 # Hestia → сайт: живі дані з гри (01.12.2026)
 
 Hestia пересилає на сайт дві події, які вже приходять від ctrl:

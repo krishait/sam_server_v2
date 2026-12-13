@@ -1,3 +1,5 @@
+> [English version](RUN.en.md)
+
 # gogs_server: готова папка лінії gogs (Go gs)
 
 Усе, що потрібно для запуску лінії на Go поруч із samnet (ctrl/gate/db):

@@ -1,3 +1,5 @@
+> [English version](ADMIN_PANEL.en.md)
+
 # Веб-панель samnet: живий сервер
 
 Панель відкривається на `admin_listen` (типово `127.0.0.1:31403`) через SSH-тунель.
