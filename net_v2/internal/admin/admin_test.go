@@ -75,13 +75,22 @@ func TestAdminAPIAndAuth(t *testing.T) {
 		t.Fatalf("/ without auth expected 401, got %d", rr.Code)
 	}
 
-	// With X-Admin-Token succeeds and serves embedded HTML UI
-	req = httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("X-Admin-Token", "secret123")
-	rr = httptest.NewRecorder()
-	h.ServeHTTP(rr, req)
-	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "SAM DB v2 Admin") {
-		t.Fatalf("/ with auth unexpected: code=%d", rr.Code)
+	// With X-Admin-Token succeeds and serves embedded HTML UI (English default + EN/UK switcher)
+	for _, tc := range []struct {
+		path, want string
+	}{
+		{"/", "SAM DB v2 Admin"},
+		{"/ops", "Operations"},
+		{"/world", "World (read-only)"},
+	} {
+		req = httptest.NewRequest(http.MethodGet, tc.path, nil)
+		req.Header.Set("X-Admin-Token", "secret123")
+		rr = httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		body := rr.Body.String()
+		if rr.Code != 200 || !strings.Contains(body, tc.want) || !strings.Contains(body, `<html lang="en">`) || !strings.Contains(body, `id="langSwitch"`) {
+			t.Fatalf("%s with auth unexpected: code=%d", tc.path, rr.Code)
+		}
 	}
 
 	// Search roles (verify lowercase snake_case JSON fields expected by UI)

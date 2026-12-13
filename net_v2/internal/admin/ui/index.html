@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SAM DB Admin — Керування базою та серверами</title>
+<title>SAM DB Admin — Server &amp; Database Management</title>
 <style>
   :root {
     --bg: #0f131a;
@@ -29,13 +29,19 @@
   .brand { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 10px; }
   .pill { padding: 3px 9px; border-radius: 999px; font-size: 12px; background: #133522; color: #4ade80; border: 1px solid #166534; }
   .pill.warn { background: #3b2809; color: #fbbf24; border-color: #92400e; }
-  nav { display: flex; gap: 6px; flex-wrap: wrap; }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   nav button {
     background: transparent; color: var(--muted); border: 1px solid transparent; padding: 7px 14px;
     border-radius: 6px; cursor: pointer; font-weight: 500;
   }
   nav button.active { background: var(--accent); color: #fff; }
   nav button:hover:not(.active) { background: var(--panel2); color: var(--text); }
+  .lang-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; margin-left: 6px; }
+  .lang-switch button {
+    background: var(--panel2); color: var(--muted); border: 0; padding: 5px 10px;
+    cursor: pointer; font-size: 12px; font-weight: 600; border-radius: 0;
+  }
+  .lang-switch button.active { background: var(--accent); color: #fff; }
   main { max-width: 1320px; margin: 18px auto; padding: 0 18px 40px; }
   section { display: none; }
   section.active { display: block; }
@@ -89,22 +95,26 @@
 <header>
   <div class="brand">
     <span>SAM DB v2 Admin</span>
-    <span id="hdrBadge" class="pill">Перевірка...</span>
+    <span id="hdrBadge" class="pill" data-i18n="hdr_checking">Checking...</span>
   </div>
   <nav id="tabs">
-    <button data-tab="dash" class="active">Дашборд</button>
-    <button data-tab="online">Онлайн</button>
-    <button data-tab="roles">Персонажі</button>
-    <button data-tab="announce">Оголошення</button>
-    <button data-tab="forbids">Бани</button>
-    <button data-tab="cash">Поповнення</button>
-    <button data-tab="journal">Журнал</button>
-    <button data-tab="leagues">Гільдії</button>
-    <button data-tab="transfer">Перенесення персонажів</button>
-    <button data-tab="merge">Об'єднання серверів</button>
-    <button data-tab="gslog">Команди gs</button>
-    <a href="/world" target="_blank" style="align-self:center;margin-left:6px;color:#8ea0b8">Світ ↗</a>
-    <a href="/ops" target="_blank" style="align-self:center;margin-left:6px;color:#8ea0b8">Операції ↗</a>
+    <button data-tab="dash" class="active" data-i18n="tab_dash">Dashboard</button>
+    <button data-tab="online" data-i18n="tab_online">Online</button>
+    <button data-tab="roles" data-i18n="tab_roles">Characters</button>
+    <button data-tab="announce" data-i18n="tab_announce">Announcements</button>
+    <button data-tab="forbids" data-i18n="tab_forbids">Bans</button>
+    <button data-tab="cash" data-i18n="tab_cash">Top-ups</button>
+    <button data-tab="journal" data-i18n="tab_journal">Journal</button>
+    <button data-tab="leagues" data-i18n="tab_leagues">Guilds</button>
+    <button data-tab="transfer" data-i18n="tab_transfer">Character Transfer</button>
+    <button data-tab="merge" data-i18n="tab_merge">Server Merge</button>
+    <button data-tab="gslog" data-i18n="tab_gslog">GS Commands</button>
+    <a href="/world" target="_blank" style="align-self:center;margin-left:6px;color:#8ea0b8" data-i18n="link_world">World ↗</a>
+    <a href="/ops" target="_blank" style="align-self:center;margin-left:6px;color:#8ea0b8" data-i18n="link_ops">Operations ↗</a>
+    <div class="lang-switch" id="langSwitch">
+      <button type="button" data-lang="en">EN</button>
+      <button type="button" data-lang="uk">UK</button>
+    </div>
   </nav>
 </header>
 
@@ -112,36 +122,36 @@
   <!-- 1. DASHBOARD -->
   <section id="tab-dash" class="active">
     <div class="grid">
-      <div class="card"><h3>Активні сесії</h3><div class="stat-val" id="stSessions">-</div><div class="muted" id="stMeta">-</div></div>
-      <div class="card"><h3>Персонажів (base)</h3><div class="stat-val" id="stRoles">-</div><div class="muted" id="stAccs">-</div></div>
-      <div class="card"><h3>Розмір БД</h3><div class="stat-val" id="stSize">-</div><div class="muted" id="stDBPath">-</div></div>
-      <div class="card"><h3>Аптайм / Помилки</h3><div class="stat-val" id="stUptime">-</div><div class="muted" id="stUnk">-</div></div>
+      <div class="card"><h3 data-i18n="dash_sessions">Active Sessions</h3><div class="stat-val" id="stSessions">-</div><div class="muted" id="stMeta">-</div></div>
+      <div class="card"><h3 data-i18n="dash_roles">Characters (base)</h3><div class="stat-val" id="stRoles">-</div><div class="muted" id="stAccs">-</div></div>
+      <div class="card"><h3 data-i18n="dash_dbsize">DB Size</h3><div class="stat-val" id="stSize">-</div><div class="muted" id="stDBPath">-</div></div>
+      <div class="card"><h3 data-i18n="dash_uptime">Uptime / Errors</h3><div class="stat-val" id="stUptime">-</div><div class="muted" id="stUnk">-</div></div>
     </div>
 
     <div class="card" style="margin-bottom:16px">
       <div class="row" style="justify-content:space-between">
-        <h3 style="margin:0">Керування SQLite та Бекапи</h3>
+        <h3 style="margin:0" data-i18n="dash_sqlite_backups">SQLite &amp; Backups</h3>
         <div class="row" style="margin:0">
-          <button class="btn ok" onclick="doBackup()">Створити бекап зараз</button>
+          <button class="btn ok" onclick="doBackup()" data-i18n="btn_backup_now">Create Backup Now</button>
           <button class="btn sec" onclick="doCheckpoint()">WAL Checkpoint</button>
-          <button class="btn sec" onclick="doRebuildIdx()">Оновити індекси</button>
-          <button class="btn sec" onclick="loadDash()">Оновити</button>
+          <button class="btn sec" onclick="doRebuildIdx()" data-i18n="btn_rebuild_idx">Rebuild Indexes</button>
+          <button class="btn sec" onclick="loadDash()" data-i18n="btn_refresh">Refresh</button>
         </div>
       </div>
-      <div id="backupsList" class="muted" style="margin-top:8px">Завантаження бекапів...</div>
+      <div id="backupsList" class="muted" style="margin-top:8px" data-i18n="loading_backups">Loading backups...</div>
     </div>
 
     <div class="cols2">
       <div class="card">
-        <h3>RPC / Протоколи</h3>
+        <h3 data-i18n="dash_protos">RPC / Protocols</h3>
         <div style="max-height:380px;overflow:auto">
-          <table><thead><tr><th>ID</th><th>Назва</th><th>Виклики</th><th>Помилки</th><th>Avg µs</th><th>Max µs</th></tr></thead><tbody id="tblProtos"></tbody></table>
+          <table><thead><tr><th>ID</th><th data-i18n="th_name">Name</th><th data-i18n="th_calls">Calls</th><th data-i18n="th_errors">Errors</th><th>Avg µs</th><th>Max µs</th></tr></thead><tbody id="tblProtos"></tbody></table>
         </div>
       </div>
       <div class="card">
-        <h3>Таблиці (31)</h3>
+        <h3 data-i18n="dash_tables">Tables (31)</h3>
         <div style="max-height:380px;overflow:auto">
-          <table><thead><tr><th>Таблиця</th><th>Записів</th></tr></thead><tbody id="tblCounts"></tbody></table>
+          <table><thead><tr><th data-i18n="th_table">Table</th><th data-i18n="th_records">Records</th></tr></thead><tbody id="tblCounts"></tbody></table>
         </div>
       </div>
     </div>
@@ -153,17 +163,17 @@
     <div class="card" id="gateDebugCard" style="margin-bottom:14px;display:none"></div>
     <div class="card" style="margin-bottom:14px">
       <div class="row">
-        <input id="onQuery" type="text" placeholder="Нік, акаунт, role_id або IP..." style="max-width:300px" onkeydown="if(event.key==='Enter')loadOnline()">
-        <select id="onLine" style="max-width:160px" onchange="loadOnline()"><option value="">Усі лінії</option></select>
-        <button class="btn" onclick="loadOnline()">Оновити</button>
-        <label class="checks" style="margin:0"><label><input type="checkbox" id="onAuto" onchange="toggleOnlineAuto()"> оновлювати кожні 15 с</label></label>
+        <input id="onQuery" type="text" data-i18n-ph="ph_online_search" placeholder="Name, account, role_id or IP..." style="max-width:300px" onkeydown="if(event.key==='Enter')loadOnline()">
+        <select id="onLine" style="max-width:160px" onchange="loadOnline()"><option value="" data-i18n="opt_all_lines">All lines</option></select>
+        <button class="btn" onclick="loadOnline()" data-i18n="btn_refresh">Refresh</button>
+        <label class="checks" style="margin:0"><label><input type="checkbox" id="onAuto" onchange="toggleOnlineAuto()"> <span data-i18n="chk_auto_15s">auto-refresh every 15s</span></label></label>
         <span class="muted" id="onCount"></span>
       </div>
     </div>
     <div class="card">
       <div style="max-height:620px;overflow:auto">
         <table>
-          <thead><tr><th>Лінія</th><th>Role ID</th><th>Ім'я</th><th>Рів.</th><th>VIP</th><th>Акаунт</th><th>IP</th><th>У грі</th><th></th></tr></thead>
+          <thead><tr><th data-i18n="th_line">Line</th><th>Role ID</th><th data-i18n="th_name">Name</th><th data-i18n="th_lvl">Lv.</th><th>VIP</th><th data-i18n="th_account">Account</th><th>IP</th><th data-i18n="th_online_time">Online</th><th></th></tr></thead>
           <tbody id="tblOnline"></tbody>
         </table>
       </div>
@@ -174,26 +184,26 @@
   <section id="tab-announce">
     <div class="cols2">
       <div class="card">
-        <h3>Нове оголошення в чат</h3>
-        <div class="field"><label>Текст (до 250 символів)</label><textarea id="anText" rows="3" maxlength="250" placeholder="Сервер перезапуститься о 18:00"></textarea></div>
+        <h3 data-i18n="ann_new">New Chat Announcement</h3>
+        <div class="field"><label data-i18n="ann_text_lbl">Text (up to 250 chars)</label><textarea id="anText" rows="3" maxlength="250" data-i18n-ph="ph_ann_text" placeholder="Server will restart at 18:00"></textarea></div>
         <div class="row">
-          <div class="field"><label>Куди</label><select id="anLine"><option value="0">Усім лініям</option></select></div>
-          <div class="field"><label>Канал</label><select id="anChannel"><option value="7">Системний</option><option value="6">Оголошення</option></select></div>
+          <div class="field"><label data-i18n="ann_target">Target</label><select id="anLine"><option value="0" data-i18n="opt_all_lines_dst">All lines</option></select></div>
+          <div class="field"><label data-i18n="ann_channel">Channel</label><select id="anChannel"><option value="7" data-i18n="ch_system">System</option><option value="6" data-i18n="ch_broadcast">Broadcast</option></select></div>
         </div>
         <div class="row">
-          <div class="field"><label>Коли (порожньо = зараз)</label><input id="anAt" type="datetime-local"></div>
-          <div class="field"><label>Повторювати кожні, хв (0 = один раз)</label><input id="anRepeat" type="number" value="0" min="0"></div>
-          <div class="field"><label>Скільки разів усього</label><input id="anTimes" type="number" value="1" min="1"></div>
+          <div class="field"><label data-i18n="ann_when">When (empty = now)</label><input id="anAt" type="datetime-local"></div>
+          <div class="field"><label data-i18n="ann_repeat">Repeat every, min (0 = once)</label><input id="anRepeat" type="number" value="0" min="0"></div>
+          <div class="field"><label data-i18n="ann_times">Total times</label><input id="anTimes" type="number" value="1" min="1"></div>
         </div>
         <div class="row">
-          <button class="btn ok" onclick="sendAnnounce()">Надіслати / запланувати</button>
-          <button class="btn sec" onclick="presetRestart()">Шаблон «рестарт через 10 хв»</button>
+          <button class="btn ok" onclick="sendAnnounce()" data-i18n="btn_send_sched">Send / Schedule</button>
+          <button class="btn sec" onclick="presetRestart()" data-i18n="btn_preset_restart">Preset "restart in 10 min"</button>
         </div>
-        <div class="muted">Канал «Системний» — звичайний системний рядок у чаті. Якщо в клієнті він виглядає не так, як треба, спробуй «Оголошення».</div>
+        <div class="muted" data-i18n="ann_note">"System" channel shows a regular system chat line. If the client renders it differently than expected, try "Broadcast".</div>
       </div>
       <div class="card">
-        <h3>Заплановані</h3>
-        <table><thead><tr><th>Коли</th><th>Текст</th><th>Куди</th><th>Повтор</th><th></th></tr></thead><tbody id="tblAnn"></tbody></table>
+        <h3 data-i18n="ann_scheduled">Scheduled</h3>
+        <table><thead><tr><th data-i18n="th_when">When</th><th data-i18n="th_text">Text</th><th data-i18n="th_target">Target</th><th data-i18n="th_repeat">Repeat</th><th></th></tr></thead><tbody id="tblAnn"></tbody></table>
       </div>
     </div>
   </section>
@@ -202,11 +212,11 @@
   <section id="tab-forbids">
     <div class="card">
       <div class="row" style="justify-content:space-between">
-        <h3 style="margin:0">Активні бани й мовчанки</h3>
-        <button class="btn sec" onclick="loadForbids()">Оновити</button>
+        <h3 style="margin:0" data-i18n="fb_title">Active Bans &amp; Mutes</h3>
+        <button class="btn sec" onclick="loadForbids()" data-i18n="btn_refresh">Refresh</button>
       </div>
-      <div class="muted" style="margin-bottom:8px">Новий бан ставиться в «Персонажі» → інспектор. Бан на вхід викидає гравця з гри одразу; мовчанка діє в чаті без перезаходу.</div>
-      <table><thead><tr><th>Role ID</th><th>Ім'я</th><th>Акаунт</th><th>Що</th><th>Причина</th><th>Залишилось</th><th></th></tr></thead><tbody id="tblForbids"></tbody></table>
+      <div class="muted" style="margin-bottom:8px" data-i18n="fb_note">To add a ban, go to "Characters" → Inspector. Login ban disconnects the player immediately; mute takes effect in chat without relogging.</div>
+      <table><thead><tr><th>Role ID</th><th data-i18n="th_name">Name</th><th data-i18n="th_account">Account</th><th data-i18n="th_what">Type</th><th data-i18n="th_reason">Reason</th><th data-i18n="th_left">Remaining</th><th></th></tr></thead><tbody id="tblForbids"></tbody></table>
     </div>
   </section>
 
@@ -214,14 +224,14 @@
   <section id="tab-cash">
     <div class="card" style="margin-bottom:14px">
       <div class="row">
-        <input id="cashAcc" type="text" placeholder="account_id (порожньо = останні по всіх)" style="max-width:340px" onkeydown="if(event.key==='Enter')loadCash()">
-        <button class="btn" onclick="loadCash()">Показати</button>
+        <input id="cashAcc" type="text" data-i18n-ph="ph_cash_acc" placeholder="account_id (empty = recent across all)" style="max-width:340px" onkeydown="if(event.key==='Enter')loadCash()">
+        <button class="btn" onclick="loadCash()" data-i18n="btn_show">Show</button>
       </div>
-      <div class="muted">Кожна спроба поповнення від billing: <b>OK</b> — зараховано; <b>-19</b> — не той номер (sn): перша перевірка нового акаунта або повтор уже зарахованого; <b>-18</b> — переповнення; <b>-1</b> — помилка бази, billing повторить.</div>
+      <div class="muted" data-i18n-html="cash_note">Every billing top-up attempt: <b>OK</b> — credited; <b>-19</b> — sn mismatch: first check of a new account or already-credited duplicate; <b>-18</b> — overflow; <b>-1</b> — DB error, billing will retry.</div>
     </div>
     <div class="card">
       <div style="max-height:620px;overflow:auto">
-        <table><thead><tr><th>Час</th><th>Акаунт</th><th>Персонаж</th><th>Замовлення</th><th>sn</th><th>Топази</th><th>Результат</th><th>Очікуваний sn</th><th>Усього після</th></tr></thead><tbody id="tblCash"></tbody></table>
+        <table><thead><tr><th data-i18n="th_time">Time</th><th data-i18n="th_account">Account</th><th data-i18n="th_character">Character</th><th data-i18n="th_order">Order</th><th>sn</th><th data-i18n="th_topaz">Topaz</th><th data-i18n="th_result">Result</th><th data-i18n="th_want_sn">Expected sn</th><th data-i18n="th_total_after">Total after</th></tr></thead><tbody id="tblCash"></tbody></table>
       </div>
     </div>
   </section>
@@ -230,13 +240,13 @@
   <section id="tab-journal">
     <div class="card" style="margin-bottom:14px">
       <div class="row">
-        <input id="jrQuery" type="text" placeholder="Пошук: дія, персонаж, текст..." style="max-width:340px" onkeydown="if(event.key==='Enter')loadJournal()">
-        <button class="btn" onclick="loadJournal()">Шукати</button>
+        <input id="jrQuery" type="text" data-i18n-ph="ph_jr_search" placeholder="Search: action, character, text..." style="max-width:340px" onkeydown="if(event.key==='Enter')loadJournal()">
+        <button class="btn" onclick="loadJournal()" data-i18n="btn_search">Search</button>
       </div>
     </div>
     <div class="card">
       <div style="max-height:620px;overflow:auto">
-        <table><thead><tr><th>Час</th><th>Хто</th><th>IP</th><th>Дія</th><th>Ціль</th><th>Деталі</th><th></th></tr></thead><tbody id="tblJournal"></tbody></table>
+        <table><thead><tr><th data-i18n="th_time">Time</th><th data-i18n="th_actor">Actor</th><th>IP</th><th data-i18n="th_action">Action</th><th data-i18n="th_target">Target</th><th data-i18n="th_details">Details</th><th></th></tr></thead><tbody id="tblJournal"></tbody></table>
       </div>
     </div>
   </section>
@@ -245,24 +255,24 @@
   <section id="tab-roles">
     <div class="card" style="margin-bottom:14px">
       <div class="row">
-        <input id="roleQuery" type="text" placeholder="Пошук за ніком, account_id або role_id..." style="max-width:340px" onkeydown="if(event.key==='Enter')searchRoles()">
-        <button class="btn" onclick="searchRoles()">Шукати</button>
+        <input id="roleQuery" type="text" data-i18n-ph="ph_role_search" placeholder="Search by name, account_id or role_id..." style="max-width:340px" onkeydown="if(event.key==='Enter')searchRoles()">
+        <button class="btn" onclick="searchRoles()" data-i18n="btn_search">Search</button>
         <span class="muted" id="roleCount"></span>
       </div>
     </div>
     <div class="cols2">
       <div class="card">
-        <h3>Список персонажів</h3>
+        <h3 data-i18n="roles_list">Character List</h3>
         <div style="max-height:540px;overflow:auto">
           <table>
-            <thead><tr><th>Role ID</th><th>Ім'я</th><th>Акаунт</th><th>Рівень</th><th>Проф</th><th>Статус</th></tr></thead>
+            <thead><tr><th>Role ID</th><th data-i18n="th_name">Name</th><th data-i18n="th_account">Account</th><th data-i18n="th_level">Level</th><th data-i18n="th_prof">Class</th><th data-i18n="th_status">Status</th></tr></thead>
             <tbody id="tblRoles"></tbody>
           </table>
         </div>
       </div>
       <div class="card" id="roleDetailCard">
-        <h3>Інспектор персонажа</h3>
-        <div id="roleDetailBody" class="muted">Оберіть персонажа зі списку ліворуч.</div>
+        <h3 data-i18n="roles_inspector">Character Inspector</h3>
+        <div id="roleDetailBody" class="muted" data-i18n="roles_pick">Select a character from the list on the left.</div>
       </div>
     </div>
   </section>
@@ -271,18 +281,18 @@
   <section id="tab-leagues">
     <div class="card" style="margin-bottom:14px">
       <div class="row">
-        <input id="leagueQuery" type="text" placeholder="Пошук гільдії за назвою або ID..." style="max-width:320px" onkeydown="if(event.key==='Enter')loadLeagues()">
-        <button class="btn" onclick="loadLeagues()">Шукати</button>
+        <input id="leagueQuery" type="text" data-i18n-ph="ph_league_search" placeholder="Search guild by name or ID..." style="max-width:320px" onkeydown="if(event.key==='Enter')loadLeagues()">
+        <button class="btn" onclick="loadLeagues()" data-i18n="btn_search">Search</button>
       </div>
     </div>
     <div class="cols2">
       <div class="card">
-        <h3>Гільдії (Ліги)</h3>
-        <table><thead><tr><th>ID</th><th>Назва</th><th>Рівень</th><th>Учасників</th><th>Голова</th></tr></thead><tbody id="tblLeagues"></tbody></table>
+        <h3 data-i18n="leagues_list">Guilds (Leagues)</h3>
+        <table><thead><tr><th>ID</th><th data-i18n="th_title_col">Name</th><th data-i18n="th_level">Level</th><th data-i18n="th_members">Members</th><th data-i18n="th_leader">Leader</th></tr></thead><tbody id="tblLeagues"></tbody></table>
       </div>
       <div class="card">
-        <h3>Деталі гільдії</h3>
-        <div id="leagueDetail" class="muted">Оберіть гільдію.</div>
+        <h3 data-i18n="leagues_detail">Guild Details</h3>
+        <div id="leagueDetail" class="muted" data-i18n="leagues_pick">Select a guild.</div>
       </div>
     </div>
   </section>
@@ -290,46 +300,46 @@
   <!-- 4. TRANSFER -->
   <section id="tab-transfer">
     <div class="card" style="margin-bottom:16px">
-      <h3>Перенесення персонажів між серверами / БД</h3>
+      <h3 data-i18n="tr_title">Character Transfer Between Servers / DBs</h3>
       <div class="row">
-        <div class="field"><label>Вихідна БД (звідки)</label><select id="trSrcDB" onchange="loadTransferRoles()"></select></div>
-        <div class="field"><label>Цільова БД (куди)</label><select id="trDstDB"></select></div>
-        <div class="field"><label>Цільовий Account ID (опціонально)</label><input id="trDstAcc" type="text" placeholder="Порожньо = зберегти поточний акаунт"></div>
+        <div class="field"><label data-i18n="tr_src_db">Source DB (from)</label><select id="trSrcDB" onchange="loadTransferRoles()"></select></div>
+        <div class="field"><label data-i18n="tr_dst_db">Target DB (to)</label><select id="trDstDB"></select></div>
+        <div class="field"><label data-i18n="tr_dst_acc">Target Account ID (optional)</label><input id="trDstAcc" type="text" data-i18n-ph="ph_tr_acc" placeholder="Empty = keep current account"></div>
       </div>
       <div class="row">
-        <div class="field"><label>Конфлікт ніків</label>
-          <select id="trNamePolicy"><option value="suffix">Додати суфікс</option><option value="fail">Помилка при конфлікті</option></select>
+        <div class="field"><label data-i18n="tr_name_policy">Name conflict</label>
+          <select id="trNamePolicy"><option value="suffix" data-i18n="opt_add_suffix">Add suffix</option><option value="fail" data-i18n="opt_fail_conflict">Fail on conflict</option></select>
         </div>
-        <div class="field"><label>Суфікс імені</label><input id="trSuffix" type="text" value="_T"></div>
-        <div class="field"><label>Політика Role ID</label>
-          <select id="trIDPolicy"><option value="preserve_if_free">Зберегти ID якщо вільний</option><option value="always_realloc">Завжди новий ID</option></select>
+        <div class="field"><label data-i18n="tr_suffix">Name suffix</label><input id="trSuffix" type="text" value="_T"></div>
+        <div class="field"><label data-i18n="tr_id_policy">Role ID policy</label>
+          <select id="trIDPolicy"><option value="preserve_if_free" data-i18n="opt_preserve_id">Keep ID if free</option><option value="always_realloc" data-i18n="opt_realloc_id">Always new ID</option></select>
         </div>
       </div>
       <div class="row checks">
-        <label><input id="trClearLeague" type="checkbox" checked> Очистити гільдію</label>
-        <label><input id="trClearSpouse" type="checkbox" checked> Очистити шлюб</label>
-        <label><input id="trDeleteSrc" type="checkbox"> Перемістити (видалити з джерела)</label>
-        <label><input id="trAutoBackup" type="checkbox" checked> Авто-бекап перед записом</label>
+        <label><input id="trClearLeague" type="checkbox" checked> <span data-i18n="chk_clear_league">Clear guild</span></label>
+        <label><input id="trClearSpouse" type="checkbox" checked> <span data-i18n="chk_clear_spouse">Clear marriage</span></label>
+        <label><input id="trDeleteSrc" type="checkbox"> <span data-i18n="chk_move_del">Move (delete from source)</span></label>
+        <label><input id="trAutoBackup" type="checkbox" checked> <span data-i18n="chk_autobackup">Auto-backup before write</span></label>
       </div>
     </div>
 
     <div class="cols2">
       <div class="card">
         <div class="row" style="justify-content:space-between">
-          <h3 style="margin:0">Персонажі у вихідній БД</h3>
-          <input id="trRoleSearch" type="text" placeholder="Фільтр ніку/акаунта..." style="max-width:210px" onkeydown="if(event.key==='Enter')loadTransferRoles()">
+          <h3 style="margin:0" data-i18n="tr_src_roles">Characters in Source DB</h3>
+          <input id="trRoleSearch" type="text" data-i18n-ph="ph_tr_filter" placeholder="Filter name/account..." style="max-width:210px" onkeydown="if(event.key==='Enter')loadTransferRoles()">
         </div>
         <div style="max-height:360px;overflow:auto">
-          <table><thead><tr><th></th><th>ID</th><th>Нік</th><th>Акаунт</th><th>Рівень</th></tr></thead><tbody id="tblTrRoles"></tbody></table>
+          <table><thead><tr><th></th><th>ID</th><th data-i18n="th_name">Name</th><th data-i18n="th_account">Account</th><th data-i18n="th_level">Level</th></tr></thead><tbody id="tblTrRoles"></tbody></table>
         </div>
       </div>
       <div class="card">
-        <h3>План та виконання перенесення</h3>
+        <h3 data-i18n="tr_exec">Transfer Plan &amp; Execution</h3>
         <div class="row">
-          <button class="btn" onclick="runTransfer(true)">Попередній перегляд (Dry-Run)</button>
-          <button class="btn warn" onclick="runTransfer(false)">Виконати перенесення</button>
+          <button class="btn" onclick="runTransfer(true)" data-i18n="btn_tr_dry">Preview (Dry-Run)</button>
+          <button class="btn warn" onclick="runTransfer(false)" data-i18n="btn_tr_run">Execute Transfer</button>
         </div>
-        <pre id="trOut">Оберіть БД, відмітьте персонажів і натисніть «Попередній перегляд (Dry-Run)».</pre>
+        <pre id="trOut" data-i18n="tr_out_hint">Select DBs, check characters, and click "Preview (Dry-Run)".</pre>
       </div>
     </div>
   </section>
@@ -337,75 +347,75 @@
   <!-- 5. MERGE -->
   <section id="tab-merge">
     <div class="card" style="margin-bottom:16px">
-      <h3>Об'єднання серверів в одну базу даних (S1 + S2 → Merged DB)</h3>
-      <p class="muted">Вихідні бази не змінюються. Усі колізії RoleID, LeagueID та імен автоматично розв'язуються та перезаписуються в усіх 31 таблиці.</p>
+      <h3 data-i18n="mg_title">Merge Servers into One Database (S1 + S2 → Merged DB)</h3>
+      <p class="muted" data-i18n="mg_note">Source databases remain untouched. All RoleID, LeagueID and name collisions are automatically resolved and rewritten across all 31 tables.</p>
       <div class="row">
-        <div class="field"><label>Основна БД (Primary)</label><select id="mgPrimaryDB"></select></div>
-        <div class="field"><label>Додаткова БД (Secondary)</label><select id="mgSecondaryDB"></select></div>
-        <div class="field"><label>Тег суфіксу Secondary</label><input id="mgTag" type="text" value="S2"></div>
+        <div class="field"><label data-i18n="mg_pri">Primary DB</label><select id="mgPrimaryDB"></select></div>
+        <div class="field"><label data-i18n="mg_sec">Secondary DB</label><select id="mgSecondaryDB"></select></div>
+        <div class="field"><label data-i18n="mg_tag">Secondary suffix tag</label><input id="mgTag" type="text" value="S2"></div>
       </div>
       <div class="row">
-        <div class="field"><label>Політика конфлікту ніків</label>
+        <div class="field"><label data-i18n="tr_name_policy">Name conflict policy</label>
           <select id="mgNamePolicy">
-            <option value="suffix">Додати тег сервера (_S2)</option>
-            <option value="keep_higher_level">Залишити нік вищому рівню</option>
+            <option value="suffix" data-i18n="opt_mg_suffix">Add server tag (_S2)</option>
+            <option value="keep_higher_level" data-i18n="opt_mg_level">Keep name for higher level</option>
           </select>
         </div>
-        <div class="field"><label>Якщо на акаунті &gt; 8 персонажів</label>
+        <div class="field"><label data-i18n="mg_overflow">If account has &gt; 8 characters</label>
           <select id="mgOverflow">
-            <option value="keep_top_8">Залишити топ-8 за рівнем</option>
-            <option value="keep_all">Залишити всіх</option>
+            <option value="keep_top_8" data-i18n="opt_top8">Keep top-8 by level</option>
+            <option value="keep_all" data-i18n="opt_keep_all">Keep all</option>
           </select>
         </div>
-        <div class="field"><label>Шлях вихідної об'єднаної БД</label><input id="mgOutputDB" type="text" value="/data/db_v2_test/merged.db"></div>
+        <div class="field"><label data-i18n="mg_out_path">Output merged DB path</label><input id="mgOutputDB" type="text" value="/data/db_v2_test/merged.db"></div>
       </div>
       <div class="row">
-        <label style="margin:0;color:var(--muted)">Скинути світові таблиці (взяти порожніми):</label>
+        <label style="margin:0;color:var(--muted)" data-i18n="mg_reset_lbl">Reset world tables (start empty):</label>
         <div class="checks" id="mgResetBoxes"></div>
       </div>
       <div class="row" style="margin-top:12px">
-        <button class="btn" onclick="runMerge(true)">Аналіз об'єднання (Dry-Run)</button>
-        <button class="btn danger" onclick="runMerge(false)">Об'єднати сервери</button>
+        <button class="btn" onclick="runMerge(true)" data-i18n="btn_mg_dry">Analyze Merge (Dry-Run)</button>
+        <button class="btn danger" onclick="runMerge(false)" data-i18n="btn_mg_run">Merge Servers</button>
       </div>
     </div>
     <div class="card">
-      <h3>Звіт об'єднання</h3>
-      <pre id="mgOut">Налаштуйте БД вище та запустіть «Аналіз об'єднання (Dry-Run)».</pre>
+      <h3 data-i18n="mg_report">Merge Report</h3>
+      <pre id="mgOut" data-i18n="mg_out_hint">Configure DBs above and run "Analyze Merge (Dry-Run)".</pre>
     </div>
   </section>
 
   <!-- GS COMMAND JOURNAL -->
   <section id="tab-gslog">
     <div class="card" style="margin-bottom:16px">
-      <h3>Журнал команд гравець ↔ gs</h3>
+      <h3 data-i18n="gl_title">Player ↔ gs Command Log</h3>
       <div class="row">
         <input id="glRole" placeholder="RoleID" style="width:120px">
-        <select id="glDir"><option value="">обидва напрямки</option><option value="c2s">гравець → gs</option><option value="s2c">gs → гравець</option></select>
-        <input id="glCmd" placeholder="команди: 9, cast_skill" style="width:200px">
-        <input id="glText" placeholder="текст у полях" style="width:160px">
-        <input id="glFrom" type="datetime-local" title="з">
-        <input id="glTo" type="datetime-local" title="до">
-        <input id="glLimit" value="200" style="width:70px" title="скільки">
-        <button class="btn ok" onclick="glSearch()">Шукати</button>
-        <button class="btn sec" onclick="glMore()">Старіші</button>
-        <button class="btn sec" onclick="glTop()">Топ за годину</button>
-        <button class="btn sec" onclick="glWatch(1)">Записувати все для RoleID</button>
-        <button class="btn sec" onclick="glWatch(0)">Зняти</button>
-        <button class="btn sec" onclick="glExport()">Файл для бота</button>
+        <select id="glDir"><option value="" data-i18n="gl_both">both directions</option><option value="c2s" data-i18n="gl_c2s">player → gs</option><option value="s2c" data-i18n="gl_s2c">gs → player</option></select>
+        <input id="glCmd" data-i18n-ph="ph_gl_cmd" placeholder="commands: 9, cast_skill" style="width:200px">
+        <input id="glText" data-i18n-ph="ph_gl_text" placeholder="text in fields" style="width:160px">
+        <input id="glFrom" type="datetime-local" data-i18n-title="tit_from" title="from">
+        <input id="glTo" type="datetime-local" data-i18n-title="tit_to" title="to">
+        <input id="glLimit" value="200" style="width:70px" data-i18n-title="tit_limit" title="limit">
+        <button class="btn ok" onclick="glSearch()" data-i18n="btn_search">Search</button>
+        <button class="btn sec" onclick="glMore()" data-i18n="btn_older">Older</button>
+        <button class="btn sec" onclick="glTop()" data-i18n="btn_top_hour">Top last hour</button>
+        <button class="btn sec" onclick="glWatch(1)" data-i18n="btn_watch">Record all for RoleID</button>
+        <button class="btn sec" onclick="glWatch(0)" data-i18n="btn_unwatch">Stop</button>
+        <button class="btn sec" onclick="glExport()" data-i18n="btn_bot_export">Bot export</button>
       </div>
       <div id="glInfo" class="muted"></div>
     </div>
     <div class="card" style="margin-bottom:16px">
       <div style="max-height:620px;overflow:auto">
-        <table><thead><tr><th>Час</th><th>Gate</th><th></th><th>RoleID</th><th>Лінія</th><th>Команда</th><th>Байт</th><th>Поля</th></tr></thead><tbody id="tblGL"></tbody></table>
+        <table><thead><tr><th data-i18n="th_time">Time</th><th>Gate</th><th></th><th>RoleID</th><th data-i18n="th_line">Line</th><th data-i18n="th_cmd">Command</th><th data-i18n="th_bytes">Bytes</th><th data-i18n="th_fields">Fields</th></tr></thead><tbody id="tblGL"></tbody></table>
       </div>
     </div>
     <div class="card">
-      <h3>Розібрати байти вручну</h3>
+      <h3 data-i18n="gl_decode">Decode Bytes Manually</h3>
       <div class="row">
-        <select id="gdDir"><option value="c2s">гравець → gs</option><option value="s2c">gs → гравець</option></select>
-        <input id="gdHex" placeholder="hex, напр. 0900..." style="flex:1">
-        <button class="btn sec" onclick="glDecode()">Розібрати</button>
+        <select id="gdDir"><option value="c2s" data-i18n="gl_c2s">player → gs</option><option value="s2c" data-i18n="gl_s2c">gs → player</option></select>
+        <input id="gdHex" data-i18n-ph="ph_gd_hex" placeholder="hex, e.g. 0900..." style="flex:1">
+        <button class="btn sec" onclick="glDecode()" data-i18n="btn_decode">Decode</button>
       </div>
       <pre id="gdOut" class="muted" style="white-space:pre-wrap"></pre>
     </div>
@@ -415,6 +425,683 @@
 <div id="toast" class="toast"></div>
 
 <script>
+const LANG_KEY = 'sam_admin_lang';
+const I18N = {
+  en: {
+    page_title: 'SAM DB Admin — Server & Database Management',
+    hdr_checking: 'Checking...',
+    hdr_online: 'ONLINE · {n} sessions',
+    hdr_error: 'ERROR',
+    tab_dash: 'Dashboard',
+    tab_online: 'Online',
+    tab_roles: 'Characters',
+    tab_announce: 'Announcements',
+    tab_forbids: 'Bans',
+    tab_cash: 'Top-ups',
+    tab_journal: 'Journal',
+    tab_leagues: 'Guilds',
+    tab_transfer: 'Character Transfer',
+    tab_merge: 'Server Merge',
+    tab_gslog: 'GS Commands',
+    link_world: 'World ↗',
+    link_ops: 'Operations ↗',
+    dash_sessions: 'Active Sessions',
+    dash_roles: 'Characters (base)',
+    dash_accs: 'Accounts: {a}, Guilds: {l}',
+    dash_dbsize: 'DB Size',
+    dash_uptime: 'Uptime / Errors',
+    dash_unk: 'Unknown IDs: {n}',
+    dash_sqlite_backups: 'SQLite & Backups',
+    btn_backup_now: 'Create Backup Now',
+    btn_rebuild_idx: 'Rebuild Indexes',
+    btn_refresh: 'Refresh',
+    loading_backups: 'Loading backups...',
+    no_backups: 'No backups yet in ',
+    dash_protos: 'RPC / Protocols',
+    dash_tables: 'Tables (31)',
+    th_name: 'Name',
+    th_calls: 'Calls',
+    th_errors: 'Errors',
+    th_table: 'Table',
+    th_records: 'Records',
+    ph_online_search: 'Name, account, role_id or IP...',
+    opt_all_lines: 'All lines',
+    opt_all_lines_dst: 'All lines',
+    opt_line_n: 'Line {n}',
+    chk_auto_15s: 'auto-refresh every 15s',
+    th_line: 'Line',
+    th_lvl: 'Lv.',
+    th_account: 'Account',
+    th_online_time: 'Online',
+    ann_new: 'New Chat Announcement',
+    ann_text_lbl: 'Text (up to 250 chars)',
+    ph_ann_text: 'Server will restart at 18:00',
+    ann_target: 'Target',
+    ann_channel: 'Channel',
+    ch_system: 'System',
+    ch_broadcast: 'Broadcast',
+    ann_when: 'When (empty = now)',
+    ann_repeat: 'Repeat every, min (0 = once)',
+    ann_times: 'Total times',
+    btn_send_sched: 'Send / Schedule',
+    btn_preset_restart: 'Preset "restart in 10 min"',
+    ann_note: '"System" channel shows a regular system chat line. If the client renders it differently than expected, try "Broadcast".',
+    ann_scheduled: 'Scheduled',
+    th_when: 'When',
+    th_text: 'Text',
+    th_target: 'Target',
+    th_repeat: 'Repeat',
+    fb_title: 'Active Bans & Mutes',
+    fb_note: 'To add a ban, go to "Characters" → Inspector. Login ban disconnects the player immediately; mute takes effect in chat without relogging.',
+    th_what: 'Type',
+    th_reason: 'Reason',
+    th_left: 'Remaining',
+    ph_cash_acc: 'account_id (empty = recent across all)',
+    btn_show: 'Show',
+    cash_note: 'Every billing top-up attempt: <b>OK</b> — credited; <b>-19</b> — sn mismatch: first check of a new account or already-credited duplicate; <b>-18</b> — overflow; <b>-1</b> — DB error, billing will retry.',
+    th_time: 'Time',
+    th_character: 'Character',
+    th_order: 'Order',
+    th_topaz: 'Topaz',
+    th_result: 'Result',
+    th_want_sn: 'Expected sn',
+    th_total_after: 'Total after',
+    ph_jr_search: 'Search: action, character, text...',
+    btn_search: 'Search',
+    th_actor: 'Actor',
+    th_action: 'Action',
+    th_details: 'Details',
+    ph_role_search: 'Search by name, account_id or role_id...',
+    roles_list: 'Character List',
+    th_level: 'Level',
+    th_prof: 'Class',
+    th_status: 'Status',
+    roles_inspector: 'Character Inspector',
+    roles_pick: 'Select a character from the list on the left.',
+    ph_league_search: 'Search guild by name or ID...',
+    leagues_list: 'Guilds (Leagues)',
+    th_title_col: 'Name',
+    th_members: 'Members',
+    th_leader: 'Leader',
+    leagues_detail: 'Guild Details',
+    leagues_pick: 'Select a guild.',
+    tr_title: 'Character Transfer Between Servers / DBs',
+    tr_src_db: 'Source DB (from)',
+    tr_dst_db: 'Target DB (to)',
+    tr_dst_acc: 'Target Account ID (optional)',
+    ph_tr_acc: 'Empty = keep current account',
+    tr_name_policy: 'Name conflict',
+    opt_add_suffix: 'Add suffix',
+    opt_fail_conflict: 'Fail on conflict',
+    tr_suffix: 'Name suffix',
+    tr_id_policy: 'Role ID policy',
+    opt_preserve_id: 'Keep ID if free',
+    opt_realloc_id: 'Always new ID',
+    chk_clear_league: 'Clear guild',
+    chk_clear_spouse: 'Clear marriage',
+    chk_move_del: 'Move (delete from source)',
+    chk_autobackup: 'Auto-backup before write',
+    tr_src_roles: 'Characters in Source DB',
+    ph_tr_filter: 'Filter name/account...',
+    tr_exec: 'Transfer Plan & Execution',
+    btn_tr_dry: 'Preview (Dry-Run)',
+    btn_tr_run: 'Execute Transfer',
+    tr_out_hint: 'Select DBs, check characters, and click "Preview (Dry-Run)".',
+    mg_title: 'Merge Servers into One Database (S1 + S2 → Merged DB)',
+    mg_note: 'Source databases remain untouched. All RoleID, LeagueID and name collisions are automatically resolved and rewritten across all 31 tables.',
+    mg_pri: 'Primary DB',
+    mg_sec: 'Secondary DB',
+    mg_tag: 'Secondary suffix tag',
+    opt_mg_suffix: 'Add server tag (_S2)',
+    opt_mg_level: 'Keep name for higher level',
+    mg_overflow: 'If account has > 8 characters',
+    opt_top8: 'Keep top-8 by level',
+    opt_keep_all: 'Keep all',
+    mg_out_path: 'Output merged DB path',
+    mg_reset_lbl: 'Reset world tables (start empty):',
+    btn_mg_dry: 'Analyze Merge (Dry-Run)',
+    btn_mg_run: 'Merge Servers',
+    mg_report: 'Merge Report',
+    mg_out_hint: 'Configure DBs above and run "Analyze Merge (Dry-Run)".',
+    gl_title: 'Player ↔ gs Command Log',
+    gl_both: 'both directions',
+    gl_c2s: 'player → gs',
+    gl_s2c: 'gs → player',
+    ph_gl_cmd: 'commands: 9, cast_skill',
+    ph_gl_text: 'text in fields',
+    tit_from: 'from',
+    tit_to: 'to',
+    tit_limit: 'limit',
+    btn_older: 'Older',
+    btn_top_hour: 'Top last hour',
+    btn_watch: 'Record all for RoleID',
+    btn_unwatch: 'Stop',
+    btn_bot_export: 'Bot export',
+    th_cmd: 'Command',
+    th_bytes: 'Bytes',
+    th_fields: 'Fields',
+    gl_decode: 'Decode Bytes Manually',
+    ph_gd_hex: 'hex, e.g. 0900...',
+    btn_decode: 'Decode',
+    // Toast / dynamic strings
+    toast_backup: 'Backup created: {name}',
+    toast_ckpt: 'WAL checkpoint completed',
+    toast_idx: 'Indexes rebuilt: {r} roles, {a} accounts',
+    found_roles: 'Found: {n}',
+    role_meta: 'Level: {lvl} · Class: {prof} · Power: {fv} · Guild: {lid} · Pos: world {wt}',
+    role_wallet: 'Gold (money): <b>{m}</b> · BindCash: <b>{bc}</b> · Account CashAdd/Misc: <b>{ca} / {cm}</b>',
+    role_bags: 'Inventory: norm {n}, equip {eq}, worn {ed} · Friends: {fr} · Mails: {ml}',
+    card_mail: 'Send In-Game Mail',
+    lbl_subj: 'Subject',
+    def_mail_title: 'Admin Gift',
+    lbl_gold: 'Gold (money)',
+    lbl_crystals: 'Crystals (cash)',
+    lbl_mail_body: 'Mail Text',
+    def_mail_body: 'Thank you for playing on our server!',
+    btn_send_mail: 'Send Mail',
+    card_cur: 'Currency & Moderation',
+    lbl_dmoney: 'Gold delta (+/-)',
+    lbl_dbind: 'BindCash delta (+/-)',
+    lbl_dcash: 'CashMisc delta (+/-)',
+    btn_apply: 'Apply',
+    ph_rename: 'New name...',
+    btn_rename: 'Rename',
+    pill_ingame: 'in game',
+    pill_offline: 'offline',
+    pill_logging_in: 'logging in',
+    card_forbid: 'Ban & Mute',
+    lbl_dur: 'Duration',
+    dur_1h: '1 hour',
+    dur_6h: '6 hours',
+    dur_1d: '1 day',
+    dur_3d: '3 days',
+    dur_7d: '7 days',
+    dur_30d: '30 days',
+    dur_forever: 'Forever',
+    lbl_fb_reason: 'Reason (shown to player)',
+    ph_fb_reason: 'Chat spam',
+    btn_apply_ban: 'Apply Restriction',
+    chk_whole_acc: 'to all characters on account',
+    btn_kick_game: 'Kick from Game',
+    btn_kick: 'Kick',
+    card_acc_cash: 'Account Top-ups',
+    lbl_last_sn: 'Last sn: {sn} · last order: {ord}',
+    loading: 'Loading...',
+    mv_line_inst: 'in game, line {l}{i}',
+    mv_inst_suffix: ', instance',
+    mv_online_note: 'Character is in game: gs will receive trans command as if typed by the player (requires gs debug enabled).',
+    mv_offline_note: 'Character is offline: new coordinates will be written to DB after an auto-backup. gs sets height on login.',
+    mv_title: 'Teleport / Move',
+    mv_cur_db: 'Currently in DB: world <b>{w}</b>, x {x}, y {y}, z {z}{s}',
+    mv_online_pos_hint: ' (in-game position may be newer)',
+    lbl_world: 'World',
+    world_opt: '{w} (lines {l}, players {p})',
+    btn_move: 'Move',
+    mv_unavail: 'Teleport unavailable: ',
+    gm_title: 'GM Commands',
+    gm_note: 'Command goes to gs as if typed by the player. Works only while character is online with gs debug enabled. Player debug-command block does not affect it.',
+    lbl_action: 'Action',
+    gm_other: 'Custom command (id and integers)',
+    btn_exec: 'Execute',
+    card_item_mail: 'Item by Mail',
+    lbl_item_id: 'item id',
+    lbl_qty: 'Quantity',
+    btn_send: 'Send',
+    item_mail_note: 'Works offline too. Quantity must not exceed item stack size.',
+    gm_cmd_id: 'command id',
+    gm_args_lbl: 'Space-separated ints (max 10)',
+    gm_raw_note: 'Format: u16 id + i32 per integer. gs checks exact size of every command.',
+    err_bad_nums: 'Invalid integer arguments',
+    confirm_gm: 'Send command {c} {a} to character {id}?',
+    toast_gm_sent: 'Command sent to line {l}',
+    confirm_im: 'Send item {it} x{cnt} to character {id}?',
+    toast_im_sent: 'Mail #{mid} with item sent',
+    gd_title: 'Player debug commands',
+    gd_blocked: 'blocked at gate',
+    gd_allowed: 'allowed',
+    gd_desc: 'Blocking applies only to player commands. Admin (Teleport) still controls via gs.',
+    gd_btn_allow: 'Allow for players',
+    gd_btn_block: 'Block for players',
+    toast_gd_on: 'Player debug commands blocked',
+    toast_gd_off: 'Player debug commands allowed',
+    confirm_move: 'Move character {id} to world {w} ({x}, {z})?',
+    toast_move_on: 'Command sent to line {l}',
+    toast_move_off: 'Saved to DB (was: world {w}). Backup: {b}',
+    toast_mail_sent: 'Mail #{mid} sent to player {id}',
+    toast_cur_upd: 'Currency updated',
+    toast_renamed: 'Character renamed',
+    forever_lc: 'forever',
+    fmt_d: ' d ',
+    fmt_h: ' h ',
+    fmt_m: ' min',
+    no_forbids: 'No active restrictions.',
+    fb_type_ban: 'Login Ban',
+    fb_type_mute: 'Mute',
+    left_prefix: 'left ',
+    btn_remove: 'Remove',
+    toast_fb_acc: 'Applied to {n} characters on account',
+    toast_fb_ban: 'Login ban applied',
+    toast_fb_mute: 'Mute applied',
+    toast_fb_removed: 'Restriction removed',
+    confirm_kick: 'Kick character {id} from game?',
+    toast_kicked: 'Character kicked from game',
+    yes: 'yes',
+    no: 'no',
+    off: 'disabled',
+    in_game_card: 'In Game',
+    in_game_sub: 'cluster {c} · gate: {g}{r}',
+    robots_sub: ' · offline robots: {r}',
+    gs_lines_card: 'GS Lines',
+    none: 'none',
+    ctrl_links_card: 'ctrl Links',
+    shown_cnt: 'Shown: {n}',
+    no_one: 'Nobody online',
+    ann_line_n: 'line {n}',
+    ann_all: 'all',
+    ann_rep_every: 'every {m} min, {l} left',
+    ann_once: 'once',
+    btn_cancel: 'Cancel',
+    no_ann_sched: 'None scheduled',
+    toast_ann_sched: 'Scheduled for {t}',
+    toast_ann_sent: 'Sent ({n} online players)',
+    preset_restart_text: 'Server will restart in 10 minutes. Please finish battles and move to a safe area.',
+    no_active_fb: 'No active restrictions',
+    no_cash_rows: 'No records yet (history starts from this version)',
+    no_records: 'No records.',
+    th_p_short: 'Char.',
+    th_order_short: 'Order',
+    th_res_short: 'Res.',
+    th_want_sn_short: 'Exp. sn',
+    th_total_short: 'Total',
+    empty: 'Empty',
+    err_badge: 'error',
+    no_announce: 'No announcement',
+    th_rank_col: 'Rank',
+    th_contrib: 'Contrib.',
+    err_pick_role: 'Select at least one character',
+    confirm_transfer: 'Execute transfer of {n} character(s)?',
+    toast_tr_dry: 'Dry-Run preview ready',
+    toast_tr_done: 'Transfer complete!',
+    confirm_merge: 'Create merged database at the specified path?',
+    toast_mg_dry: 'Merge analysis ready',
+    toast_mg_done: 'Servers merged successfully!',
+    gl_blocked: 'blocked',
+    gl_mcast: 'multicast',
+    gl_found: 'Found {n} (newest first)',
+    gl_per_60m: 'last 60m',
+    gl_chars: '{n} chars',
+    gl_watching: 'Full recording: ',
+    gl_nobody: 'nobody',
+    err_roleid: 'Specify RoleID',
+  },
+  uk: {
+    page_title: 'SAM DB Admin — Керування базою та серверами',
+    hdr_checking: 'Перевірка...',
+    hdr_online: 'ONLINE · {n} сесій',
+    hdr_error: 'ПОМИЛКА',
+    tab_dash: 'Дашборд',
+    tab_online: 'Онлайн',
+    tab_roles: 'Персонажі',
+    tab_announce: 'Оголошення',
+    tab_forbids: 'Бани',
+    tab_cash: 'Поповнення',
+    tab_journal: 'Журнал',
+    tab_leagues: 'Гільдії',
+    tab_transfer: 'Перенесення персонажів',
+    tab_merge: "Об'єднання серверів",
+    tab_gslog: 'Команди gs',
+    link_world: 'Світ ↗',
+    link_ops: 'Операції ↗',
+    dash_sessions: 'Активні сесії',
+    dash_roles: 'Персонажів (base)',
+    dash_accs: 'Акаунтів: {a}, Гільдій: {l}',
+    dash_dbsize: 'Розмір БД',
+    dash_uptime: 'Аптайм / Помилки',
+    dash_unk: 'Невідомих ID: {n}',
+    dash_sqlite_backups: 'Керування SQLite та Бекапи',
+    btn_backup_now: 'Створити бекап зараз',
+    btn_rebuild_idx: 'Оновити індекси',
+    btn_refresh: 'Оновити',
+    loading_backups: 'Завантаження бекапів...',
+    no_backups: 'Бекапів поки немає у ',
+    dash_protos: 'RPC / Протоколи',
+    dash_tables: 'Таблиці (31)',
+    th_name: 'Назва',
+    th_calls: 'Виклики',
+    th_errors: 'Помилки',
+    th_table: 'Таблиця',
+    th_records: 'Записів',
+    ph_online_search: 'Нік, акаунт, role_id або IP...',
+    opt_all_lines: 'Усі лінії',
+    opt_all_lines_dst: 'Усім лініям',
+    opt_line_n: 'Лінія {n}',
+    chk_auto_15s: 'оновлювати кожні 15 с',
+    th_line: 'Лінія',
+    th_lvl: 'Рів.',
+    th_account: 'Акаунт',
+    th_online_time: 'У грі',
+    ann_new: 'Нове оголошення в чат',
+    ann_text_lbl: 'Текст (до 250 символів)',
+    ph_ann_text: 'Сервер перезапуститься о 18:00',
+    ann_target: 'Куди',
+    ann_channel: 'Канал',
+    ch_system: 'Системний',
+    ch_broadcast: 'Оголошення',
+    ann_when: 'Коли (порожньо = зараз)',
+    ann_repeat: 'Повторювати кожні, хв (0 = один раз)',
+    ann_times: 'Скільки разів усього',
+    btn_send_sched: 'Надіслати / запланувати',
+    btn_preset_restart: 'Шаблон «рестарт через 10 хв»',
+    ann_note: 'Канал «Системний» — звичайний системний рядок у чаті. Якщо в клієнті він виглядає не так, як треба, спробуй «Оголошення».',
+    ann_scheduled: 'Заплановані',
+    th_when: 'Коли',
+    th_text: 'Текст',
+    th_target: 'Куди',
+    th_repeat: 'Повтор',
+    fb_title: 'Активні бани й мовчанки',
+    fb_note: 'Новий бан ставиться в «Персонажі» → інспектор. Бан на вхід викидає гравця з гри одразу; мовчанка діє в чаті без перезаходу.',
+    th_what: 'Що',
+    th_reason: 'Причина',
+    th_left: 'Залишилось',
+    ph_cash_acc: 'account_id (порожньо = останні по всіх)',
+    btn_show: 'Показати',
+    cash_note: 'Кожна спроба поповнення від billing: <b>OK</b> — зараховано; <b>-19</b> — не той номер (sn): перша перевірка нового акаунта або повтор уже зарахованого; <b>-18</b> — переповнення; <b>-1</b> — помилка бази, billing повторить.',
+    th_time: 'Час',
+    th_character: 'Персонаж',
+    th_order: 'Замовлення',
+    th_topaz: 'Топази',
+    th_result: 'Результат',
+    th_want_sn: 'Очікуваний sn',
+    th_total_after: 'Усього після',
+    ph_jr_search: 'Пошук: дія, персонаж, текст...',
+    btn_search: 'Шукати',
+    th_actor: 'Хто',
+    th_action: 'Дія',
+    th_details: 'Деталі',
+    ph_role_search: 'Пошук за ніком, account_id або role_id...',
+    roles_list: 'Список персонажів',
+    th_level: 'Рівень',
+    th_prof: 'Проф',
+    th_status: 'Статус',
+    roles_inspector: 'Інспектор персонажа',
+    roles_pick: 'Оберіть персонажа зі списку ліворуч.',
+    ph_league_search: 'Пошук гільдії за назвою або ID...',
+    leagues_list: 'Гільдії (Ліги)',
+    th_title_col: 'Назва',
+    th_members: 'Учасників',
+    th_leader: 'Голова',
+    leagues_detail: 'Деталі гільдії',
+    leagues_pick: 'Оберіть гільдію.',
+    tr_title: 'Перенесення персонажів між серверами / БД',
+    tr_src_db: 'Вихідна БД (звідки)',
+    tr_dst_db: 'Цільова БД (куди)',
+    tr_dst_acc: 'Цільовий Account ID (опціонально)',
+    ph_tr_acc: 'Порожньо = зберегти поточний акаунт',
+    tr_name_policy: 'Конфлікт ніків',
+    opt_add_suffix: 'Додати суфікс',
+    opt_fail_conflict: 'Помилка при конфлікті',
+    tr_suffix: 'Суфікс імені',
+    tr_id_policy: 'Політика Role ID',
+    opt_preserve_id: 'Зберегти ID якщо вільний',
+    opt_realloc_id: 'Завжди новий ID',
+    chk_clear_league: 'Очистити гільдію',
+    chk_clear_spouse: 'Очистити шлюб',
+    chk_move_del: 'Перемістити (видалити з джерела)',
+    chk_autobackup: 'Авто-бекап перед записом',
+    tr_src_roles: 'Персонажі у вихідній БД',
+    ph_tr_filter: 'Фільтр ніку/акаунта...',
+    tr_exec: 'План та виконання перенесення',
+    btn_tr_dry: 'Попередній перегляд (Dry-Run)',
+    btn_tr_run: 'Виконати перенесення',
+    tr_out_hint: 'Оберіть БД, відмітьте персонажів і натисніть «Попередній перегляд (Dry-Run)».',
+    mg_title: "Об'єднання серверів в одну базу даних (S1 + S2 → Merged DB)",
+    mg_note: "Вихідні бази не змінюються. Усі колізії RoleID, LeagueID та імен автоматично розв'язуються та перезаписуються в усіх 31 таблиці.",
+    mg_pri: 'Основна БД (Primary)',
+    mg_sec: 'Додаткова БД (Secondary)',
+    mg_tag: 'Тег суфіксу Secondary',
+    opt_mg_suffix: 'Додати тег сервера (_S2)',
+    opt_mg_level: 'Залишити нік вищому рівню',
+    mg_overflow: 'Якщо на акаунті > 8 персонажів',
+    opt_top8: 'Залишити топ-8 за рівнем',
+    opt_keep_all: 'Залишити всіх',
+    mg_out_path: "Шлях вихідної об'єднаної БД",
+    mg_reset_lbl: 'Скинути світові таблиці (взяти порожніми):',
+    btn_mg_dry: "Аналіз об'єднання (Dry-Run)",
+    btn_mg_run: "Об'єднати сервери",
+    mg_report: "Звіт об'єднання",
+    mg_out_hint: "Налаштуйте БД вище та запустіть «Аналіз об'єднання (Dry-Run)».",
+    gl_title: 'Журнал команд гравець ↔ gs',
+    gl_both: 'обидва напрямки',
+    gl_c2s: 'гравець → gs',
+    gl_s2c: 'gs → гравець',
+    ph_gl_cmd: 'команди: 9, cast_skill',
+    ph_gl_text: 'текст у полях',
+    tit_from: 'з',
+    tit_to: 'до',
+    tit_limit: 'скільки',
+    btn_older: 'Старіші',
+    btn_top_hour: 'Топ за годину',
+    btn_watch: 'Записувати все для RoleID',
+    btn_unwatch: 'Зняти',
+    btn_bot_export: 'Файл для бота',
+    th_cmd: 'Команда',
+    th_bytes: 'Байт',
+    th_fields: 'Поля',
+    gl_decode: 'Розібрати байти вручну',
+    ph_gd_hex: 'hex, напр. 0900...',
+    btn_decode: 'Розібрати',
+    toast_backup: 'Бекап створено: {name}',
+    toast_ckpt: 'WAL checkpoint виконано',
+    toast_idx: 'Індекси оновлено: {r} ролей, {a} акаунтів',
+    found_roles: 'Знайдено: {n}',
+    role_meta: 'Рівень: {lvl} · Професія: {prof} · БМ: {fv} · Гільдія: {lid} · Позиція: world {wt}',
+    role_wallet: 'Золото (money): <b>{m}</b> · BindCash: <b>{bc}</b> · Account CashAdd/Misc: <b>{ca} / {cm}</b>',
+    role_bags: 'Інвентар: норм {n}, екіп {eq}, вдягнуто {ed} · Друзів: {fr} · Пошт: {ml}',
+    card_mail: 'Надіслати ігрову пошту',
+    lbl_subj: 'Тема',
+    def_mail_title: 'Подарунок від адміністрації',
+    lbl_gold: 'Золото (money)',
+    lbl_crystals: 'Кристали (cash)',
+    lbl_mail_body: 'Текст листа',
+    def_mail_body: 'Дякуємо за гру на нашому сервері!',
+    btn_send_mail: 'Надіслати пошту',
+    card_cur: 'Валюта та Модерація',
+    lbl_dmoney: 'Зміна золота (+/-)',
+    lbl_dbind: 'Зміна BindCash (+/-)',
+    lbl_dcash: 'Зміна CashMisc (+/-)',
+    btn_apply: 'Застосувати',
+    ph_rename: "Нове ім'я...",
+    btn_rename: 'Перейменувати',
+    pill_ingame: 'у грі',
+    pill_offline: 'не в грі',
+    pill_logging_in: 'входить у гру',
+    card_forbid: 'Бан і мовчанка',
+    lbl_dur: 'На скільки',
+    dur_1h: '1 година',
+    dur_6h: '6 годин',
+    dur_1d: '1 день',
+    dur_3d: '3 дні',
+    dur_7d: '7 днів',
+    dur_30d: '30 днів',
+    dur_forever: 'Назавжди',
+    lbl_fb_reason: 'Причина (бачить гравець)',
+    ph_fb_reason: 'Спам у чаті',
+    btn_apply_ban: 'Застосувати обмеження',
+    chk_whole_acc: 'на всі персонажі акаунта',
+    btn_kick_game: 'Викинути з гри',
+    btn_kick: 'Викинути',
+    card_acc_cash: 'Поповнення акаунта',
+    lbl_last_sn: 'Останній sn: {sn} · останнє замовлення: {ord}',
+    loading: 'Завантаження...',
+    mv_line_inst: 'у грі, лінія {l}{i}',
+    mv_inst_suffix: ', підземелля',
+    mv_online_note: 'Персонаж у грі: gs отримає команду trans, ніби гравець ввів її сам (працює лише з увімкненим debug у gs).',
+    mv_offline_note: 'Персонаж не в грі: нове місце запишеться в базу, перед цим буде автоматичний бекап. Висоту gs виставить сам при вході.',
+    mv_title: 'Переміщення',
+    mv_cur_db: 'Зараз у базі: світ <b>{w}</b>, x {x}, y {y}, z {z}{s}',
+    mv_online_pos_hint: ' (у грі позиція може бути новішою)',
+    lbl_world: 'Світ',
+    world_opt: '{w} (лінії {l}, гравців {p})',
+    btn_move: 'Перемістити',
+    mv_unavail: 'Переміщення недоступне: ',
+    gm_title: 'GM-команди',
+    gm_note: 'Команда йде в gs так, ніби гравець ввів її сам. Працює лише для персонажа в грі і з увімкненим debug у gs. Блокування debug-команд гравців на неї не діє.',
+    lbl_action: 'Дія',
+    gm_other: 'Інша команда (id і числа)',
+    btn_exec: 'Виконати',
+    card_item_mail: 'Предмет поштою',
+    lbl_item_id: 'id предмета',
+    lbl_qty: 'Кількість',
+    btn_send: 'Надіслати',
+    item_mail_note: 'Працює і для персонажа не в грі. Кількість не більша за стек предмета.',
+    gm_cmd_id: 'id команди',
+    gm_args_lbl: 'Числа через пробіл (до 10)',
+    gm_raw_note: 'Формат: u16 id + i32 на кожне число. gs перевіряє точний розмір кожної команди.',
+    err_bad_nums: 'Числа введено з помилкою',
+    confirm_gm: 'Надіслати персонажу {id} команду {c} {a}?',
+    toast_gm_sent: 'Команду передано на лінію {l}',
+    confirm_im: 'Надіслати персонажу {id} предмет {it} x{cnt}?',
+    toast_im_sent: 'Лист #{mid} з предметом надіслано',
+    gd_title: 'Debug-команди гравців',
+    gd_blocked: 'заблоковані на gate',
+    gd_allowed: 'дозволені',
+    gd_desc: 'Блокування діє лише на команди від гравців. Адмінка (переміщення) і далі керує через gs.',
+    gd_btn_allow: 'Дозволити гравцям',
+    gd_btn_block: 'Заблокувати для гравців',
+    toast_gd_on: 'Debug-команди гравців заблоковано',
+    toast_gd_off: 'Debug-команди гравців дозволено',
+    confirm_move: 'Перемістити персонажа {id} у світ {w} ({x}, {z})?',
+    toast_move_on: 'Команду передано на лінію {l}',
+    toast_move_off: 'Записано в базу (було: світ {w}). Бекап: {b}',
+    toast_mail_sent: 'Лист #{mid} надіслано гравцю {id}',
+    toast_cur_upd: 'Валюту оновлено',
+    toast_renamed: 'Персонажа перейменовано',
+    forever_lc: 'назавжди',
+    fmt_d: ' д ',
+    fmt_h: ' год ',
+    fmt_m: ' хв',
+    no_forbids: 'Активних обмежень немає.',
+    fb_type_ban: 'Бан на вхід',
+    fb_type_mute: 'Мовчанка',
+    left_prefix: 'ще ',
+    btn_remove: 'Зняти',
+    toast_fb_acc: 'Застосовано до {n} персонажів акаунта',
+    toast_fb_ban: 'Бан на вхід застосовано',
+    toast_fb_mute: 'Мовчанку застосовано',
+    toast_fb_removed: 'Обмеження знято',
+    confirm_kick: 'Викинути персонажа {id} з гри?',
+    toast_kicked: 'Персонажа викинуто з гри',
+    yes: 'так',
+    no: 'ні',
+    off: 'вимкнено',
+    in_game_card: 'У грі',
+    in_game_sub: 'кластер {c} · gate: {g}{r}',
+    robots_sub: ' · офлайн-роботи: {r}',
+    gs_lines_card: 'Лінії gs',
+    none: 'немає',
+    ctrl_links_card: "Зв'язки ctrl",
+    shown_cnt: 'Показано: {n}',
+    no_one: 'Нікого немає',
+    ann_line_n: 'лінія {n}',
+    ann_all: 'усі',
+    ann_rep_every: 'кожні {m} хв, ще {l}',
+    ann_once: 'один раз',
+    btn_cancel: 'Скасувати',
+    no_ann_sched: 'Немає запланованих',
+    toast_ann_sched: 'Заплановано на {t}',
+    toast_ann_sent: 'Надіслано ({n} гравців онлайн)',
+    preset_restart_text: 'Сервер перезапуститься через 10 хвилин. Будь ласка, завершіть бої та вийдіть у безпечне місце.',
+    no_active_fb: 'Немає активних обмежень',
+    no_cash_rows: 'Записів ще немає (історія пишеться з цієї версії)',
+    no_records: 'Записів немає.',
+    th_p_short: 'Перс.',
+    th_order_short: 'Замовл.',
+    th_res_short: 'Рез.',
+    th_want_sn_short: 'Очік. sn',
+    th_total_short: 'Усього',
+    empty: 'Порожньо',
+    err_badge: 'помилка',
+    no_announce: 'Без оголошення',
+    th_rank_col: 'Ранг',
+    th_contrib: 'Внесок',
+    err_pick_role: 'Оберіть хоча б одного персонажа',
+    confirm_transfer: 'Виконати перенесення {n} персонажів?',
+    toast_tr_dry: 'Dry-Run аналіз готовий',
+    toast_tr_done: 'Перенесення завершено!',
+    confirm_merge: "Створити об'єднану базу даних за вказаним шляхом?",
+    toast_mg_dry: "Аналіз об'єднання готовий",
+    toast_mg_done: "Сервери успішно об'єднано!",
+    gl_blocked: 'заблоковано',
+    gl_mcast: 'multicast',
+    gl_found: 'Знайдено {n} (нові зверху)',
+    gl_per_60m: 'за 60 хв',
+    gl_chars: '{n} перс.',
+    gl_watching: 'Записуються повністю: ',
+    gl_nobody: 'нікого',
+    err_roleid: 'Вкажіть RoleID',
+  },
+};
+
+const GM_EN = {
+  1987:  {name: 'Gold (+ give, − take)', args: ['amount']},
+  10829: {name: 'Bonus Diamonds (BindCash)', args: ['amount']},
+  1985:  {name: 'Diamonds (cash, gs debug)', args: ['amount'], note: 'gs DebugAddCash: for testing only'},
+  2003:  {name: 'Levels (via exp)', args: ['level count'], note: 'exp for N levels from current, up to 150'},
+  2014:  {name: 'Add title', args: ['title id']},
+  2015:  {name: 'Remove title', args: ['title id']},
+  10810: {name: 'Item (qty 1, expiry, bind)', args: ['item id', 'expiry, s (0 = perm)', 'bind (0/1)'], note: 'for multiple items: use Item by Mail below'},
+  10808: {name: 'Items by id range (qty 1 each)', args: ['from id', 'to id (exclusive)'], note: 'max 50 ids at once'},
+  1004:  {name: 'Reset PK'},
+  1980:  {name: 'Full HP/MP'},
+  2072:  {name: 'VIP +1 level'},
+  1001:  {name: 'Go Home (revival town)'},
+};
+
+let lang = localStorage.getItem(LANG_KEY) === 'uk' ? 'uk' : 'en';
+function t(key, vars) {
+  let s = (I18N[lang] && I18N[lang][key] !== undefined) ? I18N[lang][key] : (I18N.en[key] ?? key);
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) s = s.replaceAll('{' + k + '}', String(v ?? ''));
+  }
+  return s;
+}
+const locale = () => lang === 'uk' ? 'uk-UA' : 'en-US';
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = t('page_title');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-html]').forEach(el => { el.innerHTML = t(el.dataset.i18nHtml); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
+  document.querySelectorAll('#langSwitch button').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+}
+
+function gmText(p) {
+  if (lang === 'en' && GM_EN[p.cmd]) {
+    const tr = GM_EN[p.cmd];
+    return {
+      name: tr.name,
+      args: (p.args || []).map((a, idx) => ({name: (tr.args && tr.args[idx]) || a.name, def: a.def})),
+      note: tr.note !== undefined ? tr.note : (p.note || ''),
+    };
+  }
+  return {name: p.name, args: p.args || [], note: p.note || ''};
+}
+
+document.getElementById('langSwitch').addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  lang = e.target.dataset.lang === 'uk' ? 'uk' : 'en';
+  localStorage.setItem(LANG_KEY, lang);
+  applyLang();
+  knownLines = [];
+  if (lastLines.length) fillLineSelects(lastLines);
+  const activeBtn = document.querySelector('#tabs button.active');
+  const tab = activeBtn ? activeBtn.dataset.tab : 'dash';
+  loadTab(tab);
+  if (tab === 'roles' && selectedRoleID > 0) inspectRole(selectedRoleID);
+});
+
 const RESET_TABLES = ["house","homeinstance","auction","intimetop","tower","camp","centralcamp","redpacket","activitymirror"];
 let selectedRoleID = 0;
 
@@ -435,42 +1122,48 @@ async function api(url, opts={}) {
   return data;
 }
 
+function loadTab(tab) {
+  if (tab === 'dash') loadDash();
+  if (tab === 'online') { loadOnline(); loadGateDebug(); }
+  if (tab === 'announce') loadAnnouncements();
+  if (tab === 'forbids') loadForbids();
+  if (tab === 'cash') loadCash();
+  if (tab === 'journal') loadJournal();
+  if (tab === 'roles') searchRoles();
+  if (tab === 'leagues') loadLeagues();
+  if (tab === 'transfer' || tab === 'merge') loadDBs();
+  if (tab === 'gslog') glTop();
+}
+
 document.getElementById('tabs').addEventListener('click', e => {
-  if (e.target.tagName !== 'BUTTON') return;
-  const t = e.target.dataset.tab;
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b === e.target));
-  document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === 'tab-' + t));
-  if (t === 'dash') loadDash();
-  if (t === 'online') { loadOnline(); loadGateDebug(); }
-  if (t === 'announce') loadAnnouncements();
-  if (t === 'forbids') loadForbids();
-  if (t === 'cash') loadCash();
-  if (t === 'journal') loadJournal();
-  if (t === 'roles') searchRoles();
-  if (t === 'leagues') loadLeagues();
-  if (t === 'transfer' || t === 'merge') loadDBs();
-  if (t === 'gslog') glTop();
+  if (e.target.tagName !== 'BUTTON' || !e.target.dataset.tab) return;
+  const tab = e.target.dataset.tab;
+  document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.classList.toggle('active', b === e.target));
+  document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === 'tab-' + tab));
+  loadTab(tab);
 });
 
 function initResetBoxes() {
   const c = document.getElementById('mgResetBoxes');
-  c.innerHTML = RESET_TABLES.map(t => `<label><input type="checkbox" value="${t}" checked> ${t}</label>`).join('');
+  c.innerHTML = RESET_TABLES.map(tbl => `<label><input type="checkbox" value="${tbl}" checked> ${tbl}</label>`).join('');
 }
 
 async function loadDash() {
   try {
     const st = await api('/stats');
-    document.getElementById('hdrBadge').textContent = `ONLINE · ${st.active_sessions} сесій`;
+    const hb = document.getElementById('hdrBadge');
+    hb.classList.remove('warn');
+    hb.textContent = t('hdr_online', {n: st.active_sessions});
     document.getElementById('stSessions').textContent = st.active_sessions + ' / ' + st.total_sessions;
     document.getElementById('stMeta').textContent = `cluster=${st.cluster_id} local=${st.local_id} game=${st.game_id}`;
     const tc = st.table_counts || {};
     document.getElementById('stRoles').textContent = Math.max(0, (tc.base || 0) - 1);
-    document.getElementById('stAccs').textContent = `Акаунтів: ${tc.account || 0}, Гільдій: ${tc.league || 0}`;
+    document.getElementById('stAccs').textContent = t('dash_accs', {a: tc.account || 0, l: tc.league || 0});
     document.getElementById('stSize').textContent = st.db_size_bytes ? (st.db_size_bytes / 1048576).toFixed(2) + ' MB' : '-';
     document.getElementById('stDBPath').textContent = st.db_path || '-';
     document.getElementById('stUptime').textContent = st.uptime_s + 's';
     const unkCnt = st.unknown_ids ? Object.keys(st.unknown_ids).length : 0;
-    document.getElementById('stUnk').textContent = `Невідомих ID: ${unkCnt}`;
+    document.getElementById('stUnk').textContent = t('dash_unk', {n: unkCnt});
 
     const protos = st.protocols || [];
     document.getElementById('tblProtos').innerHTML = protos.map(p =>
@@ -484,24 +1177,24 @@ async function loadDash() {
     const files = b.files || [];
     document.getElementById('backupsList').innerHTML = files.length
       ? files.slice(0, 10).map(f => `<div>• <a style="color:#60a5fa" href="/api/backups/download?name=${encodeURIComponent(f.name)}">${esc(f.name)}</a> (${(f.size_bytes/1048576).toFixed(2)} MB, ${f.mod_time})</div>`).join('')
-      : 'Бекапів поки немає у ' + esc(b.dir || '');
+      : esc(t('no_backups')) + esc(b.dir || '');
   } catch (e) {
-    document.getElementById('hdrBadge').textContent = 'ПОМИЛКА';
+    document.getElementById('hdrBadge').textContent = t('hdr_error');
     document.getElementById('hdrBadge').classList.add('warn');
     toast(e.message, true);
   }
 }
 
 async function doBackup() {
-  try { const r = await api('/api/backup', {method:'POST'}); toast('Бекап створено: ' + r.name); loadDash(); }
+  try { const r = await api('/api/backup', {method:'POST'}); toast(t('toast_backup', {name: r.name})); loadDash(); }
   catch (e) { toast(e.message, true); }
 }
 async function doCheckpoint() {
-  try { await api('/api/checkpoint', {method:'POST'}); toast('WAL checkpoint виконано'); loadDash(); }
+  try { await api('/api/checkpoint', {method:'POST'}); toast(t('toast_ckpt')); loadDash(); }
   catch (e) { toast(e.message, true); }
 }
 async function doRebuildIdx() {
-  try { const r = await api('/api/rebuild-indexes', {method:'POST'}); toast(`Індекси оновлено: ${r.stats.roles} ролей, ${r.stats.accounts} акаунтів`); }
+  try { const r = await api('/api/rebuild-indexes', {method:'POST'}); toast(t('toast_idx', {r: r.stats.roles, a: r.stats.accounts})); }
   catch (e) { toast(e.message, true); }
 }
 
@@ -509,7 +1202,7 @@ async function searchRoles() {
   try {
     const q = document.getElementById('roleQuery').value;
     const d = await api('/api/roles?limit=100&q=' + encodeURIComponent(q));
-    document.getElementById('roleCount').textContent = `Знайдено: ${d.total}`;
+    document.getElementById('roleCount').textContent = t('found_roles', {n: d.total});
     const items = d.items || [];
     document.getElementById('tblRoles').innerHTML = items.map(r =>
       `<tr class="${r.role_id===selectedRoleID?'selected':''}" style="cursor:pointer" onclick="inspectRole(${r.role_id})">
@@ -524,57 +1217,57 @@ async function inspectRole(id) {
   try {
     const r = await api('/api/roles/' + id);
     document.getElementById('roleDetailBody').innerHTML = `
-      <div class="row"><b>${esc(r.name)}</b> (ID: ${r.role_id}) · Акаунт: <code>${esc(r.account_id)}</code></div>
-      <div class="muted" style="margin-bottom:10px">Рівень: ${r.level} · Професія: ${r.prof} · БМ: ${r.fight_value} · Гільдія: ${r.league_id} · Позиція: world ${r.world_tid}</div>
+      <div class="row"><b>${esc(r.name)}</b> (ID: ${r.role_id}) · ${esc(t('th_account'))}: <code>${esc(r.account_id)}</code></div>
+      <div class="muted" style="margin-bottom:10px">${esc(t('role_meta', {lvl: r.level, prof: r.prof, fv: r.fight_value, lid: r.league_id, wt: r.world_tid}))}</div>
       <div class="card" style="background:var(--panel2);margin-bottom:10px">
-        <div>Золото (money): <b>${r.money}</b> · BindCash: <b>${r.bind_cash}</b> · Account CashAdd/Misc: <b>${r.account_cash.cash_add} / ${r.account_cash.cash_misc}</b></div>
-        <div class="muted">Інвентар: норм ${r.bag_counts.normal}, екіп ${r.bag_counts.equip}, вдягнуто ${r.bag_counts.equipment} · Друзів: ${r.friends_count} · Пошт: ${r.mails_count}</div>
+        <div>${t('role_wallet', {m: r.money, bc: r.bind_cash, ca: r.account_cash.cash_add, cm: r.account_cash.cash_misc})}</div>
+        <div class="muted">${esc(t('role_bags', {n: r.bag_counts.normal, eq: r.bag_counts.equip, ed: r.bag_counts.equipment, fr: r.friends_count, ml: r.mails_count}))}</div>
       </div>
       <div class="card" style="background:var(--panel2);margin-bottom:10px">
-        <h3>Надіслати ігрову пошту</h3>
+        <h3>${esc(t('card_mail'))}</h3>
         <div class="row">
-          <div class="field"><label>Тема</label><input id="mailTitle" type="text" value="Подарунок від адміністрації"></div>
-          <div class="field"><label>Золото (money)</label><input id="mailMoney" type="number" value="0"></div>
-          <div class="field"><label>Кристали (cash)</label><input id="mailCash" type="number" value="0"></div>
+          <div class="field"><label>${esc(t('lbl_subj'))}</label><input id="mailTitle" type="text" value="${esc(t('def_mail_title'))}"></div>
+          <div class="field"><label>${esc(t('lbl_gold'))}</label><input id="mailMoney" type="number" value="0"></div>
+          <div class="field"><label>${esc(t('lbl_crystals'))}</label><input id="mailCash" type="number" value="0"></div>
         </div>
-        <div class="field"><label>Текст листа</label><input id="mailBody" type="text" value="Дякуємо за гру на нашому сервері!"></div>
-        <button class="btn ok" onclick="sendRoleMail(${r.role_id})">Надіслати пошту</button>
+        <div class="field"><label>${esc(t('lbl_mail_body'))}</label><input id="mailBody" type="text" value="${esc(t('def_mail_body'))}"></div>
+        <button class="btn ok" onclick="sendRoleMail(${r.role_id})">${esc(t('btn_send_mail'))}</button>
       </div>
       <div class="card" style="background:var(--panel2);margin-bottom:10px">
-        <h3>Валюта та Модерація</h3>
+        <h3>${esc(t('card_cur'))}</h3>
         <div class="row">
-          <div class="field"><label>Зміна золота (+/-)</label><input id="curMoney" type="number" value="0"></div>
-          <div class="field"><label>Зміна BindCash (+/-)</label><input id="curBind" type="number" value="0"></div>
-          <div class="field"><label>Зміна CashMisc (+/-)</label><input id="curCash" type="number" value="0"></div>
-          <button class="btn" onclick="applyCurrency(${r.role_id})">Застосувати</button>
+          <div class="field"><label>${esc(t('lbl_dmoney'))}</label><input id="curMoney" type="number" value="0"></div>
+          <div class="field"><label>${esc(t('lbl_dbind'))}</label><input id="curBind" type="number" value="0"></div>
+          <div class="field"><label>${esc(t('lbl_dcash'))}</label><input id="curCash" type="number" value="0"></div>
+          <button class="btn" onclick="applyCurrency(${r.role_id})">${esc(t('btn_apply'))}</button>
         </div>
         <div class="row">
-          <input id="renameVal" type="text" placeholder="Нове ім'я..." style="max-width:200px">
-          <button class="btn sec" onclick="renameRole(${r.role_id})">Перейменувати</button>
+          <input id="renameVal" type="text" placeholder="${esc(t('ph_rename'))}" style="max-width:200px">
+          <button class="btn sec" onclick="renameRole(${r.role_id})">${esc(t('btn_rename'))}</button>
         </div>
       </div>
       <div id="roleMove" class="card" style="background:var(--panel2);margin-bottom:10px"></div>
       <div id="roleGM" class="card" style="background:var(--panel2);margin-bottom:10px"></div>
       <div class="card" style="background:var(--panel2);margin-bottom:10px">
-        <h3>Бан і мовчанка ${r.online ? '<span class="pill">у грі</span>' : '<span class="pill warn">не в грі</span>'}</h3>
+        <h3>${esc(t('card_forbid'))} ${r.online ? `<span class="pill">${esc(t('pill_ingame'))}</span>` : `<span class="pill warn">${esc(t('pill_offline'))}</span>`}</h3>
         <div id="roleForbids">${forbidListHTML(r.forbid_active, r.role_id)}</div>
         <div class="row">
-          <div class="field"><label>Що</label><select id="fbType"><option value="101">Мовчанка (чат)</option><option value="100">Бан на вхід</option></select></div>
-          <div class="field"><label>На скільки</label><select id="fbDur">
-            <option value="3600">1 година</option><option value="21600">6 годин</option><option value="86400" selected>1 день</option>
-            <option value="259200">3 дні</option><option value="604800">7 днів</option><option value="2592000">30 днів</option><option value="forever">Назавжди</option></select></div>
-          <div class="field"><label>Причина (бачить гравець)</label><input id="fbReason" type="text" placeholder="Спам у чаті"></div>
+          <div class="field"><label>${esc(t('th_what'))}</label><select id="fbType"><option value="101">${esc(t('fb_type_mute'))}</option><option value="100">${esc(t('fb_type_ban'))}</option></select></div>
+          <div class="field"><label>${esc(t('lbl_dur'))}</label><select id="fbDur">
+            <option value="3600">${esc(t('dur_1h'))}</option><option value="21600">${esc(t('dur_6h'))}</option><option value="86400" selected>${esc(t('dur_1d'))}</option>
+            <option value="259200">${esc(t('dur_3d'))}</option><option value="604800">${esc(t('dur_7d'))}</option><option value="2592000">${esc(t('dur_30d'))}</option><option value="forever">${esc(t('dur_forever'))}</option></select></div>
+          <div class="field"><label>${esc(t('lbl_fb_reason'))}</label><input id="fbReason" type="text" placeholder="${esc(t('ph_fb_reason'))}"></div>
         </div>
         <div class="row">
-          <button class="btn danger" onclick="forbidRole(${r.role_id}, true)">Застосувати обмеження</button>
-          <label class="checks" style="margin:0"><label><input type="checkbox" id="fbWholeAcc"> на всі персонажі акаунта</label></label>
-          ${r.online ? `<button class="btn warn" onclick="kickRole(${r.role_id})">Викинути з гри</button>` : ''}
+          <button class="btn danger" onclick="forbidRole(${r.role_id}, true)">${esc(t('btn_apply_ban'))}</button>
+          <label class="checks" style="margin:0"><label><input type="checkbox" id="fbWholeAcc"> ${esc(t('chk_whole_acc'))}</label></label>
+          ${r.online ? `<button class="btn warn" onclick="kickRole(${r.role_id})">${esc(t('btn_kick_game'))}</button>` : ''}
         </div>
       </div>
       <div class="card" style="background:var(--panel2);margin-bottom:10px">
-        <h3>Поповнення акаунта</h3>
-        <div class="muted">Останній sn: ${r.add_serial} · останнє замовлення: ${esc(r.last_cash_order || '—')}</div>
-        <div id="roleCash" class="muted">Завантаження...</div>
+        <h3>${esc(t('card_acc_cash'))}</h3>
+        <div class="muted">${esc(t('lbl_last_sn', {sn: r.add_serial, ord: r.last_cash_order || '—'}))}</div>
+        <div id="roleCash" class="muted">${esc(t('loading'))}</div>
       </div>
     `;
     loadRoleCash(r.account_id);
@@ -583,7 +1276,7 @@ async function inspectRole(id) {
   } catch (e) { toast(e.message, true); }
 }
 
-// --- Переміщення персонажа (role_tools.go) ---
+// --- role move (role_tools.go) ---
 async function loadRoleMove(id) {
   const box = document.getElementById('roleMove');
   if (!box) return;
@@ -592,49 +1285,47 @@ async function loadRoleMove(id) {
     let worlds = [];
     try { worlds = (await api('/api/roletools/worlds')).worlds || []; } catch (e) {}
     const st = p.state || {};
-    const where = st.pending ? '<span class="pill warn">входить у гру</span>'
-      : st.online ? `<span class="pill">у грі, лінія ${st.line_id}${st.instance ? ', підземелля' : ''}</span>` : '<span class="pill warn">не в грі</span>';
-    const opts = worlds.map(w => `<option value="${w.world_tid}" ${w.world_tid===p.world_tid?'selected':''}>${w.world_tid} (лінії ${w.lines.join(',')}, гравців ${w.players})</option>`).join('');
-    const how = st.online
-      ? 'Персонаж у грі: gs отримає команду trans, ніби гравець ввів її сам (працює лише з увімкненим debug у gs).'
-      : 'Персонаж не в грі: нове місце запишеться в базу, перед цим буде автоматичний бекап. Висоту gs виставить сам при вході.';
+    const where = st.pending ? `<span class="pill warn">${esc(t('pill_logging_in'))}</span>`
+      : st.online ? `<span class="pill">${esc(t('mv_line_inst', {l: st.line_id, i: st.instance ? t('mv_inst_suffix') : ''}))}</span>` : `<span class="pill warn">${esc(t('pill_offline'))}</span>`;
+    const opts = worlds.map(w => `<option value="${w.world_tid}" ${w.world_tid===p.world_tid?'selected':''}>${esc(t('world_opt', {w: w.world_tid, l: w.lines.join(','), p: w.players}))}</option>`).join('');
+    const how = st.online ? t('mv_online_note') : t('mv_offline_note');
     box.innerHTML = `
-      <h3>Переміщення ${where}</h3>
-      <div class="muted">Зараз у базі: світ <b>${p.world_tid}</b>, x ${p.x}, y ${p.y}, z ${p.z}${st.online ? ' (у грі позиція може бути новішою)' : ''}</div>
+      <h3>${esc(t('mv_title'))} ${where}</h3>
+      <div class="muted">${t('mv_cur_db', {w: p.world_tid, x: p.x, y: p.y, z: p.z, s: st.online ? esc(t('mv_online_pos_hint')) : ''})}</div>
       <div class="row">
-        <div class="field"><label>Світ</label>${worlds.length ? `<select id="mvWorld">${opts}</select>` : `<input id="mvWorld" type="number" value="${p.world_tid}">`}</div>
+        <div class="field"><label>${esc(t('lbl_world'))}</label>${worlds.length ? `<select id="mvWorld">${opts}</select>` : `<input id="mvWorld" type="number" value="${p.world_tid}">`}</div>
         <div class="field"><label>X</label><input id="mvX" type="number" value="${Math.round(p.x)}"></div>
         <div class="field"><label>Z</label><input id="mvZ" type="number" value="${Math.round(p.z)}"></div>
-        <button class="btn warn" onclick="moveRole(${id})" ${st.pending ? 'disabled' : ''}>Перемістити</button>
+        <button class="btn warn" onclick="moveRole(${id})" ${st.pending ? 'disabled' : ''}>${esc(t('btn_move'))}</button>
       </div>
-      <div class="muted">${how}</div>`;
-  } catch (e) { box.innerHTML = '<span class="muted">Переміщення недоступне: ' + esc(e.message) + '</span>'; }
+      <div class="muted">${esc(how)}</div>`;
+  } catch (e) { box.innerHTML = `<span class="muted">${esc(t('mv_unavail'))}${esc(e.message)}</span>`; }
 }
 
-// --- GM-команди й предмет поштою (gm_tools.go) ---
+// --- GM commands and item mail (gm_tools.go) ---
 let gmPresets = [];
 async function loadRoleGM(id, online) {
   const box = document.getElementById('roleGM');
   if (!box) return;
   try { gmPresets = (await api('/api/roletools/gm')).presets || []; } catch (e) { gmPresets = []; }
-  const opts = gmPresets.map((p, i) => `<option value="${i}">${esc(p.name)} (${p.cmd})</option>`).join('') + '<option value="-1">Інша команда (id і числа)</option>';
+  const opts = gmPresets.map((p, i) => `<option value="${i}">${esc(gmText(p).name)} (${p.cmd})</option>`).join('') + `<option value="-1">${esc(t('gm_other'))}</option>`;
   box.innerHTML = `
-    <h3>GM-команди ${online ? '<span class="pill">у грі</span>' : '<span class="pill warn">не в грі</span>'}</h3>
-    <div class="muted">Команда йде в gs так, ніби гравець ввів її сам. Працює лише для персонажа в грі і з увімкненим debug у gs. Блокування debug-команд гравців на неї не діє.</div>
+    <h3>${esc(t('gm_title'))} ${online ? `<span class="pill">${esc(t('pill_ingame'))}</span>` : `<span class="pill warn">${esc(t('pill_offline'))}</span>`}</h3>
+    <div class="muted">${esc(t('gm_note'))}</div>
     <div class="row">
-      <div class="field"><label>Дія</label><select id="gmPreset" onchange="gmRenderArgs()">${opts}</select></div>
+      <div class="field"><label>${esc(t('lbl_action'))}</label><select id="gmPreset" onchange="gmRenderArgs()">${opts}</select></div>
       <span id="gmArgs" class="row" style="margin:0"></span>
-      <button class="btn warn" onclick="sendGM(${id})" ${online ? '' : 'disabled'}>Виконати</button>
+      <button class="btn warn" onclick="sendGM(${id})" ${online ? '' : 'disabled'}>${esc(t('btn_exec'))}</button>
     </div>
     <div id="gmNote" class="muted"></div>
-    <h3 style="margin-top:12px">Предмет поштою</h3>
+    <h3 style="margin-top:12px">${esc(t('card_item_mail'))}</h3>
     <div class="row">
-      <div class="field"><label>id предмета</label><input id="imItem" type="number" min="1"></div>
-      <div class="field"><label>Кількість</label><input id="imCount" type="number" min="1" value="1"></div>
-      <div class="field"><label>Заголовок</label><input id="imTitle" type="text" value="Подарунок від адміністрації"></div>
-      <button class="btn ok" onclick="sendItemMail(${id})">Надіслати</button>
+      <div class="field"><label>${esc(t('lbl_item_id'))}</label><input id="imItem" type="number" min="1"></div>
+      <div class="field"><label>${esc(t('lbl_qty'))}</label><input id="imCount" type="number" min="1" value="1"></div>
+      <div class="field"><label>${esc(t('lbl_subj'))}</label><input id="imTitle" type="text" value="${esc(t('def_mail_title'))}"></div>
+      <button class="btn ok" onclick="sendItemMail(${id})">${esc(t('btn_send'))}</button>
     </div>
-    <div class="muted">Працює і для персонажа не в грі. Кількість не більша за стек предмета.</div>`;
+    <div class="muted">${esc(t('item_mail_note'))}</div>`;
   gmRenderArgs();
 }
 
@@ -643,13 +1334,14 @@ function gmRenderArgs() {
   const p = gmPresets[i];
   const args = document.getElementById('gmArgs');
   if (!p) {
-    args.innerHTML = `<div class="field"><label>id команди</label><input id="gmCmd" type="number" min="241" max="65535"></div>
-      <div class="field"><label>Числа через пробіл (до 10)</label><input id="gmRaw" type="text" placeholder="1 2 3"></div>`;
-    document.getElementById('gmNote').textContent = 'Формат: u16 id + i32 на кожне число. gs перевіряє точний розмір кожної команди.';
+    args.innerHTML = `<div class="field"><label>${esc(t('gm_cmd_id'))}</label><input id="gmCmd" type="number" min="241" max="65535"></div>
+      <div class="field"><label>${esc(t('gm_args_lbl'))}</label><input id="gmRaw" type="text" placeholder="1 2 3"></div>`;
+    document.getElementById('gmNote').textContent = t('gm_raw_note');
     return;
   }
-  args.innerHTML = (p.args || []).map((a, k) => `<div class="field"><label>${esc(a.name)}</label><input id="gmA${k}" type="number" value="${a.def}"></div>`).join('');
-  document.getElementById('gmNote').textContent = p.note || '';
+  const gp = gmText(p);
+  args.innerHTML = gp.args.map((a, k) => `<div class="field"><label>${esc(a.name)}</label><input id="gmA${k}" type="number" value="${a.def}"></div>`).join('');
+  document.getElementById('gmNote').textContent = gp.note || '';
 }
 
 async function sendGM(id) {
@@ -663,12 +1355,12 @@ async function sendGM(id) {
     cmd = Number(document.getElementById('gmCmd').value || 0);
     const raw = document.getElementById('gmRaw').value.trim();
     args = raw ? raw.split(/[\s,]+/).map(Number) : [];
-    if (args.some(isNaN)) { toast('Числа введено з помилкою', true); return; }
+    if (args.some(isNaN)) { toast(t('err_bad_nums'), true); return; }
   }
-  if (!confirm(`Надіслати персонажу ${id} команду ${cmd} ${args.join(' ')}?`)) return;
+  if (!confirm(t('confirm_gm', {id, c: cmd, a: args.join(' ')}))) return;
   try {
     const r = await postJSON('/api/roletools/gm', {role_id:id, cmd, args});
-    toast(`Команду передано на лінію ${r.line_id}`);
+    toast(t('toast_gm_sent', {l: r.line_id}));
   } catch (e) { toast(e.message, true); }
 }
 
@@ -676,23 +1368,23 @@ async function sendItemMail(id) {
   const item_id = Number(document.getElementById('imItem').value || 0);
   const count = Number(document.getElementById('imCount').value || 0);
   const title = document.getElementById('imTitle').value;
-  if (!confirm(`Надіслати персонажу ${id} предмет ${item_id} x${count}?`)) return;
+  if (!confirm(t('confirm_im', {id, it: item_id, cnt: count}))) return;
   try {
     const r = await postJSON('/api/roletools/item-mail', {role_id:id, item_id, count, title});
-    toast(`Лист #${r.mail_id} з предметом надіслано`);
+    toast(t('toast_im_sent', {mid: r.mail_id}));
   } catch (e) { toast(e.message, true); }
 }
 
-// --- debug-команди гравців (gate_debug.go) ---
+// --- player debug commands (gate_debug.go) ---
 async function loadGateDebug() {
   const box = document.getElementById('gateDebugCard');
   try {
     const d = await api('/api/roletools/gate-debug');
     box.style.display = '';
     box.innerHTML = `<div class="row" style="justify-content:space-between;margin:0">
-      <div><b>Debug-команди гравців</b> (trans тощо): ${d.block ? '<span class="pill">заблоковані на gate</span>' : '<span class="pill warn">дозволені</span>'}
-        <div class="muted">Блокування діє лише на команди від гравців. Адмінка (переміщення) і далі керує через gs.</div></div>
-      <button class="btn ${d.block ? 'sec' : 'warn'}" onclick="setGateDebug(${!d.block})">${d.block ? 'Дозволити гравцям' : 'Заблокувати для гравців'}</button>
+      <div><b>${esc(t('gd_title'))}</b> (trans ...): ${d.block ? `<span class="pill">${esc(t('gd_blocked'))}</span>` : `<span class="pill warn">${esc(t('gd_allowed'))}</span>`}
+        <div class="muted">${esc(t('gd_desc'))}</div></div>
+      <button class="btn ${d.block ? 'sec' : 'warn'}" onclick="setGateDebug(${!d.block})">${esc(d.block ? t('gd_btn_allow') : t('gd_btn_block'))}</button>
     </div>`;
   } catch (e) { box.style.display = 'none'; }
 }
@@ -700,7 +1392,7 @@ async function loadGateDebug() {
 async function setGateDebug(block) {
   try {
     await postJSON('/api/roletools/gate-debug', {block});
-    toast(block ? 'Debug-команди гравців заблоковано' : 'Debug-команди гравців дозволено');
+    toast(t(block ? 'toast_gd_on' : 'toast_gd_off'));
     loadGateDebug();
   } catch (e) { toast(e.message, true); }
 }
@@ -709,10 +1401,10 @@ async function moveRole(id) {
   const world = Number(document.getElementById('mvWorld').value);
   const x = Number(document.getElementById('mvX').value || 0);
   const z = Number(document.getElementById('mvZ').value || 0);
-  if (!confirm(`Перемістити персонажа ${id} у світ ${world} (${x}, ${z})?`)) return;
+  if (!confirm(t('confirm_move', {id, w: world, x, z}))) return;
   try {
     const r = await postJSON('/api/roletools/move', {role_id:id, world_tid:world, x, z});
-    toast(r.mode === 'online' ? `Команду передано на лінію ${r.line_id}` : `Записано в базу (було: світ ${r.old.world_tid}). Бекап: ${r.backup}`);
+    toast(r.mode === 'online' ? t('toast_move_on', {l: r.line_id}) : t('toast_move_off', {w: r.old.world_tid, b: r.backup}));
     setTimeout(() => loadRoleMove(id), r.mode === 'online' ? 2500 : 0);
   } catch (e) { toast(e.message, true); }
 }
@@ -728,7 +1420,7 @@ async function sendRoleMail(id) {
         cash: Number(document.getElementById('mailCash').value || 0),
       })
     });
-    toast(`Лист #${r.mail_id} надіслано гравцю ${id}`);
+    toast(t('toast_mail_sent', {mid: r.mail_id, id}));
     inspectRole(id);
   } catch (e) { toast(e.message, true); }
 }
@@ -743,7 +1435,7 @@ async function applyCurrency(id) {
         cash_misc_delta: Number(document.getElementById('curCash').value || 0),
       })
     });
-    toast('Валюту оновлено');
+    toast(t('toast_cur_upd'));
     inspectRole(id);
   } catch (e) { toast(e.message, true); }
 }
@@ -752,7 +1444,7 @@ async function renameRole(id) {
   try {
     const newName = document.getElementById('renameVal').value;
     await api(`/api/roles/${id}/rename`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({new_name:newName})});
-    toast('Персонажа перейменовано');
+    toast(t('toast_renamed'));
     searchRoles(); inspectRole(id);
   } catch (e) { toast(e.message, true); }
 }
@@ -764,20 +1456,20 @@ function postJSON(url, body) {
 function fmtTime(ts) {
   if (!ts) return '—';
   const d = new Date(ts * 1000);
-  return d.toLocaleString('uk-UA', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  return d.toLocaleString(locale(), {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit'});
 }
 
 function fmtLeft(sec) {
-  if (sec >= 365*86400) return 'назавжди';
+  if (sec >= 365*86400) return t('forever_lc');
   const d = Math.floor(sec/86400), h = Math.floor(sec%86400/3600), m = Math.floor(sec%3600/60);
-  return (d ? d + ' д ' : '') + (h ? h + ' год ' : '') + (d ? '' : m + ' хв');
+  return (d ? d + t('fmt_d') : '') + (h ? h + t('fmt_h') : '') + (d ? '' : m + t('fmt_m'));
 }
 
 function forbidListHTML(list, roleID) {
-  if (!list || !list.length) return '<div class="muted" style="margin-bottom:8px">Активних обмежень немає.</div>';
+  if (!list || !list.length) return `<div class="muted" style="margin-bottom:8px">${esc(t('no_forbids'))}</div>`;
   return '<table style="margin-bottom:8px"><tbody>' + list.map(f =>
-    `<tr><td><b>${f.type===100?'Бан на вхід':f.type===101?'Мовчанка':esc(f.type_name)}</b></td><td>${esc(f.reason)}</td><td>${f.forever?'назавжди':'ще '+fmtLeft(f.left)}</td>
-     <td><button class="btn ok" onclick="unforbidRole(${roleID}, ${f.type})">Зняти</button></td></tr>`).join('') + '</tbody></table>';
+    `<tr><td><b>${esc(f.type===100?t('fb_type_ban'):f.type===101?t('fb_type_mute'):f.type_name)}</b></td><td>${esc(f.reason)}</td><td>${f.forever?esc(t('forever_lc')):esc(t('left_prefix'))+fmtLeft(f.left)}</td>
+     <td><button class="btn ok" onclick="unforbidRole(${roleID}, ${f.type})">${esc(t('btn_remove'))}</button></td></tr>`).join('') + '</tbody></table>';
 }
 
 async function forbidRole(id, ban) {
@@ -792,10 +1484,10 @@ async function forbidRole(id, ban) {
     if (document.getElementById('fbWholeAcc').checked) {
       const r = await api('/api/roles/' + id);
       const d = await postJSON(`/api/accounts/${encodeURIComponent(r.account_id)}/${ban?'forbid':'unforbid'}`, body);
-      toast(`Застосовано до ${d.roles.length} персонажів акаунта`);
+      toast(t('toast_fb_acc', {n: d.roles.length}));
     } else {
       await postJSON(`/api/roles/${id}/${ban?'forbid':'unforbid'}`, body);
-      toast(body.type === 100 ? 'Бан на вхід застосовано' : 'Мовчанку застосовано');
+      toast(t(body.type === 100 ? 'toast_fb_ban' : 'toast_fb_mute'));
     }
     inspectRole(id);
   } catch (e) { toast(e.message, true); }
@@ -804,16 +1496,16 @@ async function forbidRole(id, ban) {
 async function unforbidRole(id, type) {
   try {
     await postJSON(`/api/roles/${id}/unforbid`, {type});
-    toast('Обмеження знято');
+    toast(t('toast_fb_removed'));
     if (document.getElementById('tab-forbids').classList.contains('active')) loadForbids(); else inspectRole(id);
   } catch (e) { toast(e.message, true); }
 }
 
 async function kickRole(id) {
-  if (!confirm('Викинути персонажа ' + id + ' з гри?')) return;
+  if (!confirm(t('confirm_kick', {id}))) return;
   try {
     await postJSON('/api/live/kick', {role_id: id});
-    toast('Персонажа викинуто з гри');
+    toast(t('toast_kicked'));
     setTimeout(() => { if (document.getElementById('tab-online').classList.contains('active')) loadOnline(); }, 800);
   } catch (e) { toast(e.message, true); }
 }
@@ -821,15 +1513,17 @@ async function kickRole(id) {
 // --- online ---
 let onlineTimer = null;
 let knownLines = [];
+let lastLines = [];
 function fillLineSelects(lines) {
+  lastLines = lines;
   const ids = lines.map(l => l.line_id);
   if (JSON.stringify(ids) === JSON.stringify(knownLines)) return;
   knownLines = ids;
-  const opts = lines.map(l => `<option value="${l.line_id}">Лінія ${l.line_id}</option>`).join('');
+  const opts = lines.map(l => `<option value="${l.line_id}">${esc(t('opt_line_n', {n: l.line_id}))}</option>`).join('');
   const on = document.getElementById('onLine'), an = document.getElementById('anLine');
   const onV = on.value, anV = an.value;
-  on.innerHTML = '<option value="">Усі лінії</option>' + opts; on.value = onV;
-  an.innerHTML = '<option value="0">Усім лініям</option>' + opts; an.value = anV || '0';
+  on.innerHTML = `<option value="">${esc(t('opt_all_lines'))}</option>` + opts; on.value = onV;
+  an.innerHTML = `<option value="0">${esc(t('opt_all_lines_dst'))}</option>` + opts; an.value = anV || '0';
 }
 
 async function loadOnline() {
@@ -840,17 +1534,17 @@ async function loadOnline() {
     const sv = d.services || {};
     const lines = sv.lines || [];
     fillLineSelects(lines);
-    const yes = v => v === true ? '<span class="pill">так</span>' : v === 'off' ? '<span class="muted">вимкнено</span>' : '<span class="pill warn">ні</span>';
+    const yes = v => v === true ? `<span class="pill">${esc(t('yes'))}</span>` : v === 'off' ? `<span class="muted">${esc(t('off'))}</span>` : `<span class="pill warn">${esc(t('no'))}</span>`;
     document.getElementById('svcGrid').innerHTML = `
-      <div class="card"><h3>У грі</h3><div class="stat-val">${sv.online ?? '-'}</div><div class="muted">кластер ${sv.cluster ?? '-'} · gate: ${sv.gates ?? 0}${sv.robots ? ` · офлайн-роботи: ${sv.robots}` : ''}</div></div>
-      <div class="card"><h3>Лінії gs</h3>${lines.map(l => `<div>Лінія ${l.line_id}: <b>${l.players}</b>${l.limit ? ' / ' + l.limit : ''}</div>`).join('') || '<div class="muted">немає</div>'}</div>
-      <div class="card"><h3>Зв'язки ctrl</h3><div>db ${yes(sv.db)}</div><div>billing ${yes(sv.billing)}</div><div>hestia ${yes(sv.hestia)}</div><div>cross ${yes(sv.central)}</div></div>`;
-    document.getElementById('onCount').textContent = `Показано: ${d.total}`;
+      <div class="card"><h3>${esc(t('in_game_card'))}</h3><div class="stat-val">${sv.online ?? '-'}</div><div class="muted">${esc(t('in_game_sub', {c: sv.cluster ?? '-', g: sv.gates ?? 0, r: sv.robots ? t('robots_sub', {r: sv.robots}) : ''}))}</div></div>
+      <div class="card"><h3>${esc(t('gs_lines_card'))}</h3>${lines.map(l => `<div>${esc(t('opt_line_n', {n: l.line_id}))}: <b>${l.players}</b>${l.limit ? ' / ' + l.limit : ''}</div>`).join('') || `<div class="muted">${esc(t('none'))}</div>`}</div>
+      <div class="card"><h3>${esc(t('ctrl_links_card'))}</h3><div>db ${yes(sv.db)}</div><div>billing ${yes(sv.billing)}</div><div>hestia ${yes(sv.hestia)}</div><div>cross ${yes(sv.central)}</div></div>`;
+    document.getElementById('onCount').textContent = t('shown_cnt', {n: d.total});
     const now = Date.now() / 1000;
     document.getElementById('tblOnline').innerHTML = (d.online || []).map(o =>
       `<tr><td>${o.line_id}</td><td><a href="#" onclick="openRole(${o.role_id});return false">${o.role_id}</a></td><td><b>${esc(o.name)}</b></td><td>${o.level}</td><td>${o.vip}</td>
        <td>${esc(o.account_id)}</td><td>${esc(o.ip)}</td><td>${o.login_time ? fmtLeft(now - o.login_time) : '—'}</td>
-       <td><button class="btn warn" onclick="kickRole(${o.role_id})">Викинути</button></td></tr>`).join('') || '<tr><td colspan="9" class="muted">Нікого немає</td></tr>';
+       <td><button class="btn warn" onclick="kickRole(${o.role_id})">${esc(t('btn_kick'))}</button></td></tr>`).join('') || `<tr><td colspan="9" class="muted">${esc(t('no_one'))}</td></tr>`;
   } catch (e) { toast(e.message, true); }
 }
 
@@ -873,9 +1567,9 @@ async function loadAnnouncements() {
     if (on && on.services) fillLineSelects(on.services.lines || []);
     const d = await api('/api/announcements');
     document.getElementById('tblAnn').innerHTML = (d.items || []).map(a =>
-      `<tr><td>${fmtTime(a.next_at)}</td><td>${esc(a.text)}</td><td>${a.line_id > 0 ? 'лінія ' + a.line_id : 'усі'}</td>
-       <td>${a.repeat_min > 0 ? `кожні ${a.repeat_min} хв, ще ${a.times_left}` : 'один раз'}</td>
-       <td><button class="btn danger" onclick="deleteAnnounce(${a.id})">Скасувати</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Немає запланованих</td></tr>';
+      `<tr><td>${fmtTime(a.next_at)}</td><td>${esc(a.text)}</td><td>${esc(a.line_id > 0 ? t('ann_line_n', {n: a.line_id}) : t('ann_all'))}</td>
+       <td>${esc(a.repeat_min > 0 ? t('ann_rep_every', {m: a.repeat_min, l: a.times_left}) : t('ann_once'))}</td>
+       <td><button class="btn danger" onclick="deleteAnnounce(${a.id})">${esc(t('btn_cancel'))}</button></td></tr>`).join('') || `<tr><td colspan="5" class="muted">${esc(t('no_ann_sched'))}</td></tr>`;
   } catch (e) { toast(e.message, true); }
 }
 
@@ -891,13 +1585,13 @@ async function sendAnnounce() {
       times: Number(document.getElementById('anTimes').value || 1),
     };
     const d = await postJSON('/api/live/announce', body);
-    toast(d.scheduled ? 'Заплановано на ' + fmtTime(d.at) : `Надіслано (${d.sent_to} гравців онлайн)`);
+    toast(d.scheduled ? t('toast_ann_sched', {t: fmtTime(d.at)}) : t('toast_ann_sent', {n: d.sent_to}));
     loadAnnouncements();
   } catch (e) { toast(e.message, true); }
 }
 
 function presetRestart() {
-  document.getElementById('anText').value = 'Сервер перезапуститься через 10 хвилин. Будь ласка, завершіть бої та вийдіть у безпечне місце.';
+  document.getElementById('anText').value = t('preset_restart_text');
   document.getElementById('anRepeat').value = 3;
   document.getElementById('anTimes').value = 4;
   document.getElementById('anAt').value = '';
@@ -913,10 +1607,10 @@ async function loadForbids() {
     const d = await api('/api/forbids');
     const rows = [];
     (d.items || []).forEach(r => (r.forbid || []).forEach(f => rows.push(
-      `<tr><td><a href="#" onclick="openRole(${r.role_id});return false">${r.role_id}</a></td><td><b>${esc(r.name)}</b>${r.online ? ' <span class="pill">у грі</span>' : ''}</td><td>${esc(r.account_id)}</td>
-       <td>${f.type===100?'Бан на вхід':f.type===101?'Мовчанка':esc(f.type_name)}</td><td>${esc(f.reason)}</td><td>${f.forever?'назавжди':fmtLeft(f.left)}</td>
-       <td><button class="btn ok" onclick="unforbidRole(${r.role_id}, ${f.type})">Зняти</button></td></tr>`)));
-    document.getElementById('tblForbids').innerHTML = rows.join('') || '<tr><td colspan="7" class="muted">Немає активних обмежень</td></tr>';
+      `<tr><td><a href="#" onclick="openRole(${r.role_id});return false">${r.role_id}</a></td><td><b>${esc(r.name)}</b>${r.online ? ` <span class="pill">${esc(t('pill_ingame'))}</span>` : ''}</td><td>${esc(r.account_id)}</td>
+       <td>${esc(f.type===100?t('fb_type_ban'):f.type===101?t('fb_type_mute'):f.type_name)}</td><td>${esc(f.reason)}</td><td>${esc(f.forever?t('forever_lc'):fmtLeft(f.left))}</td>
+       <td><button class="btn ok" onclick="unforbidRole(${r.role_id}, ${f.type})">${esc(t('btn_remove'))}</button></td></tr>`)));
+    document.getElementById('tblForbids').innerHTML = rows.join('') || `<tr><td colspan="7" class="muted">${esc(t('no_active_fb'))}</td></tr>`;
   } catch (e) { toast(e.message, true); }
 }
 
@@ -931,7 +1625,7 @@ async function loadCash() {
   try {
     const acc = document.getElementById('cashAcc').value.trim();
     const d = await api('/api/addcash?limit=300&account=' + encodeURIComponent(acc));
-    document.getElementById('tblCash').innerHTML = cashRows(d.items, true) || '<tr><td colspan="9" class="muted">Записів ще немає (історія пишеться з цієї версії)</td></tr>';
+    document.getElementById('tblCash').innerHTML = cashRows(d.items, true) || `<tr><td colspan="9" class="muted">${esc(t('no_cash_rows'))}</td></tr>`;
   } catch (e) { toast(e.message, true); }
 }
 
@@ -940,8 +1634,8 @@ async function loadRoleCash(acc) {
   try {
     const d = await api(`/api/accounts/${encodeURIComponent(acc)}/addcash`);
     el.innerHTML = (d.items || []).length
-      ? `<table><thead><tr><th>Час</th><th>Перс.</th><th>Замовл.</th><th>sn</th><th>Топази</th><th>Рез.</th><th>Очік. sn</th><th>Усього</th></tr></thead><tbody>${cashRows(d.items.slice(0, 20), false)}</tbody></table>`
-      : 'Записів немає.';
+      ? `<table><thead><tr><th>${esc(t('th_time'))}</th><th>${esc(t('th_p_short'))}</th><th>${esc(t('th_order_short'))}</th><th>sn</th><th>${esc(t('th_topaz'))}</th><th>${esc(t('th_res_short'))}</th><th>${esc(t('th_want_sn_short'))}</th><th>${esc(t('th_total_short'))}</th></tr></thead><tbody>${cashRows(d.items.slice(0, 20), false)}</tbody></table>`
+      : esc(t('no_records'));
   } catch (e) { el.textContent = e.message; }
 }
 
@@ -952,7 +1646,7 @@ async function loadJournal() {
     const d = await api('/api/journal?limit=300&q=' + encodeURIComponent(q));
     document.getElementById('tblJournal').innerHTML = (d.items || []).map(j =>
       `<tr><td>${fmtTime(j.ts)}</td><td>${esc(j.actor)}</td><td>${esc(j.ip)}</td><td>${esc(j.action)}</td><td>${esc(j.target)}</td>
-       <td style="max-width:460px;word-break:break-word" class="muted">${esc(j.details)}</td><td>${j.ok ? '' : '<span class="pill warn">помилка</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Порожньо</td></tr>';
+       <td style="max-width:460px;word-break:break-word" class="muted">${esc(j.details)}</td><td>${j.ok ? '' : `<span class="pill warn">${esc(t('err_badge'))}</span>`}</td></tr>`).join('') || `<tr><td colspan="7" class="muted">${esc(t('empty'))}</td></tr>`;
   } catch (e) { toast(e.message, true); }
 }
 
@@ -971,8 +1665,8 @@ async function inspectLeague(id) {
     const l = await api('/api/leagues/' + id);
     document.getElementById('leagueDetail').innerHTML = `
       <div><b>${esc(l.name)}</b> (ID ${l.league_id}, Lv.${l.level})</div>
-      <div class="muted" style="margin:6px 0">${esc(l.announce||'Без оголошення')}</div>
-      <table><thead><tr><th>RoleID</th><th>Нік</th><th>Lv</th><th>Ранг</th><th>Внесок</th></tr></thead>
+      <div class="muted" style="margin:6px 0">${esc(l.announce || t('no_announce'))}</div>
+      <table><thead><tr><th>RoleID</th><th>${esc(t('th_name'))}</th><th>Lv</th><th>${esc(t('th_rank_col'))}</th><th>${esc(t('th_contrib'))}</th></tr></thead>
       <tbody>${(l.members||[]).map(m=>`<tr><td>${m.role_id}</td><td>${esc(m.name)}</td><td>${m.level}</td><td>${m.caste}</td><td>${m.contribution}</td></tr>`).join('')}</tbody></table>
     `;
   } catch (e) { toast(e.message, true); }
@@ -1009,8 +1703,8 @@ async function loadTransferRoles() {
 
 async function runTransfer(dryRun) {
   const roleIDs = Array.from(document.querySelectorAll('.trRoleChk:checked')).map(c => Number(c.value));
-  if (!roleIDs.length) { toast('Оберіть хоча б одного персонажа', true); return; }
-  if (!dryRun && !confirm(`Виконати перенесення ${roleIDs.length} персонажів?`)) return;
+  if (!roleIDs.length) { toast(t('err_pick_role'), true); return; }
+  if (!dryRun && !confirm(t('confirm_transfer', {n: roleIDs.length}))) return;
   try {
     const payload = {
       src_db_path: document.getElementById('trSrcDB').value,
@@ -1029,13 +1723,13 @@ async function runTransfer(dryRun) {
       method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
     });
     document.getElementById('trOut').textContent = JSON.stringify(rep, null, 2);
-    toast(dryRun ? 'Dry-Run аналіз готовий' : 'Перенесення завершено!');
+    toast(t(dryRun ? 'toast_tr_dry' : 'toast_tr_done'));
   } catch (e) { toast(e.message, true); }
 }
 
 async function runMerge(dryRun) {
   const resetTables = Array.from(document.querySelectorAll('#mgResetBoxes input:checked')).map(c => c.value);
-  if (!dryRun && !confirm('Створити об\'єднану базу даних за вказаним шляхом?')) return;
+  if (!dryRun && !confirm(t('confirm_merge'))) return;
   try {
     const payload = {
       primary_db_path: document.getElementById('mgPrimaryDB').value,
@@ -1051,10 +1745,9 @@ async function runMerge(dryRun) {
       method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
     });
     document.getElementById('mgOut').textContent = JSON.stringify(rep, null, 2);
-    toast(dryRun ? 'Аналіз об\'єднання готовий' : 'Сервери успішно об\'єднано!');
+    toast(t(dryRun ? 'toast_mg_dry' : 'toast_mg_done'));
   } catch (e) { toast(e.message, true); }
 }
-
 
 let glLastID = 0;
 function glParams(before) {
@@ -1083,7 +1776,7 @@ function glRows(rows, append) {
     const f = glFields(m);
     const short = f.length > 160 ? f.slice(0, 160) + '…' : f;
     const dir = r.dir === 'c2s' ? '→gs' : 'gs→';
-    const flag = r.flags & 1 ? ' <span class="pill">заблоковано</span>' : (r.flags & 2 ? ' <span class="pill">multicast</span>' : '');
+    const flag = r.flags & 1 ? ` <span class="pill">${esc(t('gl_blocked'))}</span>` : (r.flags & 2 ? ` <span class="pill">${esc(t('gl_mcast'))}</span>` : '');
     return `<tr><td>${esc(r.time)}</td><td>${r.gate}</td><td>${dir}</td><td><a href="#" onclick="document.getElementById('glRole').value='${r.role}';glSearch();return false">${r.role}</a></td><td>${r.line||''}</td>`+
       `<td>${r.cmd} ${esc(m.name||'?')}${flag}</td><td>${m.len}</td><td title="${esc(f)}" style="font-family:monospace;font-size:12px;cursor:pointer" onclick="this.textContent=this.title">${esc(short)}</td></tr>`;
   }).join('');
@@ -1094,7 +1787,7 @@ async function glSearch() {
   try {
     const d = await api('/api/gslog?' + glParams());
     glRows(d.rows || [], false);
-    document.getElementById('glInfo').textContent = `Знайдено ${(d.rows||[]).length} (нові зверху)`;
+    document.getElementById('glInfo').textContent = t('gl_found', {n: (d.rows||[]).length});
   } catch (e) { toast(e.message, true); }
 }
 async function glMore() {
@@ -1109,21 +1802,21 @@ async function glTop() {
     const role = document.getElementById('glRole').value.trim();
     const d = await api('/api/gslog/top?minutes=60' + (role ? '&role=' + role : ''));
     const tb = document.getElementById('tblGL');
-    tb.innerHTML = (d.top||[]).map(t => `<tr><td colspan="2">за 60 хв</td><td>${t.dir==='c2s'?'→gs':'gs→'}</td><td>${t.roles} перс.</td><td></td><td><a href="#" onclick="document.getElementById('glCmd').value='${t.cmd}';document.getElementById('glDir').value='${t.dir}';glSearch();return false">${t.cmd} ${esc(t.name||'?')}</a></td><td>${t.count}</td><td></td></tr>`).join('');
-    document.getElementById('glInfo').textContent = 'Записуються повністю: ' + ((d.watched||[]).join(', ') || 'нікого');
+    tb.innerHTML = (d.top||[]).map(r => `<tr><td colspan="2">${esc(t('gl_per_60m'))}</td><td>${r.dir==='c2s'?'→gs':'gs→'}</td><td>${esc(t('gl_chars', {n: r.roles}))}</td><td></td><td><a href="#" onclick="document.getElementById('glCmd').value='${r.cmd}';document.getElementById('glDir').value='${r.dir}';glSearch();return false">${r.cmd} ${esc(r.name||'?')}</a></td><td>${r.count}</td><td></td></tr>`).join('');
+    document.getElementById('glInfo').textContent = t('gl_watching') + ((d.watched||[]).join(', ') || t('gl_nobody'));
   } catch (e) { toast(e.message, true); }
 }
 async function glWatch(on) {
   const role = document.getElementById('glRole').value.trim();
-  if (!role) return toast('Вкажіть RoleID', true);
+  if (!role) return toast(t('err_roleid'), true);
   try {
     const d = await api(`/api/gslog/watch?role=${role}&on=${on}`, {method: 'POST'});
-    document.getElementById('glInfo').textContent = 'Записуються повністю: ' + ((d.watched||[]).join(', ') || 'нікого');
+    document.getElementById('glInfo').textContent = t('gl_watching') + ((d.watched||[]).join(', ') || t('gl_nobody'));
   } catch (e) { toast(e.message, true); }
 }
 function glExport() {
   const p = glParams();
-  if (!p.get('role')) return toast('Вкажіть RoleID', true);
+  if (!p.get('role')) return toast(t('err_roleid'), true);
   p.delete('dir'); p.delete('limit'); p.delete('q');
   window.open('/api/gslog/export?' + p, '_blank');
 }
@@ -1138,6 +1831,7 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
+applyLang();
 initResetBoxes();
 loadDash();
 </script>

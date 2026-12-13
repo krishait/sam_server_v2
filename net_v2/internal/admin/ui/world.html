@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="uk">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SAM net_v2 — Світ</title>
+<title>SAM net_v2 — World</title>
 <style>
   :root { --bg:#0f131a; --panel:#171d27; --panel2:#1d2532; --border:#2a3446; --text:#e6edf7; --muted:#8ea0b8; --accent:#3b82f6; --danger:#ef4444; }
   * { box-sizing: border-box; }
@@ -25,31 +25,188 @@
   .err { color:var(--danger); }
   input { background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:5px 8px; }
   a { color:var(--muted); }
+  .lang-switch { display:inline-flex; border:1px solid var(--border); border-radius:6px; overflow:hidden; margin-left:auto; }
+  .lang-switch button { background:var(--panel2); color:var(--muted); border:0; padding:5px 10px; cursor:pointer; font-size:12px; font-weight:600; }
+  .lang-switch button.active { background:var(--accent); color:#fff; }
 </style>
 </head>
 <body>
 <header>
-  <b>Світ (лише перегляд)</b>
+  <b data-i18n="hdr_title">World (read-only)</b>
   <nav id="tabs">
-    <button data-v="arena" class="active">Арена</button>
-    <button data-v="chaosmaze">Лабіринт хаосу</button>
-    <button data-v="camp">Табори</button>
-    <button data-v="tower">Вежа</button>
-    <button data-v="ext">Інше</button>
+    <button data-v="arena" class="active" data-i18n="tab_arena">Arena</button>
+    <button data-v="chaosmaze" data-i18n="tab_chaosmaze">Chaos Maze</button>
+    <button data-v="camp" data-i18n="tab_camp">Camps</button>
+    <button data-v="tower" data-i18n="tab_tower">Tower</button>
+    <button data-v="ext" data-i18n="tab_ext">Other</button>
   </nav>
-  <button id="refresh">Оновити</button>
-  <a href="/">← до адмінки</a>
+  <button id="refresh" data-i18n="btn_refresh">Refresh</button>
+  <a href="/" data-i18n="link_back">← back to admin</a>
+  <div class="lang-switch" id="langSwitch">
+    <button type="button" data-lang="en">EN</button>
+    <button type="button" data-lang="uk">UK</button>
+  </div>
 </header>
-<main id="out"><p class="muted">Завантаження…</p></main>
+<main id="out"><p class="muted" data-i18n="loading">Loading…</p></main>
 <script>
+const LANG_KEY = 'sam_admin_lang';
+const I18N = {
+  en: {
+    page_title: 'SAM net_v2 — World',
+    hdr_title: 'World (read-only)',
+    tab_arena: 'Arena',
+    tab_chaosmaze: 'Chaos Maze',
+    tab_camp: 'Camps',
+    tab_tower: 'Tower',
+    tab_ext: 'Other',
+    btn_refresh: 'Refresh',
+    link_back: '← back to admin',
+    loading: 'Loading…',
+    no_data: 'No data.',
+    disabled: 'Manager is disabled in this process.',
+    yes: 'yes',
+    no: 'no',
+    th_name: 'Name',
+    th_class: 'Class',
+    th_val: 'Value',
+    th_val2: 'Value 2',
+    th_old_rank: 'Prev',
+    kv_loaded: 'loaded',
+    kv_roles_stats: 'players with stats',
+    kv_updated: 'updated',
+    kv_cleared: 'cleared',
+    h_cur_top: 'Current Ranking (top 100)',
+    h_snap_top: 'Ranking Snapshot',
+    kv_status: 'status',
+    kv_gate_world: 'entry world',
+    kv_gate_line: 'entry line',
+    kv_players: 'players',
+    h_layers: 'Layers',
+    th_world: 'World',
+    th_line: 'Line',
+    th_players: 'Players',
+    th_camp: 'Camp',
+    th_score: 'Score',
+    th_wood: 'Wood',
+    th_mine: 'Ore',
+    th_fruit: 'Fruit',
+    th_boom: 'Prosperity',
+    th_guilds: 'Guilds',
+    th_updated: 'Updated',
+    kv_camp_guilds: 'guilds in camps',
+    kv_camp_players: 'players in camps',
+    kv_battles: 'battles',
+    h_this_server: 'This Server',
+    h_central_cross: 'Central (Cross)',
+    h_tower_records: 'Tower Records',
+    kv_records: 'records',
+    ph_tower_search: 'search: name or ID',
+    th_diff: 'Difficulty',
+    th_floor: 'Floor',
+    th_time_s: 'Time, s',
+    h_other_mgrs: 'Other ctrl Managers',
+    kv_spread_cache: 'invite cache (spread)',
+    kv_sacrifice: 'open sacrifice requests',
+    kv_houses: 'houses',
+    kv_blood_def: 'blood defenders',
+    h_houses: 'Houses',
+    th_status: 'Status',
+    th_owner: 'Owner',
+    th_price: 'Price',
+    th_type: 'Type',
+  },
+  uk: {
+    page_title: 'SAM net_v2 — Світ',
+    hdr_title: 'Світ (лише перегляд)',
+    tab_arena: 'Арена',
+    tab_chaosmaze: 'Лабіринт хаосу',
+    tab_camp: 'Табори',
+    tab_tower: 'Вежа',
+    tab_ext: 'Інше',
+    btn_refresh: 'Оновити',
+    link_back: '← до адмінки',
+    loading: 'Завантаження…',
+    no_data: 'Немає даних.',
+    disabled: 'Менеджер вимкнений у цьому процесі.',
+    yes: 'так',
+    no: 'ні',
+    th_name: 'Ім’я',
+    th_class: 'Клас',
+    th_val: 'Значення',
+    th_val2: 'Значення 2',
+    th_old_rank: 'Було',
+    kv_loaded: 'завантажено',
+    kv_roles_stats: 'гравців зі статистикою',
+    kv_updated: 'оновлено',
+    kv_cleared: 'очищення',
+    h_cur_top: 'Поточний рейтинг (до 100)',
+    h_snap_top: 'Знімок рейтингу',
+    kv_status: 'статус',
+    kv_gate_world: 'світ входу',
+    kv_gate_line: 'лінія входу',
+    kv_players: 'гравців',
+    h_layers: 'Поверхи',
+    th_world: 'Світ',
+    th_line: 'Лінія',
+    th_players: 'Гравців',
+    th_camp: 'Табір',
+    th_score: 'Очки',
+    th_wood: 'Дерево',
+    th_mine: 'Руда',
+    th_fruit: 'Фрукти',
+    th_boom: 'Розквіт',
+    th_guilds: 'Гільдій',
+    th_updated: 'Оновлено',
+    kv_camp_guilds: 'гільдій у таборах',
+    kv_camp_players: 'гравців у таборах',
+    kv_battles: 'боїв',
+    h_this_server: 'Цей сервер',
+    h_central_cross: 'Центральні (крос)',
+    h_tower_records: 'Рекорди вежі',
+    kv_records: 'записів',
+    ph_tower_search: 'пошук: ім’я або ID',
+    th_diff: 'Складність',
+    th_floor: 'Поверх',
+    th_time_s: 'Час, с',
+    h_other_mgrs: 'Інші менеджери ctrl',
+    kv_spread_cache: 'кеш «запрошень» (spread)',
+    kv_sacrifice: 'відкритих прохань про жертвоприношення',
+    kv_houses: 'будинків',
+    kv_blood_def: 'захисників «крові»',
+    h_houses: 'Будинки',
+    th_status: 'Статус',
+    th_owner: 'Власник',
+    th_price: 'Ціна',
+    th_type: 'Тип',
+  },
+};
+
+let lang = localStorage.getItem(LANG_KEY) === 'uk' ? 'uk' : 'en';
+const t = k => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
+const locale = () => lang === 'uk' ? 'uk-UA' : 'en-US';
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = t('page_title');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('#langSwitch button').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+}
+
+document.getElementById('langSwitch').addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  lang = e.target.dataset.lang === 'uk' ? 'uk' : 'en';
+  localStorage.setItem(LANG_KEY, lang);
+  applyLang();
+  if (last) renderCurrent(last); else load();
+});
 
 let view = 'arena';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const ts = t => t ? new Date(t * 1000).toLocaleString('uk-UA') : '—';
-const prof = p => p; // profession id as stored
+const ts = v => v ? new Date(v * 1000).toLocaleString(locale()) : '—';
+const prof = p => p;
 
 function table(cols, rows) {
-  if (!rows || !rows.length) return '<p class="muted">Немає даних.</p>';
+  if (!rows || !rows.length) return `<p class="muted">${esc(t('no_data'))}</p>`;
   let h = '<div class="scroll"><table><thead><tr>' + cols.map(c => `<th>${esc(c[0])}</th>`).join('') + '</tr></thead><tbody>';
   for (const r of rows) h += '<tr>' + cols.map(c => `<td>${c[1](r)}</td>`).join('') + '</tr>';
   return h + '</tbody></table></div>';
@@ -57,48 +214,54 @@ function table(cols, rows) {
 function kv(pairs) {
   return '<div class="kv">' + pairs.map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join('') + '</div>';
 }
-const topCols = [['#', r => r.rank], ['ID', r => r.role_id], ['Ім’я', r => esc(r.name)], ['Клас', r => prof(r.prof)],
-                 ['Значення', r => r.value], ['Значення 2', r => r.value2], ['Було', r => r.old_rank]];
+function topCols() {
+  return [['#', r => r.rank], ['ID', r => r.role_id], [t('th_name'), r => esc(r.name)], [t('th_class'), r => prof(r.prof)],
+          [t('th_val'), r => r.value], [t('th_val2'), r => r.value2], [t('th_old_rank'), r => r.old_rank]];
+}
 
 const render = {
-  arena: d => `<div class="card"><h3>Арена</h3>${kv([['завантажено', d.loaded ? 'так' : 'ні'], ['гравців зі статистикою', d.roles], ['оновлено', ts(d.top_time)], ['очищення', ts(d.clear_time)]])}</div>
-    <div class="card"><h3>Поточний рейтинг (до 100)</h3>${table(topCols, d.top)}</div>
-    <div class="card"><h3>Знімок рейтингу</h3>${table(topCols, d.snapshot)}</div>`,
-  chaosmaze: d => `<div class="card"><h3>Лабіринт хаосу</h3>${kv([['статус', d.status], ['світ входу', d.gate_world_tid], ['лінія входу', d.gate_line_id], ['гравців', d.players]])}</div>
-    <div class="card"><h3>Поверхи</h3>${table([['Світ', r => r.world_tid], ['Лінія', r => r.line_id], ['Гравців', r => r.players]], d.layers)}</div>`,
+  arena: d => `<div class="card"><h3>${esc(t('tab_arena'))}</h3>${kv([[t('kv_loaded'), d.loaded ? t('yes') : t('no')], [t('kv_roles_stats'), d.roles], [t('kv_updated'), ts(d.top_time)], [t('kv_cleared'), ts(d.clear_time)]])}</div>
+    <div class="card"><h3>${esc(t('h_cur_top'))}</h3>${table(topCols(), d.top)}</div>
+    <div class="card"><h3>${esc(t('h_snap_top'))}</h3>${table(topCols(), d.snapshot)}</div>`,
+  chaosmaze: d => `<div class="card"><h3>${esc(t('tab_chaosmaze'))}</h3>${kv([[t('kv_status'), d.status], [t('kv_gate_world'), d.gate_world_tid], [t('kv_gate_line'), d.gate_line_id], [t('kv_players'), d.players]])}</div>
+    <div class="card"><h3>${esc(t('h_layers'))}</h3>${table([[t('th_world'), r => r.world_tid], [t('th_line'), r => r.line_id], [t('th_players'), r => r.players]], d.layers)}</div>`,
   camp: d => {
-    const cols = [['Табір', r => r.camp_id], ['Очки', r => r.score], ['Дерево', r => r.wood], ['Руда', r => r.mine], ['Фрукти', r => r.fruit],
-                  ['Розквіт', r => r.boom], ['Гільдій', r => r.leagues], ['Гравців', r => r.roles], ['Оновлено', r => ts(r.update_time)]];
-    return `<div class="card"><h3>Табори</h3>${kv([['завантажено', d.loaded ? 'так' : 'ні'], ['гільдій у таборах', d.league_members], ['гравців у таборах', d.role_members], ['боїв', d.battles]])}</div>
-      <div class="card"><h3>Цей сервер</h3>${table(cols, d.local)}</div>
-      <div class="card"><h3>Центральні (крос)</h3>${table(cols, d.central)}</div>`;
+    const cols = [[t('th_camp'), r => r.camp_id], [t('th_score'), r => r.score], [t('th_wood'), r => r.wood], [t('th_mine'), r => r.mine], [t('th_fruit'), r => r.fruit],
+                  [t('th_boom'), r => r.boom], [t('th_guilds'), r => r.leagues], [t('th_players'), r => r.roles], [t('th_updated'), r => ts(r.update_time)]];
+    return `<div class="card"><h3>${esc(t('tab_camp'))}</h3>${kv([[t('kv_loaded'), d.loaded ? t('yes') : t('no')], [t('kv_camp_guilds'), d.league_members], [t('kv_camp_players'), d.role_members], [t('kv_battles'), d.battles]])}</div>
+      <div class="card"><h3>${esc(t('h_this_server'))}</h3>${table(cols, d.local)}</div>
+      <div class="card"><h3>${esc(t('h_central_cross'))}</h3>${table(cols, d.central)}</div>`;
   },
   tower: d => {
     const q = (document.getElementById('tq')?.value || '').toLowerCase();
     const rows = (d.records || []).filter(r => !q || String(r.roleid).includes(q) || (r.name || '').toLowerCase().includes(q));
-    return `<div class="card"><h3>Рекорди вежі</h3>${kv([['записів', (d.records || []).length]])}
-      <p><input id="tq" placeholder="пошук: ім’я або ID" value="${esc(q)}"></p>
-      ${table([['Складність', r => r.diff], ['Поверх', r => r.layer], ['ID', r => r.roleid], ['Ім’я', r => esc(r.name)],
-               ['Клас', r => prof(r.prof)], ['Час, с', r => r.pass_time]], rows)}</div>`;
+    return `<div class="card"><h3>${esc(t('h_tower_records'))}</h3>${kv([[t('kv_records'), (d.records || []).length]])}
+      <p><input id="tq" placeholder="${esc(t('ph_tower_search'))}" value="${esc(q)}"></p>
+      ${table([[t('th_diff'), r => r.diff], [t('th_floor'), r => r.layer], ['ID', r => r.roleid], [t('th_name'), r => esc(r.name)],
+               [t('th_class'), r => prof(r.prof)], [t('th_time_s'), r => r.pass_time]], rows)}</div>`;
   },
-  ext: d => `<div class="card"><h3>Інші менеджери ctrl</h3>${kv([['кеш «запрошень» (spread)', d.spread_cached], ['відкритих прохань про жертвоприношення', d.sacrifice_requests],
-      ['будинків', d.houses], ['захисників «крові»', d.blood_defenders]])}</div>
-    <div class="card"><h3>Будинки</h3>${table([['Світ', r => r.world], ['№', r => r.id], ['Статус', r => r.status], ['Власник', r => r.owner_id ? `${esc(r.owner_name)} (${r.owner_id})` : '—'],
-      ['Ціна', r => r.price], ['Тип', r => r.home_type]], d.house_list)}</div>`,
+  ext: d => `<div class="card"><h3>${esc(t('h_other_mgrs'))}</h3>${kv([[t('kv_spread_cache'), d.spread_cached], [t('kv_sacrifice'), d.sacrifice_requests],
+      [t('kv_houses'), d.houses], [t('kv_blood_def'), d.blood_defenders]])}</div>
+    <div class="card"><h3>${esc(t('h_houses'))}</h3>${table([[t('th_world'), r => r.world], ['№', r => r.id], [t('th_status'), r => r.status], [t('th_owner'), r => r.owner_id ? `${esc(r.owner_name)} (${r.owner_id})` : '—'],
+      [t('th_price'), r => r.price], [t('th_type'), r => r.home_type]], d.house_list)}</div>`,
 };
 
 let last = null;
+function renderCurrent(d) {
+  const out = document.getElementById('out');
+  out.innerHTML = render[view](d);
+  const tq = document.getElementById('tq');
+  if (tq) tq.oninput = () => { const pos = tq.selectionStart; out.innerHTML = render.tower(last); const n = document.getElementById('tq'); n.focus(); n.setSelectionRange(pos, pos); n.oninput = tq.oninput; };
+}
 async function load() {
   const out = document.getElementById('out');
   try {
     const r = await fetch('/api/world/' + view);
     const d = await r.json();
     if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
-    if (d.enabled === false) { out.innerHTML = '<p class="muted">Менеджер вимкнений у цьому процесі.</p>'; return; }
+    if (d.enabled === false) { out.innerHTML = `<p class="muted">${esc(t('disabled'))}</p>`; return; }
     last = d;
-    out.innerHTML = render[view](d);
-    const tq = document.getElementById('tq');
-    if (tq) tq.oninput = () => { const pos = tq.selectionStart; out.innerHTML = render.tower(last); const n = document.getElementById('tq'); n.focus(); n.setSelectionRange(pos, pos); n.oninput = tq.oninput; };
+    renderCurrent(d);
   } catch (e) {
     out.innerHTML = `<p class="err">${esc(e.message)}</p>`;
   }
@@ -110,6 +273,7 @@ document.getElementById('tabs').addEventListener('click', e => {
   load();
 });
 document.getElementById('refresh').onclick = load;
+applyLang();
 load();
 </script>
 </body>

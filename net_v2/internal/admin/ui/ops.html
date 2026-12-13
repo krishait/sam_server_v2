@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="uk">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SAM net_v2 — Операції</title>
+<title>SAM net_v2 — Operations</title>
 <style>
   :root { --bg:#0f131a; --panel:#171d27; --panel2:#1d2532; --border:#2a3446; --text:#e6edf7; --muted:#8ea0b8; --accent:#3b82f6; --danger:#ef4444; }
   * { box-sizing: border-box; }
@@ -31,54 +31,69 @@
   textarea { background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:5px 8px; width:100%; min-height:70px; }
   select { background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:5px 8px; }
   .ok { color:#22c55e; }
+  .lang-switch { display:inline-flex; border:1px solid var(--border); border-radius:6px; overflow:hidden; margin-left:auto; }
+  .lang-switch button { background:var(--panel2); color:var(--muted); border:0; padding:5px 10px; cursor:pointer; font-size:12px; font-weight:600; }
+  .lang-switch button.active { background:var(--accent); color:#fff; }
 </style>
 </head>
 <body>
 <header>
-  <b>Операції</b>
-  <button id="refresh">Оновити</button>
-  <a href="/">← до адмінки</a>
+  <b data-i18n="hdr_title">Operations</b>
+  <button id="refresh" data-i18n="btn_refresh">Refresh</button>
+  <a href="/" data-i18n="link_back">← back to admin</a>
   <span id="msg"></span>
+  <div class="lang-switch" id="langSwitch">
+    <button type="button" data-lang="en">EN</button>
+    <button type="button" data-lang="uk">UK</button>
+  </div>
 </header>
 <main>
   <div class="card">
-    <h3>Бани акаунтів (через DB)</h3>
+    <h3 data-i18n="sec_forbid">Account Bans (via DB)</h3>
     <div class="row">
-      <input id="fAcc" placeholder="акаунт" size="22">
-      <select id="fType"><option value="100">вхід</option><option value="101">чат</option><option value="102">торгівля</option><option value="103">продаж</option></select>
-      <input id="fHours" type="number" min="0" placeholder="годин (порожньо = назавжди)" size="22">
-      <input id="fReason" placeholder="причина" size="24">
-      <button class="act" id="fAdd">Забанити</button>
-      <button class="act danger" id="fDel">Зняти цей тип</button>
-      <button id="fReload">Перечитати з DB</button>
+      <input id="fAcc" data-i18n-ph="ph_account" placeholder="account" size="22">
+      <select id="fType">
+        <option value="100" data-i18n="type_login">login</option>
+        <option value="101" data-i18n="type_chat">chat</option>
+        <option value="102" data-i18n="type_trade">trade</option>
+        <option value="103" data-i18n="type_sell">sell</option>
+      </select>
+      <input id="fHours" type="number" min="0" data-i18n-ph="ph_hours" placeholder="hours (empty = forever)" size="22">
+      <input id="fReason" data-i18n-ph="ph_reason" placeholder="reason" size="24">
+      <button class="act" id="fAdd" data-i18n="btn_ban">Ban</button>
+      <button class="act danger" id="fDel" data-i18n="btn_unban">Remove this type</button>
+      <button id="fReload" data-i18n="btn_reload_db">Reload from DB</button>
     </div>
     <div id="fState" class="muted"></div>
     <div id="fList"></div>
     <div class="row" style="margin-top:10px">
-      <span class="muted">Заборона продажу за кеш (DBSetForbidInfo):</span>
+      <span class="muted" data-i18n="lbl_cash_sell">Cash sell forbid (DBSetForbidInfo):</span>
       <input id="cashSell" type="number" min="0" size="8">
-      <button class="act" id="cashSave">Зберегти</button>
+      <button class="act" id="cashSave" data-i18n="btn_save">Save</button>
       <span class="muted" id="cashCur"></span>
     </div>
   </div>
 
   <div class="card">
-    <h3>Пошта всьому серверу</h3>
-    <div class="row"><input id="mTitle" placeholder="заголовок" size="40"><input id="mSender" placeholder="відправник (типово 奖品)" size="22"></div>
-    <textarea id="mText" placeholder="текст листа"></textarea>
+    <h3 data-i18n="sec_wsmail">Whole-Server Mail</h3>
     <div class="row">
-      <input id="mItem" type="number" min="0" placeholder="ID предмета" size="10">
-      <input id="mCount" type="number" min="0" placeholder="к-сть" size="6">
-      <input id="mMoney" type="number" min="0" placeholder="золото" size="10">
-      <input id="mBind" type="number" min="0" placeholder="прив. кеш" size="10">
-      <input id="mCash" type="number" min="0" placeholder="кеш" size="8">
-      <input id="mExp" type="number" min="0" placeholder="досвід" size="10">
-      <input id="mLmin" type="number" min="0" max="255" placeholder="рівень від" size="8">
-      <input id="mLmax" type="number" min="0" max="255" placeholder="рівень до" size="8">
+      <input id="mTitle" data-i18n-ph="ph_title" placeholder="title" size="40">
+      <input id="mSender" data-i18n-ph="ph_sender" placeholder="sender (default 奖品)" size="22">
+    </div>
+    <textarea id="mText" data-i18n-ph="ph_mail_text" placeholder="mail text"></textarea>
+    <div class="row">
+      <input id="mItem" type="number" min="0" data-i18n-ph="ph_item_id" placeholder="item ID" size="10">
+      <input id="mCount" type="number" min="0" data-i18n-ph="ph_count" placeholder="qty" size="6">
+      <input id="mMoney" type="number" min="0" data-i18n-ph="ph_gold" placeholder="gold" size="10">
+      <input id="mBind" type="number" min="0" data-i18n-ph="ph_bindcash" placeholder="bind cash" size="10">
+      <input id="mCash" type="number" min="0" data-i18n-ph="ph_cash" placeholder="cash" size="8">
+      <input id="mExp" type="number" min="0" data-i18n-ph="ph_exp" placeholder="exp" size="10">
+      <input id="mLmin" type="number" min="0" max="255" data-i18n-ph="ph_lmin" placeholder="min level" size="8">
+      <input id="mLmax" type="number" min="0" max="255" data-i18n-ph="ph_lmax" placeholder="max level" size="8">
     </div>
     <div class="row">
-      <button class="act" id="mSend">Надіслати всім</button>
-      <button class="act danger" id="mStop">Зупинити</button>
+      <button class="act" id="mSend" data-i18n="btn_send_all">Send to all</button>
+      <button class="act danger" id="mStop" data-i18n="btn_stop">Stop</button>
     </div>
     <div id="mState"></div>
   </div>
@@ -88,24 +103,207 @@
     <div class="row">
       <input id="dRole" type="number" placeholder="role id" size="12">
       <input id="dCmd" type="number" placeholder="cmd" size="8">
-      <input id="dCtx" placeholder="context (текст)" size="40">
-      <button class="act" id="dSend">Надіслати</button>
+      <input id="dCtx" data-i18n-ph="ph_ctx" placeholder="context (text)" size="40">
+      <button class="act" id="dSend" data-i18n="btn_send">Send</button>
     </div>
-    <div class="muted">Оригінальна gamedb виконує лише cmd 1001 (тестове нарахування кешу); net_v2 DB записує команду в лог і повертає context.</div>
+    <div class="muted" data-i18n="note_debug">Original gamedb only executes cmd 1001 (test cash add); net_v2 DB logs the command and echoes context.</div>
     <div id="dOut"></div>
   </div>
 
   <div class="card">
-    <h3>Фонові задачі ctrl</h3>
+    <h3 data-i18n="sec_bg">Ctrl Background Tasks</h3>
     <div id="bState"></div>
   </div>
 </main>
 <script>
+const LANG_KEY = 'sam_admin_lang';
+const I18N = {
+  en: {
+    page_title: 'SAM net_v2 — Operations',
+    hdr_title: 'Operations',
+    btn_refresh: 'Refresh',
+    link_back: '← back to admin',
+    sec_forbid: 'Account Bans (via DB)',
+    ph_account: 'account',
+    type_login: 'login',
+    type_chat: 'chat',
+    type_trade: 'trade',
+    type_sell: 'sell',
+    ph_hours: 'hours (empty = forever)',
+    ph_reason: 'reason',
+    btn_ban: 'Ban',
+    btn_unban: 'Remove this type',
+    btn_reload_db: 'Reload from DB',
+    lbl_cash_sell: 'Cash sell forbid (DBSetForbidInfo):',
+    btn_save: 'Save',
+    sec_wsmail: 'Whole-Server Mail',
+    ph_title: 'title',
+    ph_sender: 'sender (default 奖品)',
+    ph_mail_text: 'mail text',
+    ph_item_id: 'item ID',
+    ph_count: 'qty',
+    ph_gold: 'gold',
+    ph_bindcash: 'bind cash',
+    ph_cash: 'cash',
+    ph_exp: 'exp',
+    ph_lmin: 'min level',
+    ph_lmax: 'max level',
+    btn_send_all: 'Send to all',
+    btn_stop: 'Stop',
+    ph_ctx: 'context (text)',
+    btn_send: 'Send',
+    note_debug: 'Original gamedb only executes cmd 1001 (test cash add); net_v2 DB logs the command and echoes context.',
+    sec_bg: 'Ctrl Background Tasks',
+    forever: 'forever',
+    unit_d: ' d',
+    unit_h: ' h',
+    db_connected: 'connected',
+    db_none: 'disconnected',
+    kv_loaded_db: 'loaded from DB',
+    kv_accounts: 'accounts',
+    kv_roles: 'roles',
+    th_account: 'Account',
+    th_type: 'Type',
+    th_left: 'Remaining',
+    th_reason: 'Reason',
+    no_bans: 'No active account bans.',
+    cash_cur: 'current: ',
+    cash_unchanged: '(not changed from panel)',
+    kv_state: 'state',
+    st_stopping: 'stopping',
+    st_running: 'running',
+    st_stopped: 'stopped',
+    st_done: 'finished',
+    kv_mail: 'mail',
+    kv_started: 'started',
+    kv_finished: 'finished',
+    kv_sent: 'delivered',
+    kv_notified: 'notified online',
+    kv_pages: 'pages',
+    no_wsmail: 'No broadcasts yet.',
+    kv_roledel_run: 'role deletion: last run',
+    kv_roledel_due: 'due for deletion',
+    kv_roledel_del: 'deleted',
+    kv_roledel_rec: 'deleted role records',
+    kv_rename_rec: 'rename records',
+    kv_rp_queue: 'red packets in queue',
+    kv_rp_del: 'deleted from DB',
+    err_hours: 'Specify hours',
+    msg_unbanned: 'Ban removed',
+    msg_banned: 'Ban added',
+    msg_reloaded: 'Reloaded',
+    msg_saved: 'Saved',
+    confirm_wsmail: 'Send mail to ALL roles on the server?',
+    msg_wsmail_started: 'Broadcast started',
+    msg_wsmail_stopping: 'Stopping',
+    msg_wsmail_idle: 'Broadcast is not running',
+  },
+  uk: {
+    page_title: 'SAM net_v2 — Операції',
+    hdr_title: 'Операції',
+    btn_refresh: 'Оновити',
+    link_back: '← до адмінки',
+    sec_forbid: 'Бани акаунтів (через DB)',
+    ph_account: 'акаунт',
+    type_login: 'вхід',
+    type_chat: 'чат',
+    type_trade: 'торгівля',
+    type_sell: 'продаж',
+    ph_hours: 'годин (порожньо = назавжди)',
+    ph_reason: 'причина',
+    btn_ban: 'Забанити',
+    btn_unban: 'Зняти цей тип',
+    btn_reload_db: 'Перечитати з DB',
+    lbl_cash_sell: 'Заборона продажу за кеш (DBSetForbidInfo):',
+    btn_save: 'Зберегти',
+    sec_wsmail: 'Пошта всьому серверу',
+    ph_title: 'заголовок',
+    ph_sender: 'відправник (типово 奖品)',
+    ph_mail_text: 'текст листа',
+    ph_item_id: 'ID предмета',
+    ph_count: 'к-сть',
+    ph_gold: 'золото',
+    ph_bindcash: 'прив. кеш',
+    ph_cash: 'кеш',
+    ph_exp: 'досвід',
+    ph_lmin: 'рівень від',
+    ph_lmax: 'рівень до',
+    btn_send_all: 'Надіслати всім',
+    btn_stop: 'Зупинити',
+    ph_ctx: 'context (текст)',
+    btn_send: 'Надіслати',
+    note_debug: 'Оригінальна gamedb виконує лише cmd 1001 (тестове нарахування кешу); net_v2 DB записує команду в лог і повертає context.',
+    sec_bg: 'Фонові задачі ctrl',
+    forever: 'назавжди',
+    unit_d: ' д',
+    unit_h: ' год',
+    db_connected: 'підключена',
+    db_none: 'немає',
+    kv_loaded_db: 'завантажено з DB',
+    kv_accounts: 'акаунтів',
+    kv_roles: 'ролей',
+    th_account: 'Акаунт',
+    th_type: 'Тип',
+    th_left: 'Залишилось',
+    th_reason: 'Причина',
+    no_bans: 'Активних банів акаунтів немає.',
+    cash_cur: 'зараз: ',
+    cash_unchanged: '(не змінювали з панелі)',
+    kv_state: 'стан',
+    st_stopping: 'зупиняється',
+    st_running: 'йде',
+    st_stopped: 'зупинено',
+    st_done: 'завершено',
+    kv_mail: 'лист',
+    kv_started: 'почато',
+    kv_finished: 'завершено',
+    kv_sent: 'доставлено',
+    kv_notified: 'сповіщено онлайн',
+    kv_pages: 'сторінок',
+    no_wsmail: 'Розсилок ще не було.',
+    kv_roledel_run: 'видалення ролей: останній прохід',
+    kv_roledel_due: 'до видалення',
+    kv_roledel_del: 'видалено',
+    kv_roledel_rec: 'записів видалених',
+    kv_rename_rec: 'записів перейменувань',
+    kv_rp_queue: 'червоні конверти в черзі',
+    kv_rp_del: 'видалено з DB',
+    err_hours: 'Вкажіть години',
+    msg_unbanned: 'Бан знято',
+    msg_banned: 'Бан додано',
+    msg_reloaded: 'Перечитано',
+    msg_saved: 'Збережено',
+    confirm_wsmail: 'Надіслати лист УСІМ ролям сервера?',
+    msg_wsmail_started: 'Розсилку почато',
+    msg_wsmail_stopping: 'Зупиняється',
+    msg_wsmail_idle: 'Розсилка не йде',
+  },
+};
+
+let lang = localStorage.getItem(LANG_KEY) === 'uk' ? 'uk' : 'en';
+const t = k => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = t('page_title');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  document.querySelectorAll('#langSwitch button').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+}
+
+document.getElementById('langSwitch').addEventListener('click', e => {
+  if (e.target.tagName !== 'BUTTON') return;
+  lang = e.target.dataset.lang === 'uk' ? 'uk' : 'en';
+  localStorage.setItem(LANG_KEY, lang);
+  applyLang();
+  load();
+});
+
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const types = {100:'вхід',101:'чат',102:'торгівля',103:'продаж'};
-const left = s => s > 20*365*86400 - 86400*30 ? 'назавжди' : (s > 86400 ? (s/86400).toFixed(1)+' д' : (s/3600).toFixed(1)+' год');
-function msg(t, err) { $('msg').innerHTML = `<span class="${err?'err':'ok'}">${esc(t)}</span>`; }
+const typeLabel = v => ({100:t('type_login'),101:t('type_chat'),102:t('type_trade'),103:t('type_sell')}[v] || v);
+const left = s => s > 20*365*86400 - 86400*30 ? t('forever') : (s > 86400 ? (s/86400).toFixed(1)+t('unit_d') : (s/3600).toFixed(1)+t('unit_h'));
+function msg(txt, err) { $('msg').innerHTML = `<span class="${err?'err':'ok'}">${esc(txt)}</span>`; }
 async function post(url, body) {
   const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{})});
   const j = await r.json().catch(() => ({error: r.statusText}));
@@ -118,38 +316,39 @@ async function load() {
   try { const r = await fetch('/api/ops/state'); j = await r.json(); if (!r.ok) throw new Error(j.error); }
   catch (e) { msg(e.message, true); return; }
   const f = j.forbid;
-  $('fState').innerHTML = kv([['DB', f.db_connected ? 'підключена' : 'немає'], ['завантажено з DB', f.loaded_at || '—'], ['акаунтів', f.loaded_acc], ['ролей', f.loaded_roles]]) + (f.load_error ? `<div class="err">${esc(f.load_error)}</div>` : '');
+  $('fState').innerHTML = kv([['DB', f.db_connected ? t('db_connected') : t('db_none')], [t('kv_loaded_db'), f.loaded_at || '—'], [t('kv_accounts'), f.loaded_acc], [t('kv_roles'), f.loaded_roles]]) + (f.load_error ? `<div class="err">${esc(f.load_error)}</div>` : '');
   const rows = f.accounts || [];
-  $('fList').innerHTML = rows.length ? '<div class="scroll"><table><thead><tr><th>Акаунт</th><th>Тип</th><th>Залишилось</th><th>Причина</th></tr></thead><tbody>' +
-    rows.map(r => `<tr><td>${esc(r.account)}</td><td>${esc(types[r.type]||r.type)}</td><td>${left(r.left)}</td><td>${esc(r.reason)}</td></tr>`).join('') + '</tbody></table></div>' : '<p class="muted">Активних банів акаунтів немає.</p>';
-  $('cashCur').textContent = f.cash_sell >= 0 ? 'зараз: ' + f.cash_sell : '(не змінювали з панелі)';
+  $('fList').innerHTML = rows.length ? `<div class="scroll"><table><thead><tr><th>${esc(t('th_account'))}</th><th>${esc(t('th_type'))}</th><th>${esc(t('th_left'))}</th><th>${esc(t('th_reason'))}</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td>${esc(r.account)}</td><td>${esc(typeLabel(r.type))}</td><td>${left(r.left)}</td><td>${esc(r.reason)}</td></tr>`).join('') + '</tbody></table></div>' : `<p class="muted">${esc(t('no_bans'))}</p>`;
+  $('cashCur').textContent = f.cash_sell >= 0 ? t('cash_cur') + f.cash_sell : t('cash_unchanged');
   const m = j.wsmail;
-  $('mState').innerHTML = m.started ? kv([['стан', m.running ? (m.stopping ? 'зупиняється' : 'йде') : (m.stopped ? 'зупинено' : 'завершено')], ['лист', m.title], ['почато', m.started], ['завершено', m.finished || '—'], ['доставлено', m.sent], ['сповіщено онлайн', m.notified], ['сторінок', m.pages]]) + (m.error ? `<div class="err">${esc(m.error)}</div>` : '') : '<p class="muted">Розсилок ще не було.</p>';
+  $('mState').innerHTML = m.started ? kv([[t('kv_state'), m.running ? (m.stopping ? t('st_stopping') : t('st_running')) : (m.stopped ? t('st_stopped') : t('st_done'))], [t('kv_mail'), m.title], [t('kv_started'), m.started], [t('kv_finished'), m.finished || '—'], [t('kv_sent'), m.sent], [t('kv_notified'), m.notified], [t('kv_pages'), m.pages]]) + (m.error ? `<div class="err">${esc(m.error)}</div>` : '') : `<p class="muted">${esc(t('no_wsmail'))}</p>`;
   const b = j.background;
-  $('bState').innerHTML = kv([['видалення ролей: останній прохід', b.role_delete_last_run || '—'], ['до видалення', b.role_delete_due], ['видалено', b.roles_deleted], ['записів видалених', b.deleted_role_records], ['записів перейменувань', b.renamed_role_records], ['червоні конверти в черзі', b.redpacket_queue], ['видалено з DB', b.redpackets_deleted]]) + (b.role_delete_error ? `<div class="err">${esc(b.role_delete_error)}</div>` : '');
+  $('bState').innerHTML = kv([[t('kv_roledel_run'), b.role_delete_last_run || '—'], [t('kv_roledel_due'), b.role_delete_due], [t('kv_roledel_del'), b.roles_deleted], [t('kv_roledel_rec'), b.deleted_role_records], [t('kv_rename_rec'), b.renamed_role_records], [t('kv_rp_queue'), b.redpacket_queue], [t('kv_rp_del'), b.redpackets_deleted]]) + (b.role_delete_error ? `<div class="err">${esc(b.role_delete_error)}</div>` : '');
 }
 function forbid(remove) {
   const h = $('fHours').value.trim();
   const seconds = remove ? 0 : (h === '' ? 20*365*86400 : Math.round(parseFloat(h) * 3600));
-  if (!remove && !(seconds > 0)) { msg('Вкажіть години', true); return; }
+  if (!remove && !(seconds > 0)) { msg(t('err_hours'), true); return; }
   post('/api/ops/forbid', {account: $('fAcc').value.trim(), type: +$('fType').value, seconds, reason: $('fReason').value})
-    .then(() => { msg(remove ? 'Бан знято' : 'Бан додано'); load(); }).catch(e => msg(e.message, true));
+    .then(() => { msg(remove ? t('msg_unbanned') : t('msg_banned')); load(); }).catch(e => msg(e.message, true));
 }
 $('fAdd').onclick = () => forbid(false);
 $('fDel').onclick = () => forbid(true);
-$('fReload').onclick = () => post('/api/ops/forbid/reload').then(() => { msg('Перечитано'); load(); }).catch(e => msg(e.message, true));
-$('cashSave').onclick = () => post('/api/ops/forbidinfo', {cash_sell: +$('cashSell').value || 0}).then(() => { msg('Збережено'); load(); }).catch(e => msg(e.message, true));
+$('fReload').onclick = () => post('/api/ops/forbid/reload').then(() => { msg(t('msg_reloaded')); load(); }).catch(e => msg(e.message, true));
+$('cashSave').onclick = () => post('/api/ops/forbidinfo', {cash_sell: +$('cashSell').value || 0}).then(() => { msg(t('msg_saved')); load(); }).catch(e => msg(e.message, true));
 const num = id => +$(id).value || 0;
 $('mSend').onclick = () => {
-  if (!confirm('Надіслати лист УСІМ ролям сервера?')) return;
+  if (!confirm(t('confirm_wsmail'))) return;
   post('/api/ops/wsmail', {title: $('mTitle').value, text: $('mText').value, sender: $('mSender').value, item_id: num('mItem'), item_count: num('mCount'),
     money: num('mMoney'), bindcash: num('mBind'), cash: num('mCash'), exp: num('mExp'), level_min: num('mLmin'), level_max: num('mLmax')})
-    .then(() => { msg('Розсилку почато'); load(); }).catch(e => msg(e.message, true));
+    .then(() => { msg(t('msg_wsmail_started')); load(); }).catch(e => msg(e.message, true));
 };
-$('mStop').onclick = () => post('/api/ops/wsmail/stop').then(j => { msg(j.stopping ? 'Зупиняється' : 'Розсилка не йде'); load(); }).catch(e => msg(e.message, true));
+$('mStop').onclick = () => post('/api/ops/wsmail/stop').then(j => { msg(j.stopping ? t('msg_wsmail_stopping') : t('msg_wsmail_idle')); load(); }).catch(e => msg(e.message, true));
 $('dSend').onclick = () => post('/api/ops/debug', {role_id: num('dRole'), cmd: num('dCmd'), context: $('dCtx').value})
   .then(j => { $('dOut').innerHTML = kv([['retcode', j.retcode], ['context', j.context]]); }).catch(e => msg(e.message, true));
 $('refresh').onclick = load;
+applyLang();
 load();
 setInterval(load, 5000);
 </script>
