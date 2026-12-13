@@ -1237,10 +1237,10 @@ func (s *Server) homeMaintainChange(p *PeerConn, body []byte) {
 		fail(ret)
 		return
 	}
-	defer m.unlockHouse(k)
 	var res uproto.DBHomeMaintainMoneyChangeRes
 	if s.homeDBCall(uproto.TypeDBHomeMaintainMoneyChange, &uproto.DBHomeMaintainMoneyChangeReq{Roleid: msg.Roleid, WorldId: k.world,
 		HouseId: k.id, Money: msg.Money, Vdata: msg.Vdata}, &res) != 0 {
+		m.unlockHouse(k)
 		fail(1)
 		return
 	}
@@ -1248,6 +1248,7 @@ func (s *Server) homeMaintainChange(p *PeerConn, body []byte) {
 	if res.Retcode == 0 {
 		m.applyMaintain(k, res.LastMaintainTime, res.LastSuccessTime, res.MaintainStatu, res.MaintainMoney, res.NextMaintainMoney)
 	}
+	m.unlockHouse(k)
 	_ = p.SendProto(uproto.TypeGHomeMaintainMoneyChangeRe, &uproto.GHomeMaintainMoneyChangeRe{Retcode: res.Retcode, Roleid: msg.Roleid, Money: msg.Money})
 }
 

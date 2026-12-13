@@ -90,6 +90,7 @@ type PendingLogin struct {
 	SwitchAuxData []byte
 	Flag          uint8
 	SrcClusterID  int32
+	CentralTeamID int64
 }
 
 const defaultOfflineWaitTTL = 20 * time.Second
@@ -1200,19 +1201,43 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 		}
 		s.acct.SetLoginExtras(sess.AccountID, msg.ChannelName, msg.DeviceModel, msg.Auth, msg.ExtraInfo)
 	}
+
+	var centralTeamID int64
+	if s.cfg.CentralCS && (msg.Flag == 1 || msg.Flag == 3) {
+		rt, state := s.lookupCentralLoginRoute(msg.Roleid)
+		switch state {
+		case routeClosed:
+			_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+				Result:     28,
+				Roleid:     msg.Roleid,
+				UclientSid: msg.UclientSid,
+				GateID:     msg.GateID,
+			})
+			return
+		case routeFound:
+			lineID = rt.LineID
+			msg.LoginType = rt.LoginType
+			msg.WorldTid = int32(rt.InstID)
+			centralTeamID = rt.TeamID
+			if centralTeamID > 0 {
+				msg.TeamID = centralTeamID
+			}
+		}
+	}
 	if msg.TeamID == 0 && s.teams != nil {
 		msg.TeamID = s.teams.TeamIDOf(msg.Roleid)
 	}
 
 	s.roles.SetPending(&PendingLogin{
-		RoleID:       msg.Roleid,
-		AccountID:    aid,
-		GateSID:      p.sid,
-		GateID:       msg.GateID,
-		UclientSid:   msg.UclientSid,
-		LineID:       lineID,
-		Flag:         msg.Flag,
-		SrcClusterID: srcCluster,
+		RoleID:        msg.Roleid,
+		AccountID:     aid,
+		GateSID:       p.sid,
+		GateID:        msg.GateID,
+		UclientSid:    msg.UclientSid,
+		LineID:        lineID,
+		Flag:          msg.Flag,
+		SrcClusterID:  srcCluster,
+		CentralTeamID: centralTeamID,
 	})
 
 	msg.LineID = lineID
@@ -1409,6 +1434,11 @@ func (s *Server) handlePlayerLoginRe(_ *PeerConn, lineID int32, body []byte) {
 			Prof:       msg.Prof,
 		})
 		s.acct.AttachRole(aid, gateSID, msg.UclientSid, msg.Roleid)
+		if hasPend && pend.CentralTeamID > 0 && s.teams != nil {
+			if online, ok := s.roles.GetOnline(msg.Roleid); ok {
+				s.teams.JoinCentralPlatformTeam(pend.CentralTeamID, online)
+			}
+		}
 		if sess := s.acct.Get(aid); sess != nil {
 			s.acct.mu.Lock()
 			sess.CrossFlag = 0
@@ -1502,8 +1532,11 @@ func (s *Server) finalizeRoleOfflineCore(online *OnlineRole, reason int32, markP
 	if s.chaosMaze != nil {
 		s.chaosMaze.OnPlayerLogout(online.RoleID)
 	}
-	if s.cfg.CentralCS && s.cross != nil {
-		s.cross.OnCrossDisconnect(online.RoleID, aid)
+	if s.cfg.CentralCS {
+		s.campInstDecRole(online.RoleID)
+		if s.cross != nil {
+			s.cross.OnCrossDisconnect(online.RoleID, aid)
+		}
 	}
 	s.lines.AddPlayer(online.LineID, -1)
 	sent := false
@@ -1648,8 +1681,11 @@ func (s *Server) handlePlayerLogoutFromLine(p *PeerConn, body []byte) {
 		if s.platform != nil {
 			s.platform.OnPlayerLogout(msg.Roleid, online.AccountID)
 		}
-		if s.cfg.CentralCS && s.cross != nil {
-			s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID)
+		if s.cfg.CentralCS {
+			s.campInstDecRole(msg.Roleid)
+			if s.cross != nil {
+				s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID)
+			}
 		}
 		s.lines.AddPlayer(online.LineID, -1)
 		if len(online.AccountID) > 0 {
@@ -1719,8 +1755,11 @@ func (s *Server) handleDisconnectPlayerFromLine(p *PeerConn, body []byte) {
 		if s.platform != nil {
 			s.platform.OnPlayerLogout(msg.Roleid, online.AccountID)
 		}
-		if s.cfg.CentralCS && s.cross != nil {
-			s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID)
+		if s.cfg.CentralCS {
+			s.campInstDecRole(msg.Roleid)
+			if s.cross != nil {
+				s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID)
+			}
 		}
 		s.lines.AddPlayer(online.LineID, -1)
 		if len(online.AccountID) > 0 {
@@ -1930,6 +1969,8 @@ func (s *Server) onLineDisconnectedCleanup(lineID int32) {
 	if s.insts != nil {
 		s.insts.RemoveLine(lineID)
 	}
+	s.centralOnLineDisconnect(lineID)
+	s.campInstOnLineDisconnect(lineID)
 	if s.chaosMaze != nil {
 		s.chaosMaze.RemoveLine(lineID)
 	}

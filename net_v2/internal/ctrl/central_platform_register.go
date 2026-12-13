@@ -2,7 +2,6 @@ package ctrl
 
 import (
 	"log"
-	"time"
 
 	"samnet/internal/uproto"
 )
@@ -141,11 +140,9 @@ func (m *PlatformManager) centralHandleRegister(p *PeerConn, body []byte) {
 		reply(errPlatformNoInstance, msg.Roleid)
 		return
 	}
-	if msg.PlatformType == PlatformTypeArena {
-		if templ, err := m.arenaTemplate(); err == nil && !templ.arenaOpen(time.Now()) {
-			reply(errArenaNotOpen, msg.Roleid)
-			return
-		}
+	if rc := m.checkCentralRegisterTemplate(msg.PlatformType, msg.TID); rc != 0 {
+		reply(rc, msg.Roleid)
+		return
 	}
 	if !crossRegPoolOK(msg.PlatformType, msg.PoolID) {
 		reply(errPlatformNoInstance, msg.Roleid)
@@ -154,6 +151,17 @@ func (m *PlatformManager) centralHandleRegister(p *PeerConn, body []byte) {
 	key := crossRegKey{msg.PlatformType, msg.TID, msg.PoolID}
 	m.mu.Lock()
 	m.creg.init()
+	queuedCount := 0
+	for _, list := range m.creg.queues {
+		for _, qt := range list {
+			queuedCount += len(qt.members)
+		}
+	}
+	if queuedCount+len(members) > m.srv.centralInstMgr().maxQueueSize() {
+		m.mu.Unlock()
+		reply(errPlatformQueueFull, msg.Roleid)
+		return
+	}
 	for _, mem := range members {
 		if _, ok := m.creg.roles[mem.Roleid]; ok || m.roleWaitTeam[mem.Roleid] != 0 {
 			m.mu.Unlock()
@@ -429,4 +437,24 @@ func (m *PlatformManager) crossRegQueued(roleID int64) (crossRegKey, bool) {
 	m.creg.init()
 	k, ok := m.creg.roles[roleID]
 	return k, ok
+}
+
+// crossRegHandleAllAccepted consumes the central wait team when all members
+// accept and creates the central match instance before issuing ChangeCS.
+func (m *PlatformManager) crossRegHandleAllAccepted(waitID int64, members []uproto.PlatformMemberInfo) bool {
+	if !m.srv.cfg.CentralCS {
+		return false
+	}
+	m.mu.Lock()
+	m.creg.init()
+	w, ok := m.creg.waits[waitID]
+	if ok {
+		delete(m.creg.waits, waitID)
+	}
+	m.mu.Unlock()
+	if !ok {
+		return false
+	}
+	go m.srv.centralCreateMatchInstance(w.key, w.teams, members)
+	return true
 }

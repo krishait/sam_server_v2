@@ -31,15 +31,14 @@ DB fixes (`handler`): `tower` table key = `difficulty<<16 + floor` (matching `ga
 | Homes: config | `ctrl/home_instance.go` | `HOME_CONFIG` by `house_id` (houses `> 19` use entry `-1`): in `GHouseInfoGet_Re`, `Tid` = config entry ID, `HouseType` = `landmark_type`; missing config → `485`. Without `data_base.bytes`, keeps legacy behavior |
 | Homes: entry/exit | `ctrl/home_instance.go` | `CommonCommand` 7 (`EnterHome`: access for owner / spouse / friends / guild / team / everyone via `access` bits, denial → `CC 7` back; instance `tid 9608` `from 3`, world type `7` on the opening line; entry `PlayerChangeLine` reason `25`), 8 (pre-close), 9 (close → `CC 6` with flag `1/0`), `InstanceDestroy` cleans up instance |
 
-## Central server: 3v3 arena, battlefield, chaos war (2026-12-08)
+## Central server: 3v3 arena, battlefield, chaos war, and camp instances (2026-12-13)
 
-`ctrl/central_platform_register.go`. Previously, Go `ctrl` in `centralcs` mode silently dropped `PlatformRegister` sent by clusters for platforms `1/2/3`, so those modes only worked with C++ central server. Now the Go central server behaves like original `ArenaManager` / `BattleManager` / `ChaosWarManager::PlayerRegister`:
+`ctrl/central_platform_register.go`, `ctrl/central_instances.go`, `ctrl/central_camp_instance.go`. Go `ctrl` in `centralcs` mode now supports the full central queue and instance lifecycle (matching original `ArenaManager` / `BattleManager` / `ChaosWarManager` / `CampInstanceManager`):
 
-- validates: arena outside `ARENA_CONFIG` hours → `390`; pool out of bounds (battlefield / chaos `1..6`, arena `1..288`) → `116`; any member already queued or awaiting invite → `118`;
-- enqueues the whole party (`TeamJoin` / `AddTeam`) and replies `PlatformRegister_Re` `0` to the cluster;
-- when enough teams accumulate (arena `2 × 3`, battlefield `2 × battle_member_count`, chaos `chaos_war_member_count`), groups full parties in queue order and sends invitations; normal flow follows: everyone accepts → `ChangeCS` to central;
-- decline: the declining player's party leaves the queue (`PlatformDeQueueNotify` to its cluster), remaining parties return to the front of the queue;
-- `PlatformPlayerLeave` → `PlatformCancel_Re` to each party member (cluster forwards to client); logout, disbanding, or cluster disconnect removes the party.
+- registration & templates (`DYNAMIC_INSTANCE_CONFIG` types `7`/`8` and `tid 13807`, `BaseDataTm::JudgeTimeDate` modes `0..4`): checks opening hours (`390`), pool bounds (`116`), duplicate registration (`118`), weekdays (`125`), and queue capacity (`119`); falls back cleanly in tests when `data_base.bytes` or `ARENA_CONFIG` is absent;
+- matching & instance creation: once all players accept, central creates the instance on a local `gs` via `InstanceCreate` RPC (`From=1`, `WorldType` `4` arena 3v3 / `5` battlefield / `6` chaos war) before issuing `ChangeCS(flag=1)` and assigning platform teams; returns players home (`ChangeCS(flag=2)`) on `InstanceDestroy` / `InstanceStatusSync(0)` or line disconnect;
+- central login routing (`PlayerLogin` for `Flag 1/3`): sets `LoginType` (`6` arena with auto team join via `CentralTeamID`, `12` battlefield, `23` chaos war, `28` camp), `WorldTid = instID`, `LineID = instLine`, or `Result = 28` if the assigned instance already closed;
+- cross-server camp (`CampInstanceManager` in `ctrl/central_camp_instance.go`): `CAMP_BATTLE_CONFIG`, `IsOpenTime` (`538`), duplicate enter (`541`), layer split at `level > 69`, fight-value ratio & player cap (`IsLimit`), `InstanceCreate` (`From=4, PlatformType=10, WorldType=9, TID=10604` with `DataWrapper` `Param`), fixed double-`ChangeCS` in `HandlePlayerEnterCamp`, return home on `NotifyCampStatus(2)`, and load-balance cleanup (`DecLoadBalanceInfo`) on logout / `InstanceLeave` / line disconnect.
 
 ```
 [TeamPlatform]
@@ -47,7 +46,7 @@ battle_member_count = 10
 chaos_war_member_count = 10
 ```
 
-Defaults to `10` and `10` if omitted. Not ported: central instance templates (battlefield / chaos opening hours, weekdays `125`, queue cap `119`) and creating the instance itself on the central `gs` with original parameters; production still uses the C++ battle server.
+Defaults to `10` and `10` if omitted. Production battle server remains C++.
 
 ## Home system, part 1 (2026-12-07): house economy
 

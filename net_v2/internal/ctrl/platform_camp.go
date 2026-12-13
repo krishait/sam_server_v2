@@ -767,6 +767,9 @@ func (m *PlatformManager) HandleTeamInviteRe(body []byte) {
 	}
 
 	if allAccepted {
+		if m.crossRegHandleAllAccepted(wt.WaitTeamID, members) {
+			return
+		}
 		for _, mm := range members {
 			if mm.ClusterID != 0 && mm.ClusterID != m.srv.cfg.ClusterID && m.srv.cross != nil {
 				m.srv.cross.InitiateChangeCS(mm.Roleid, 1, wt.PlatformType, mm.ClusterID)
@@ -1710,7 +1713,7 @@ func (c *CampManager) HandleGGetAllCampScore(p *PeerConn, body []byte) {
 }
 
 // HandleNotifyCampStatus tracks active battleground line/instance status (1119).
-func (c *CampManager) HandleNotifyCampStatus(body []byte) {
+func (c *CampManager) HandleNotifyCampStatus(p *PeerConn, body []byte) {
 	var msg uproto.NotifyCampStatus
 	if decodeProto(body, &msg) != nil {
 		return
@@ -1722,6 +1725,7 @@ func (c *CampManager) HandleNotifyCampStatus(body []byte) {
 		InstID: msg.InstID,
 	}
 	c.mu.Unlock()
+	c.srv.campInstNotifyStatus(p, &msg)
 }
 
 // HandleGetCampRoleRank answers Gate GetCampRoleRank (1115) with GetCampRoleRank_Re (1116).
@@ -1837,17 +1841,9 @@ func (c *CampManager) HandlePlayerEnterCamp(p *PeerConn, body []byte) {
 		return
 	}
 
-	ok := c.srv.cross != nil && c.srv.cross.InitiateChangeCS(msg.Roleid, 1, 5, msg.ClusterID)
-	rc := int32(0)
-	if !ok {
-		rc = -1
-	}
-	if p != nil {
-		_ = p.SendProto(uproto.TypePlayerEnterCampRe, &uproto.PlayerEnterCampRe{
-			Retcode:   rc,
-			Roleid:    msg.Roleid,
-			ClusterID: msg.ClusterID,
-		})
+	if c.srv.cfg.CentralCS {
+		c.srv.campInstHandleEnter(p, &msg)
+		return
 	}
 }
 

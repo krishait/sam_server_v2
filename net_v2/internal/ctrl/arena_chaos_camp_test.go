@@ -475,17 +475,26 @@ func TestCampCrossServerJoinAndSync(t *testing.T) {
 	}
 
 	// g2c_enter_camp_instance (CommonCommand 20 {p1_64 role, p1 camp}) goes to the
-	// central as PlayerEnterCamp; its PlayerEnterCamp_Re comes back to the gate.
+	// central as PlayerEnterCamp; central creates the camp instance on cross.line,
+	// replies with PlayerEnterCamp_Re, and home sends PlayerChangeCS {flag 1, platform 10}.
+	doneCampCreate := make(chan struct{})
+	go func() {
+		defer close(doneCampCreate)
+		fr := waitProtoMatching(t, cross.line, uproto.TypeInstanceCreate, func(b []byte) bool {
+			return len(b) > 4
+		})
+		xid := uint32(fr.payload[0])<<24 | uint32(fr.payload[1])<<16 | uint32(fr.payload[2])<<8 | uint32(fr.payload[3])
+		_ = cross.line.pc.SendRPCResponse(uproto.TypeInstanceCreate, xid, &uproto.InstanceCreateRes{Retcode: 0, InstanceID: 9101})
+	}()
 	_ = home.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdEnterCampInst, P1_64: leaderID, P1: 2})
+	<-doneCampCreate
 	fr = waitCrossProto(t, home.gate, uproto.TypePlayerEnterCampRe)
 	var ecRe uproto.PlayerEnterCampRe
-	if err := decodeProto(fr.payload, &ecRe); err != nil || ecRe.Roleid != leaderID {
+	if err := decodeProto(fr.payload, &ecRe); err != nil || ecRe.Roleid != leaderID || ecRe.Retcode != 0 {
 		t.Fatalf("PlayerEnterCamp_Re = %+v err=%v", ecRe, err)
 	}
-	if ecRe.Retcode == 0 { // success -> PlayerChangeCS {flag 1, platform 10} to the player's line
-		_ = waitProtoMatching(t, home.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
-			var m uproto.PlayerChangeCS
-			return decodeProto(b, &m) == nil && m.Roleid == leaderID && m.Flag == 1 && m.PlatformType == campPlatformType
-		})
-	}
+	_ = waitProtoMatching(t, home.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+		var m uproto.PlayerChangeCS
+		return decodeProto(b, &m) == nil && m.Roleid == leaderID && m.Flag == 1 && m.PlatformType == campPlatformType
+	})
 }

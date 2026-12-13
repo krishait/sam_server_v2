@@ -1,0 +1,584 @@
+package ctrl
+
+import (
+	"encoding/binary"
+	"log"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"samnet/internal/gamedata"
+	"samnet/internal/uproto"
+)
+
+// central_instances.go implements centralcs=1 (`cross`) server-side instance
+// management for Arena 3v3 (platform 1, world type 4), Battlefield (platform 2,
+// world type 5), and Chaos War (platform 3, world type 6), matching the original
+// C++ ctrl (`ArenaInstance`/`BattleInstance`/`ChaosWarInstance` +
+// `InstanceManager::OnBattle/ChaosWarInstanceCreate` + `PlayerLogin::DoLogin`).
+
+const (
+	errPlatformQueueFull int32 = 0x77 // 119
+	defaultCentralMaxQ         = 131072
+
+	instWorldTypeArena    int32 = 4
+	instWorldTypeBattle   int32 = 5
+	instWorldTypeChaosWar int32 = 6
+
+	loginTypeArena    uint8 = 6
+	loginTypeBattle   uint8 = 12
+	loginTypeChaosWar uint8 = 23
+	loginTypeCamp     uint8 = 28
+
+	centralClosedRoleTTL = 5 * time.Minute
+)
+
+type baseDataTm struct {
+	Year  int32
+	Month int32
+	Day   int32
+	Hour  int32
+	Min   int32
+	Wday  int32
+}
+
+type dynamicOpenSlot struct {
+	OpenTimeType int32
+	Start        baseDataTm
+	End          baseDataTm
+}
+
+type centralInstTemplate struct {
+	TID       int32
+	InstType  int32 // DYNAMIC_INSTANCE_CONFIG type (7=battle, 8=chaos war, 13=special battle)
+	OpenSlots []dynamicOpenSlot
+}
+
+type centralPlatformTemplates struct {
+	mu     sync.RWMutex
+	loaded bool
+	battle map[int32]centralInstTemplate
+	chaos  map[int32]centralInstTemplate
+}
+
+type centralRoleRoute struct {
+	PlatformType int32
+	TID          int32
+	LineID       int32
+	InstID       uint32
+	TeamID       int64
+	SrcClusterID int32
+	LoginType    uint8
+}
+
+type centralActiveMatch struct {
+	PlatformType int32
+	TID          int32
+	LineID       int32
+	InstID       uint32
+	TeamID1      int64
+	TeamID2      int64
+	Roles        map[int64]centralRoleRoute
+}
+
+type centralInstManager struct {
+	srv *Server
+
+	nextBattleID atomic.Int64
+	nextChaosID  atomic.Int64
+	nowFn        func() time.Time
+	maxQueue     atomic.Int32
+
+	templOnce sync.Once
+	templs    centralPlatformTemplates
+
+	mu          sync.RWMutex
+	byInst      map[uint32]*centralActiveMatch
+	byRole      map[int64]centralRoleRoute
+	closedRoles map[int64]time.Time
+}
+
+func newCentralInstManager(srv *Server) *centralInstManager {
+	return &centralInstManager{
+		srv:         srv,
+		nowFn:       time.Now,
+		byInst:      make(map[uint32]*centralActiveMatch),
+		byRole:      make(map[int64]centralRoleRoute),
+		closedRoles: make(map[int64]time.Time),
+	}
+}
+
+func (s *Server) centralInstMgr() *centralInstManager {
+	s.centralInstOnce.Do(func() {
+		s.centralInst = newCentralInstManager(s)
+	})
+	return s.centralInst
+}
+
+func (cm *centralInstManager) now() time.Time {
+	if cm.nowFn != nil {
+		return cm.nowFn()
+	}
+	return time.Now()
+}
+
+func (cm *centralInstManager) maxQueueSize() int {
+	if v := cm.maxQueue.Load(); v > 0 {
+		return int(v)
+	}
+	return defaultCentralMaxQ
+}
+
+func (cm *centralInstManager) templates() (loaded bool, battle, chaos map[int32]centralInstTemplate) {
+	cm.templOnce.Do(func() {
+		if cm.srv == nil || cm.srv.cfg.BaseDataPath == "" {
+			return
+		}
+		el, err := cm.srv.elements()
+		if err != nil {
+			return
+		}
+		bMap, cMap := loadCentralPlatformTemplates(el)
+		cm.templs.mu.Lock()
+		cm.templs.loaded = true
+		cm.templs.battle = bMap
+		cm.templs.chaos = cMap
+		cm.templs.mu.Unlock()
+		log.Printf("ctrl[central-platform] loaded templates battle=%d chaos=%d", len(bMap), len(cMap))
+	})
+	cm.templs.mu.RLock()
+	defer cm.templs.mu.RUnlock()
+	return cm.templs.loaded, cm.templs.battle, cm.templs.chaos
+}
+
+// setTestTemplates injects synthetic central templates for unit tests.
+func (cm *centralInstManager) setTestTemplates(battle, chaos map[int32]centralInstTemplate) {
+	cm.templOnce.Do(func() {})
+	cm.templs.mu.Lock()
+	cm.templs.loaded = true
+	cm.templs.battle = battle
+	cm.templs.chaos = chaos
+	cm.templs.mu.Unlock()
+}
+
+func readBaseDataTm(raw []byte) baseDataTm {
+	if len(raw) < 24 {
+		return baseDataTm{}
+	}
+	return baseDataTm{
+		Year:  int32(binary.LittleEndian.Uint32(raw[0:])),
+		Month: int32(binary.LittleEndian.Uint32(raw[4:])),
+		Day:   int32(binary.LittleEndian.Uint32(raw[8:])),
+		Hour:  int32(binary.LittleEndian.Uint32(raw[12:])),
+		Min:   int32(binary.LittleEndian.Uint32(raw[16:])),
+		Wday:  int32(binary.LittleEndian.Uint32(raw[20:])),
+	}
+}
+
+// loadCentralPlatformTemplates parses DYNAMIC_INSTANCE_CONFIG open_time slots
+// (4 slots at raw offset 444, stride 52 bytes: +0 open_time_type, +4 start
+// BaseDataTm, +28 end BaseDataTm) for Battlefield (type 7 / tid 13807) and
+// Chaos War (type 8).
+func loadCentralPlatformTemplates(el *gamedata.Elements) (battle, chaos map[int32]centralInstTemplate) {
+	battle = make(map[int32]centralInstTemplate)
+	chaos = make(map[int32]centralInstTemplate)
+	eachRecord(el, "DYNAMIC_INSTANCE_CONFIG", func(r *gamedata.Record) {
+		if len(r.Raw) < 12 {
+			return
+		}
+		typ := int32(binary.LittleEndian.Uint32(r.Raw[8:]))
+		tid := int32(r.ID)
+		if typ != 7 && typ != 8 && tid != 13807 {
+			return
+		}
+		t := centralInstTemplate{TID: tid, InstType: typ}
+		const openTimeBase = 444
+		const openSlotStride = 52
+		for slot := 0; slot < 4; slot++ {
+			off := openTimeBase + slot*openSlotStride
+			if off+openSlotStride > len(r.Raw) {
+				break
+			}
+			ott := int32(binary.LittleEndian.Uint32(r.Raw[off:]))
+			if ott <= 0 {
+				continue
+			}
+			t.OpenSlots = append(t.OpenSlots, dynamicOpenSlot{
+				OpenTimeType: ott,
+				Start:        readBaseDataTm(r.Raw[off+4:]),
+				End:          readBaseDataTm(r.Raw[off+28:]),
+			})
+		}
+		if typ == 8 {
+			chaos[tid] = t
+		} else {
+			battle[tid] = t
+		}
+	})
+	return battle, chaos
+}
+
+func (t centralInstTemplate) isOpen(now time.Time) bool {
+	if len(t.OpenSlots) == 0 {
+		return true
+	}
+	for _, slot := range t.OpenSlots {
+		if judgeTimeDate(slot.Start, slot.End, now, slot.OpenTimeType) {
+			return true
+		}
+	}
+	return false
+}
+
+// judgeTimeDate mirrors BaseDataTm::JudgeTimeDate for open_time_type 0..4:
+//   - <= 0: always open
+//   - 1: absolute date/time range [start, end]
+//   - 2: monthly (day, hour, min)
+//   - 3: weekly (wday 0..6, hour, min)
+//   - 4: daily (hour, min)
+func judgeTimeDate(start, end baseDataTm, now time.Time, openType int32) bool {
+	if openType <= 0 {
+		return true
+	}
+	switch openType {
+	case 1:
+		s := time.Date(int(start.Year), time.Month(start.Month), int(start.Day), int(start.Hour), int(start.Min), 0, 0, now.Location())
+		e := time.Date(int(end.Year), time.Month(end.Month), int(end.Day), int(end.Hour), int(end.Min), 59, 0, now.Location())
+		return !now.Before(s) && !now.After(e)
+	case 2:
+		cur := now.Day()*1440 + now.Hour()*60 + now.Minute()
+		s := int(start.Day)*1440 + int(start.Hour)*60 + int(start.Min)
+		e := int(end.Day)*1440 + int(end.Hour)*60 + int(end.Min)
+		if s <= e {
+			return cur >= s && cur <= e
+		}
+		return cur >= s || cur <= e
+	case 3:
+		cur := int(now.Weekday())*1440 + now.Hour()*60 + now.Minute()
+		s := int(start.Wday)*1440 + int(start.Hour)*60 + int(start.Min)
+		e := int(end.Wday)*1440 + int(end.Hour)*60 + int(end.Min)
+		if s <= e {
+			return cur >= s && cur <= e
+		}
+		return cur >= s || cur <= e
+	case 4:
+		cur := now.Hour()*60 + now.Minute()
+		s := int(start.Hour)*60 + int(start.Min)
+		e := int(end.Hour)*60 + int(end.Min)
+		if s <= e {
+			return cur >= s && cur <= e
+		}
+		return cur >= s || cur <= e
+	default:
+		return true
+	}
+}
+
+func (m *PlatformManager) checkCentralRegisterTemplate(platformType, tid int32) int32 {
+	if platformType == PlatformTypeArena {
+		if templ, err := m.arenaTemplate(); err == nil && !templ.arenaOpen(m.srv.centralInstMgr().now()) {
+			return errArenaNotOpen
+		}
+		return 0
+	}
+	cm := m.srv.centralInstMgr()
+	loaded, bMap, cMap := cm.templates()
+	if !loaded {
+		return 0
+	}
+	var tmpl centralInstTemplate
+	var ok bool
+	if platformType == PlatformTypeChaosWar {
+		tmpl, ok = cMap[tid]
+	} else {
+		tmpl, ok = bMap[tid]
+	}
+	if !ok {
+		return errPlatformNoInstance
+	}
+	if !tmpl.isOpen(cm.now()) {
+		return errArenaNotOpen
+	}
+	return 0
+}
+
+func toInstanceRoles(members []uproto.PlatformMemberInfo) []uproto.InstanceRoleInfo {
+	out := make([]uproto.InstanceRoleInfo, 0, len(members))
+	for _, m := range members {
+		out = append(out, uproto.InstanceRoleInfo{
+			Accountid:      append([]byte(nil), m.Accountid...),
+			Roleid:         m.Roleid,
+			Name:           append([]byte(nil), m.Name...),
+			Level:          m.Level,
+			Prof:           m.Prof,
+			Gender:         m.Gender,
+			SrcClusterID:   m.ClusterID,
+			RandomRegister: m.RandomRegister,
+		})
+	}
+	return out
+}
+
+func splitCentralTeams(platformType int32, teams []*crossRegTeam, members []uproto.PlatformMemberInfo) (side1, side2 []uproto.PlatformMemberInfo) {
+	if platformType == PlatformTypeChaosWar || len(members) <= 1 {
+		return members, nil
+	}
+	half := len(members) / 2
+	for i, t := range teams {
+		if len(side1)+len(t.members) <= half && i < len(teams)-1 {
+			side1 = append(side1, t.members...)
+		} else {
+			side2 = append(side2, t.members...)
+		}
+	}
+	if len(side1) != half || len(side2) != len(members)-half {
+		return members[:half], members[half:]
+	}
+	return side1, side2
+}
+
+func (s *Server) centralCreateMatchInstance(key crossRegKey, teams []*crossRegTeam, members []uproto.PlatformMemberInfo) {
+	if len(members) == 0 {
+		return
+	}
+	lineID, worldTid := s.insts.PickHostLine(key.TID, s.lines)
+	peer := s.lines.PeerForLine(lineID)
+	if lineID <= 0 || peer == nil {
+		log.Printf("ctrl[central-inst] create skipped: no host line for type=%d tid=%d", key.PlatformType, key.TID)
+		return
+	}
+
+	cm := s.centralInstMgr()
+	side1, side2 := splitCentralTeams(key.PlatformType, teams, members)
+
+	var req uproto.InstanceCreateReq
+	var teamID1, teamID2 int64
+	var loginType uint8
+	switch key.PlatformType {
+	case PlatformTypeArena:
+		loginType = loginTypeArena
+		if s.teams != nil {
+			teamID1 = s.teams.CreatePlatformTeam(side1)
+			teamID2 = s.teams.CreatePlatformTeam(side2)
+		}
+		req = uproto.InstanceCreateReq{
+			From:         1,
+			PlatformType: PlatformTypeArena,
+			WorldType:    instWorldTypeArena,
+			TID:          key.TID,
+			CreatorID:    0,
+			TeamID:       teamID1,
+			RoleList:     toInstanceRoles(side1),
+			TeamID2:      teamID2,
+			RoleList2:    toInstanceRoles(side2),
+		}
+	case PlatformTypeBattle:
+		loginType = loginTypeBattle
+		bid := cm.nextBattleID.Add(1)
+		req = uproto.InstanceCreateReq{
+			From:         1,
+			PlatformType: PlatformTypeBattle,
+			WorldType:    instWorldTypeBattle,
+			TID:          key.TID,
+			CreatorID:    bid,
+			RoleList:     toInstanceRoles(side1),
+			RoleList2:    toInstanceRoles(side2),
+		}
+	case PlatformTypeChaosWar:
+		loginType = loginTypeChaosWar
+		cid := cm.nextChaosID.Add(1)
+		req = uproto.InstanceCreateReq{
+			From:         1,
+			PlatformType: PlatformTypeChaosWar,
+			WorldType:    instWorldTypeChaosWar,
+			TID:          key.TID,
+			CreatorID:    cid,
+			RoleList:     toInstanceRoles(side1),
+		}
+	default:
+		return
+	}
+
+	resBytes, err := peer.CallRPCSync(uproto.TypeInstanceCreate, &req, 10*time.Second)
+	var res uproto.InstanceCreateRes
+	if err != nil || decodeProto(resBytes, &res) != nil || res.Retcode != 0 || res.InstanceID == 0 {
+		if key.PlatformType == PlatformTypeArena && s.teams != nil {
+			s.teams.DropPlatformTeam(teamID1)
+			s.teams.DropPlatformTeam(teamID2)
+		}
+		log.Printf("ctrl[central-inst] InstanceCreate failed type=%d tid=%d line=%d ret=%d err=%v",
+			key.PlatformType, key.TID, lineID, res.Retcode, err)
+		return
+	}
+
+	if worldTid <= 0 {
+		worldTid = key.TID
+	}
+	s.insts.PutActive(&activeInstance{
+		instanceID: res.InstanceID,
+		tid:        key.TID,
+		worldTid:   worldTid,
+		worldType:  req.WorldType,
+		lineID:     lineID,
+		creatorID:  req.CreatorID,
+		teamID:     teamID1,
+	})
+	if key.PlatformType == PlatformTypeArena && s.teams != nil {
+		s.teams.SetPlatformInstance(teamID1, lineID, res.InstanceID, key.TID)
+		s.teams.SetPlatformInstance(teamID2, lineID, res.InstanceID, key.TID)
+	}
+
+	side1Set := make(map[int64]bool, len(side1))
+	for _, m := range side1 {
+		side1Set[m.Roleid] = true
+	}
+	match := &centralActiveMatch{
+		PlatformType: key.PlatformType,
+		TID:          key.TID,
+		LineID:       lineID,
+		InstID:       res.InstanceID,
+		TeamID1:      teamID1,
+		TeamID2:      teamID2,
+		Roles:        make(map[int64]centralRoleRoute, len(members)),
+	}
+	cm.mu.Lock()
+	for _, mem := range members {
+		var tidForRole int64
+		if key.PlatformType == PlatformTypeArena {
+			if side1Set[mem.Roleid] {
+				tidForRole = teamID1
+			} else {
+				tidForRole = teamID2
+			}
+		}
+		rt := centralRoleRoute{
+			PlatformType: key.PlatformType,
+			TID:          key.TID,
+			LineID:       lineID,
+			InstID:       res.InstanceID,
+			TeamID:       tidForRole,
+			SrcClusterID: mem.ClusterID,
+			LoginType:    loginType,
+		}
+		match.Roles[mem.Roleid] = rt
+		cm.byRole[mem.Roleid] = rt
+		delete(cm.closedRoles, mem.Roleid)
+	}
+	cm.byInst[res.InstanceID] = match
+	cm.mu.Unlock()
+
+	log.Printf("ctrl[central-inst] created type=%d tid=%d inst=%d line=%d roles=%d",
+		key.PlatformType, key.TID, res.InstanceID, lineID, len(members))
+
+	for _, mem := range members {
+		if mem.ClusterID != 0 && mem.ClusterID != s.cfg.ClusterID && s.cross != nil {
+			s.cross.InitiateChangeCS(mem.Roleid, 1, key.PlatformType, mem.ClusterID)
+		}
+	}
+}
+
+func (s *Server) centralOnInstanceClosed(instID uint32) {
+	if !s.cfg.CentralCS || instID == 0 || s.centralInst == nil {
+		return
+	}
+	cm := s.centralInst
+	cm.mu.Lock()
+	match := cm.byInst[instID]
+	if match != nil {
+		delete(cm.byInst, instID)
+		for rid := range match.Roles {
+			if cur, ok := cm.byRole[rid]; ok && cur.InstID == instID {
+				delete(cm.byRole, rid)
+			}
+			if _, on := s.roles.GetOnline(rid); !on {
+				cm.closedRoles[rid] = cm.now()
+			}
+		}
+	}
+	cm.mu.Unlock()
+
+	if match == nil {
+		return
+	}
+	if match.PlatformType == PlatformTypeArena && s.teams != nil {
+		if match.TeamID1 > 0 {
+			s.teams.SetTeamType(match.TeamID1, 0)
+		}
+		if match.TeamID2 > 0 {
+			s.teams.SetTeamType(match.TeamID2, 0)
+		}
+	}
+	if (match.PlatformType == PlatformTypeBattle || match.PlatformType == PlatformTypeChaosWar) && s.cross != nil {
+		for rid, rt := range match.Roles {
+			if _, ok := s.roles.GetOnline(rid); ok {
+				s.cross.InitiateChangeCS(rid, 2, match.PlatformType, rt.SrcClusterID)
+			}
+		}
+	}
+}
+
+func (s *Server) centralOnLineDisconnect(lineID int32) {
+	if !s.cfg.CentralCS || lineID <= 0 || s.centralInst == nil {
+		return
+	}
+	cm := s.centralInst
+	cm.mu.RLock()
+	var instIDs []uint32
+	for id, m := range cm.byInst {
+		if m.LineID == lineID {
+			instIDs = append(instIDs, id)
+		}
+	}
+	cm.mu.RUnlock()
+	for _, id := range instIDs {
+		s.centralOnInstanceClosed(id)
+	}
+}
+
+type centralLoginLookupState uint8
+
+const (
+	routeNone centralLoginLookupState = iota
+	routeFound
+	routeClosed
+)
+
+func (s *Server) lookupCentralLoginRoute(roleID int64) (centralRoleRoute, centralLoginLookupState) {
+	if !s.cfg.CentralCS {
+		return centralRoleRoute{}, routeNone
+	}
+	if s.centralInst != nil {
+		cm := s.centralInst
+		now := cm.now()
+		cm.mu.Lock()
+		for k, ts := range cm.closedRoles {
+			if now.Sub(ts) > centralClosedRoleTTL {
+				delete(cm.closedRoles, k)
+			}
+		}
+		rt, ok := cm.byRole[roleID]
+		closed := false
+		if !ok {
+			if _, hasClosed := cm.closedRoles[roleID]; hasClosed {
+				delete(cm.closedRoles, roleID)
+				closed = true
+			}
+		}
+		cm.mu.Unlock()
+		if ok && s.lines.HasLine(rt.LineID) {
+			return rt, routeFound
+		}
+		if closed || ok {
+			return centralRoleRoute{}, routeClosed
+		}
+	}
+	if s.campInst != nil {
+		if rt, state := s.campInst.lookupLoginRoute(roleID); state != routeNone {
+			if state == routeFound && !s.lines.HasLine(rt.LineID) {
+				return centralRoleRoute{}, routeClosed
+			}
+			return rt, state
+		}
+	}
+	return centralRoleRoute{}, routeNone
+}

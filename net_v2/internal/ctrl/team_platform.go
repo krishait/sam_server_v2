@@ -107,6 +107,26 @@ func (tm *TeamManager) OnPlatformInstanceCreate(teamID int64, lineID int32, inst
 	}
 }
 
+// SetPlatformInstance updates the hosted instance coordinates on an existing
+// platform team created for a central Arena match before players arrive.
+func (tm *TeamManager) SetPlatformInstance(teamID int64, lineID int32, instID uint32, tid int32) {
+	tm.mu.Lock()
+	if t := tm.teams[teamID]; t != nil {
+		t.InstLineID, t.InstID, t.InstTemplID = lineID, instID, tid
+	}
+	tm.mu.Unlock()
+}
+
+// JoinCentralPlatformTeam attaches a player arriving on centralcs=1 to their
+// pre-allocated Arena platform team on login without issuing PlayerChangeLine.
+func (tm *TeamManager) JoinCentralPlatformTeam(teamID int64, joiner *OnlineRole) {
+	if teamID <= 0 || joiner == nil {
+		return
+	}
+	tm.leaveForPlatform(joiner.RoleID, teamID)
+	tm.joinPlatformTeam(teamID, joiner)
+}
+
 // leaveForPlatform is TeamManager::OnLeave(role, old team, role, 3).
 func (tm *TeamManager) leaveForPlatform(roleID, platformTeam int64) {
 	tm.mu.Lock()

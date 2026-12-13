@@ -35,15 +35,14 @@ gamedb; раніше рекорди різних складностей пере
 | Будинки: конфіг | `ctrl/home_instance.go` | `HOME_CONFIG` за `house_id` (будинки > 19 беруть запис −1): у `GHouseInfoGet_Re` `Tid` = id запису, `HouseType` = `landmark_type`; немає конфігу → 485. Без `data_base.bytes` лишається стара поведінка |
 | Будинки: вхід/вихід | `ctrl/home_instance.go` | CommonCommand 7 (`EnterHome`: доступ власник / подружжя / друзі / гільдія / команда / всі за бітами `access`, відмова → CC 7 назад; інстанс tid 9608 `from 3`, тип світу 7 на лінії, що його відкриває; вхід `PlayerChangeLine` reason 25), 8 (попереднє закриття), 9 (закриття → CC 6 з прапором 1/0), `InstanceDestroy` прибирає інстанс |
 
-## Центральний сервер: арена 3v3, поле бою, війна хаосу (2026-12-08)
+## Центральний сервер: інстанси 3v3 / поля бою / війни хаосу / табору (2026-12-13)
 
-`ctrl/central_platform_register.go`. Раніше Go ctrl у режимі `centralcs` мовчки відкидав `PlatformRegister`, який кластери шлють для платформ 1/2/3, тож ці режими працювали лише з C++ центральним сервером. Тепер Go-центр (як `ArenaManager` / `BattleManager` / `ChaosWarManager::PlayerRegister` оригіналу):
+`ctrl/central_platform_register.go`, `ctrl/central_instances.go`, `ctrl/central_camp_instance.go`. Go `ctrl` у режимі `centralcs` тепер підтримує повний цикл центральної черги та інстансів (як `ArenaManager` / `BattleManager` / `ChaosWarManager` / `CampInstanceManager` оригіналу):
 
-- перевіряє: арена поза часом `ARENA_CONFIG` → 390; пул поза межами (поле бою / хаос 1..6, арена 1..288) → 116; хтось із членів уже в черзі чи чекає запрошення → 118;
-- ставить команду в чергу цілою (як `TeamJoin` / `AddTeam`) і відповідає кластеру `PlatformRegister_Re` 0;
-- коли набирається повний склад (арена 2 × 3, поле бою 2 × `battle_member_count`, хаос `chaos_war_member_count`), цілими командами за чергою збирає групу й шле запрошення; далі звичайний шлях: усі погодились → ChangeCS на центр;
-- відмова: команда того, хто відмовився, виходить з черги (`PlatformDeQueueNotify` її кластеру), решта повертаються на початок черги;
-- `PlatformPlayerLeave` → `PlatformCancel_Re` кожному з команди (кластер пересилає клієнту); вихід із гри, розпуск команди, відпадання кластера прибирають команду.
+- реєстрація й шаблони (`DYNAMIC_INSTANCE_CONFIG` типів `7`/`8` і `tid 13807`, `BaseDataTm::JudgeTimeDate` режимів `0..4`): перевірка часу відкриття (`390`), меж пулу (`116`), повторної реєстрації (`118`), днів тижня (`125`) та ліміту черги (`119`); без `data_base.bytes` або конфігу `ARENA_CONFIG` зберігається фолбек-режим тестів;
+- набір групи та інстанс: після прийняття всіма гравцями центр перед `ChangeCS(flag=1)` створює інстанс на локальній gs через RPC `InstanceCreate` (`From=1`, `WorldType` `4` арена 3v3 / `5` поле бою / `6` війна хаосу) і розставляє учасників у платформенні команди; при `InstanceDestroy` / `InstanceStatusSync(0)` або падінні лінії повертає гравців додому через `ChangeCS(flag=2)`;
+- логін на центр (`PlayerLogin` при `Flag 1/3`): виставляє `LoginType` (`6` арена з автодоєднанням команди за `CentralTeamID`, `12` поле бою, `23` війна хаосу, `28` табір), `WorldTid = instID`, `LineID = instLine`, або `Result = 28`, якщо призначений інстанс уже закрився;
+- міжсерверний табір (`CampInstanceManager` у `ctrl/central_camp_instance.go`): конфіг `CAMP_BATTLE_CONFIG`, `IsOpenTime` (`538`), повторний вхід (`541`), поділ на шари за `level > 69`, баланс БМ/кількості (`IsLimit`), `InstanceCreate` (`From=4, PlatformType=10, WorldType=9, TID=10604` із `DataWrapper` `Param`), виправлений подвійний `ChangeCS` у `HandlePlayerEnterCamp`, повернення додому по `NotifyCampStatus(2)` і зняття навантаження (`DecLoadBalanceInfo`) при виході/логауті/падінні лінії.
 
 ```
 [TeamPlatform]
@@ -51,7 +50,7 @@ battle_member_count = 10
 chaos_war_member_count = 10
 ```
 
-Без ключів — 10 і 10. Не перенесено: шаблони інстансів на центрі (час відкриття поля бою / хаосу, дні тижня 125, ліміт черги 119) і створення самого інстансу на gs центру з оригінальними параметрами; бойовий сервер на проді й далі C++.
+Без ключів — 10 і 10. Бойовий сервер на проді й далі C++.
 
 ## Садиба, частина 1 (2026-12-07): економіка будинків
 

@@ -822,6 +822,9 @@ func (s *Server) handleInstanceLeave(p *PeerConn, body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
+	if s.cfg.CentralCS {
+		s.campInstDecRole(msg.Roleid)
+	}
 	online, hasOnline := s.roles.GetOnline(msg.Roleid)
 	var curLineID int32
 	var uclientSID uint32
@@ -891,6 +894,8 @@ func (s *Server) handleInstanceLeave(p *PeerConn, body []byte) {
 func (s *Server) handleInstanceDestroy(body []byte) {
 	var msg uproto.InstanceDestroy
 	if decodeProto(body, &msg) == nil && msg.InstanceID > 0 {
+		s.centralOnInstanceClosed(msg.InstanceID) // central_instances.go
+		s.campInstOnClose(msg.InstanceID)         // central_camp_instance.go
 		s.platformTeamInstanceGone(msg.InstanceID) // team_platform.go
 		s.insts.RemoveActive(msg.InstanceID)
 		s.homeOnInstanceGone(msg.InstanceID) // home_instance.go
@@ -900,6 +905,8 @@ func (s *Server) handleInstanceDestroy(body []byte) {
 func (s *Server) handleInstanceStatusSync(body []byte) {
 	var msg uproto.InstanceStatusSync
 	if decodeProto(body, &msg) == nil && msg.Status == 0 && msg.InstanceID > 0 {
+		s.centralOnInstanceClosed(msg.InstanceID) // central_instances.go
+		s.campInstOnClose(msg.InstanceID)         // central_camp_instance.go
 		s.platformTeamInstanceGone(msg.InstanceID) // team_platform.go
 		s.insts.RemoveActive(msg.InstanceID)
 		s.homeOnInstanceGone(msg.InstanceID) // home_instance.go

@@ -59,6 +59,11 @@ type Server struct {
 	autoTradeState *autoTradeForbid // same-IP trade ban, forbid_trade_auto.go
 	autoTradeOnce  sync.Once
 
+	centralInst     *centralInstManager
+	centralInstOnce sync.Once
+	campInst        *campInstanceManager
+	campInstOnce    sync.Once
+
 	gateVersion      atomic.Int32
 	dataDataVer      atomic.Int32
 	dataStructVer    atomic.Int32
@@ -676,7 +681,7 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 	case uproto.TypeGSyncCampInfo:
 		s.camp.HandleGSyncCampInfo(payload)
 	case uproto.TypeNotifyCampStatus:
-		s.camp.HandleNotifyCampStatus(payload)
+		s.camp.HandleNotifyCampStatus(p, payload)
 	case uproto.TypeClearCampRewardState:
 		s.camp.HandleClearCampRewardState(payload)
 	case uproto.TypeGGetAllCampScore:

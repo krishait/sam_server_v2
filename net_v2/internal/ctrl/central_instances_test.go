@@ -1,0 +1,515 @@
+package ctrl
+
+import (
+	"bytes"
+	"encoding/binary"
+	"os"
+	"testing"
+	"time"
+
+	"samnet/internal/uproto"
+)
+
+func waitRPC[T any](t *testing.T, peer *crossTestPeer, typeID uint32, dec func([]byte, *T) error, resp gnetEncoder) T {
+	t.Helper()
+	fr := waitProtoMatching(t, peer, typeID, func(b []byte) bool { return len(b) > 4 })
+	var req T
+	if err := dec(fr.payload[4:], &req); err != nil {
+		t.Fatalf("decode rpc %d: %v", typeID, err)
+	}
+	xid := binary.BigEndian.Uint32(fr.payload[:4])
+	if err := peer.pc.SendRPCResponse(typeID, xid, resp); err != nil {
+		t.Fatalf("send rpc response %d: %v", typeID, err)
+	}
+	return req
+}
+
+func completeCrossLogin(t *testing.T, home, cross *dualStack, aid []byte, roleID int64, homeUSID, crossUSID uint32, platformType int32) uproto.PlayerLogin {
+	t.Helper()
+	_ = home.line.pc.SendProto(uproto.TypePlayerChangeCSRe, &uproto.PlayerChangeCSRe{
+		Retcode: 0, Roleid: roleID, Flag: 1, PlatformType: platformType, UclientSid: homeUSID,
+	})
+	ccsFr := waitProtoMatching(t, home.gate, uproto.TypeChangeCSRe, func(b []byte) bool {
+		var r uproto.ChangeCSRe
+		return decodeProto(b, &r) == nil && r.Roleid == roleID
+	})
+	var ccs uproto.ChangeCSRe
+	_ = decodeProto(ccsFr.payload, &ccs)
+	if ccs.Retcode != 0 || len(ccs.Random) != 32 {
+		t.Fatalf("ChangeCSRe role=%d = %+v", roleID, ccs)
+	}
+	matchRaw, err := cross.gate.pc.CallRPCSync(uproto.TypePlayerIdentityMatch, &uproto.PlayerIdentityMatchReq{
+		Accountid:    aid,
+		Roleid:       roleID,
+		Ip:           0x7f000001,
+		Flag:         1,
+		PlatformType: platformType,
+		SrcClusterId: 2,
+		Random:       ccs.Random,
+		UclientSid:   crossUSID,
+	}, 4*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mres uproto.PlayerIdentityMatchRes
+	if decodeProto(matchRaw, &mres) != nil || mres.Retcode != 0 {
+		t.Fatalf("PlayerIdentityMatch role=%d = %+v", roleID, mres)
+	}
+	_ = cross.gate.pc.SendProto(uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid: roleID, GateID: 1, UclientSid: crossUSID, Flag: 1,
+	})
+	fr := waitProtoMatching(t, cross.line, uproto.TypePlayerLogin, func(b []byte) bool {
+		var l uproto.PlayerLogin
+		return decodeProto(b, &l) == nil && l.Roleid == roleID
+	})
+	var login uproto.PlayerLogin
+	_ = decodeProto(fr.payload, &login)
+	_ = cross.line.pc.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+		Result: 0, Roleid: roleID, SrcLineID: login.LineID, UclientSid: crossUSID, GateID: 1, Level: 80, Prof: 2, Gender: 1,
+	})
+	_ = waitProtoMatching(t, cross.gate, uproto.TypePlayerLoginRe, func(b []byte) bool {
+		var l uproto.PlayerLoginRe
+		return decodeProto(b, &l) == nil && l.Roleid == roleID
+	})
+	return login
+}
+
+func TestJudgeTimeDateAndCentralRegisterChecks(t *testing.T) {
+	now := time.Date(2026, 12, 13, 19, 30, 0, 0, time.Local) // Sunday (Wday=0)
+
+	if !judgeTimeDate(baseDataTm{}, baseDataTm{}, now, 0) {
+		t.Fatal("type 0 should always be open")
+	}
+	// Type 1: absolute
+	if !judgeTimeDate(baseDataTm{Year: 2026, Month: 12, Day: 13, Hour: 19, Min: 0}, baseDataTm{Year: 2026, Month: 12, Day: 13, Hour: 20, Min: 0}, now, 1) {
+		t.Fatal("type 1 inside window")
+	}
+	if judgeTimeDate(baseDataTm{Year: 2026, Month: 12, Day: 14, Hour: 19, Min: 0}, baseDataTm{Year: 2026, Month: 12, Day: 14, Hour: 20, Min: 0}, now, 1) {
+		t.Fatal("type 1 outside window")
+	}
+	// Type 2: monthly
+	if !judgeTimeDate(baseDataTm{Day: 13, Hour: 18}, baseDataTm{Day: 14, Hour: 1}, now, 2) {
+		t.Fatal("type 2 inside window")
+	}
+	// Type 3: weekly
+	if !judgeTimeDate(baseDataTm{Wday: 0, Hour: 19}, baseDataTm{Wday: 0, Hour: 20}, now, 3) {
+		t.Fatal("type 3 inside Sunday window")
+	}
+	if judgeTimeDate(baseDataTm{Wday: 1, Hour: 19}, baseDataTm{Wday: 1, Hour: 20}, now, 3) {
+		t.Fatal("type 3 outside Monday window")
+	}
+	// Type 4: daily including overnight wrap
+	if !judgeTimeDate(baseDataTm{Hour: 19, Min: 0}, baseDataTm{Hour: 19, Min: 59}, now, 4) {
+		t.Fatal("type 4 inside daily window")
+	}
+	if !judgeTimeDate(baseDataTm{Hour: 19, Min: 0}, baseDataTm{Hour: 2, Min: 0}, now, 4) {
+		t.Fatal("type 4 inside overnight window")
+	}
+	if judgeTimeDate(baseDataTm{Hour: 20, Min: 0}, baseDataTm{Hour: 21, Min: 0}, now, 4) {
+		t.Fatal("type 4 outside daily window")
+	}
+
+	// Register checks: 116 (unknown tid), 390 (closed time), 119 (queue cap).
+	cross := startDualClusterStack(t, 100, true, "")
+	cm := cross.ctrl.centralInstMgr()
+	cm.nowFn = func() time.Time { return now }
+	cm.setTestTemplates(
+		map[int32]centralInstTemplate{
+			7250: {TID: 7250, InstType: 7, OpenSlots: []dynamicOpenSlot{{OpenTimeType: 4, Start: baseDataTm{Hour: 10}, End: baseDataTm{Hour: 11}}}},
+			6779: {TID: 6779, InstType: 7, OpenSlots: []dynamicOpenSlot{{OpenTimeType: 4, Start: baseDataTm{Hour: 19}, End: baseDataTm{Hour: 20}}}},
+		},
+		map[int32]centralInstTemplate{},
+	)
+	home := startDualClusterStack(t, 2, false, cross.ctrl.centralHub.Addr().String())
+	waitUntil(t, "home connected to central", func() bool {
+		return home.ctrl.CanCross() && len(cross.ctrl.centralHub.ConnectedClusterIDs()) == 1
+	})
+
+	// Send directly via home.ctrl.central and await central's PlatformRegisterRe on home.gate (forwarded by battleRegisterReFromCross).
+	seedCrossTestPlayer(t, home.st, []byte("chk1"), 700101, "ChkOne", 2)
+	loginTestPlayer(t, home, []byte("chk1"), 700101, 9501, nil, nil)
+	seedCrossTestPlayer(t, home.st, []byte("chk2"), 700102, "ChkTwo", 2)
+	loginTestPlayer(t, home, []byte("chk2"), 700102, 9502, nil, nil)
+
+	sendAndAwait := func(role int64, tid int32) uproto.PlatformRegisterRe {
+		t.Helper()
+		_ = home.ctrl.central.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{
+			Roleid: role, PlatformType: PlatformTypeBattle, TID: tid, PoolID: 1, ClusterID: 2,
+			MemberList: []uproto.PlatformMemberInfo{{Roleid: role, ClusterID: 2}},
+		})
+		fr := waitProtoMatching(t, home.gate, uproto.TypePlatformRegisterRe, func(b []byte) bool {
+			var r uproto.PlatformRegisterRe
+			return decodeProto(b, &r) == nil && r.Roleid == role && r.TID == tid
+		})
+		var re uproto.PlatformRegisterRe
+		_ = decodeProto(fr.payload, &re)
+		return re
+	}
+
+	if re := sendAndAwait(700101, 9999); re.Retcode != errPlatformNoInstance {
+		t.Fatalf("unknown TID ret=%d, want 116", re.Retcode)
+	}
+	if re := sendAndAwait(700101, 7250); re.Retcode != errArenaNotOpen {
+		t.Fatalf("closed time ret=%d, want 390", re.Retcode)
+	}
+	cm.maxQueue.Store(1)
+	if re := sendAndAwait(700101, 6779); re.Retcode != 0 {
+		t.Fatalf("first valid register ret=%d, want 0", re.Retcode)
+	}
+	if re := sendAndAwait(700102, 6779); re.Retcode != errPlatformQueueFull {
+		t.Fatalf("queue cap exceeded ret=%d, want 119", re.Retcode)
+	}
+}
+
+func TestCentralArenaAndChaosWarFlows(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	cross.ctrl.platform.SetPlatformMatchSize(PlatformTypeArena, 2)
+	cross.ctrl.platform.SetPlatformMatchSize(PlatformTypeChaosWar, 2)
+	home := startDualClusterStack(t, 2, false, cross.ctrl.centralHub.Addr().String())
+	waitUntil(t, "connected", func() bool {
+		return home.ctrl.CanCross() && len(cross.ctrl.centralHub.ConnectedClusterIDs()) == 1
+	})
+
+	// 1. Arena 3v3 flow (match size overridden to 2 -> 1v1 sides): InstanceCreate WorldType=4 + two PlatformTeams + LoginType=6.
+	a1, a2 := int64(710001), int64(710002)
+	seedCrossTestPlayer(t, home.st, []byte("ar1"), a1, "ArOne", 2)
+	loginTestPlayer(t, home, []byte("ar1"), a1, 9601, nil, nil)
+	seedCrossTestPlayer(t, home.st, []byte("ar2"), a2, "ArTwo", 2)
+	loginTestPlayer(t, home, []byte("ar2"), a2, 9602, nil, nil)
+
+	arenaDone := make(chan uproto.InstanceCreateReq, 1)
+	go func() {
+		arenaDone <- waitInstanceCreateRPC(t, cross.line, 7701)
+	}()
+
+	for i, r := range []int64{a1, a2} {
+		_ = home.ctrl.central.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{
+			Roleid: r, PlatformType: PlatformTypeArena, TID: 4301, PoolID: 1, ClusterID: 2,
+			MemberList: []uproto.PlatformMemberInfo{{Roleid: r, ClusterID: 2, UclientSid: uint32(9601 + i)}},
+		})
+		_ = waitProtoMatching(t, home.gate, uproto.TypePlatformRegisterRe, func(b []byte) bool {
+			var re uproto.PlatformRegisterRe
+			return decodeProto(b, &re) == nil && re.Roleid == r && re.PlatformType == PlatformTypeArena
+		})
+	}
+	for i, r := range []int64{a1, a2} {
+		fr := waitProtoMatching(t, home.gate, uproto.TypePlatformTeamInvite, func(b []byte) bool {
+			var inv uproto.PlatformTeamInvite
+			return decodeProto(b, &inv) == nil && inv.Roleid == r
+		})
+		var inv uproto.PlatformTeamInvite
+		_ = decodeProto(fr.payload, &inv)
+		_ = home.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{
+			Roleid: r, PlatformType: PlatformTypeArena, TID: 4301, PoolID: 1, WaitTeamID: inv.WaitTeamID, UclientSid: uint32(9601 + i),
+		})
+	}
+	areq := <-arenaDone
+	if areq.From != 1 || areq.PlatformType != PlatformTypeArena || areq.WorldType != instWorldTypeArena ||
+		areq.TeamID == 0 || areq.TeamID2 == 0 || areq.TeamID == areq.TeamID2 || len(areq.RoleList) != 1 || len(areq.RoleList2) != 1 {
+		t.Fatalf("Arena InstanceCreateReq = %+v", areq)
+	}
+	for _, r := range []int64{a1, a2} {
+		_ = waitProtoMatching(t, home.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+			var c uproto.PlayerChangeCS
+			return decodeProto(b, &c) == nil && c.Roleid == r && c.PlatformType == PlatformTypeArena
+		})
+	}
+	login1 := completeCrossLogin(t, home, cross, []byte("ar1"), a1, 9601, 7601, PlatformTypeArena)
+	if login1.LoginType != loginTypeArena || login1.WorldTid != 7701 || login1.TeamID != areq.TeamID {
+		t.Fatalf("Arena PlayerLogin = %+v, want LoginType=6 WorldTid=7701 TeamID=%d", login1, areq.TeamID)
+	}
+	if got := cross.ctrl.teams.TeamIDOf(a1); got != areq.TeamID {
+		t.Fatalf("cross TeamIDOf(a1) = %d, want %d", got, areq.TeamID)
+	}
+	// Closing Arena converts teams back to normal (teamType 0).
+	_ = cross.line.pc.SendProto(uproto.TypeInstanceDestroy, &uproto.InstanceDestroy{InstanceID: 7701})
+	waitUntil(t, "arena team reverted", func() bool {
+		cross.ctrl.teams.mu.RLock()
+		defer cross.ctrl.teams.mu.RUnlock()
+		t1 := cross.ctrl.teams.teams[areq.TeamID]
+		return t1 != nil && t1.TeamType == 0
+	})
+
+	// 2. Chaos War flow: WorldType=6, LoginType=23, InstanceDestroy -> PlayerChangeCS Flag=2 + closed-instance login -> Result 28.
+	c1, c2 := int64(720001), int64(720002)
+	seedCrossTestPlayer(t, home.st, []byte("ch1"), c1, "ChOne", 2)
+	loginTestPlayer(t, home, []byte("ch1"), c1, 9701, nil, nil)
+	seedCrossTestPlayer(t, home.st, []byte("ch2"), c2, "ChTwo", 2)
+	loginTestPlayer(t, home, []byte("ch2"), c2, 9702, nil, nil)
+
+	chaosDone := make(chan uproto.InstanceCreateReq, 1)
+	go func() {
+		chaosDone <- waitInstanceCreateRPC(t, cross.line, 7702)
+	}()
+	for i, r := range []int64{c1, c2} {
+		_ = home.ctrl.central.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{
+			Roleid: r, PlatformType: PlatformTypeChaosWar, TID: 7250, PoolID: 1, ClusterID: 2,
+			MemberList: []uproto.PlatformMemberInfo{{Roleid: r, ClusterID: 2, UclientSid: uint32(9701 + i)}},
+		})
+		_ = waitProtoMatching(t, home.gate, uproto.TypePlatformRegisterRe, func(b []byte) bool {
+			var re uproto.PlatformRegisterRe
+			return decodeProto(b, &re) == nil && re.Roleid == r && re.PlatformType == PlatformTypeChaosWar
+		})
+	}
+	for i, r := range []int64{c1, c2} {
+		fr := waitProtoMatching(t, home.gate, uproto.TypePlatformTeamInvite, func(b []byte) bool {
+			var inv uproto.PlatformTeamInvite
+			return decodeProto(b, &inv) == nil && inv.Roleid == r
+		})
+		var inv uproto.PlatformTeamInvite
+		_ = decodeProto(fr.payload, &inv)
+		_ = home.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{
+			Roleid: r, PlatformType: PlatformTypeChaosWar, TID: 7250, PoolID: 1, WaitTeamID: inv.WaitTeamID, UclientSid: uint32(9701 + i),
+		})
+	}
+	creq := <-chaosDone
+	if creq.From != 1 || creq.PlatformType != PlatformTypeChaosWar || creq.WorldType != instWorldTypeChaosWar || len(creq.RoleList) != 2 || len(creq.RoleList2) != 0 {
+		t.Fatalf("ChaosWar InstanceCreateReq = %+v", creq)
+	}
+	for _, r := range []int64{c1, c2} {
+		_ = waitProtoMatching(t, home.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+			var c uproto.PlayerChangeCS
+			return decodeProto(b, &c) == nil && c.Roleid == r && c.PlatformType == PlatformTypeChaosWar
+		})
+	}
+	// c1 logs onto cross; c2 stays unloaded yet.
+	loginC1 := completeCrossLogin(t, home, cross, []byte("ch1"), c1, 9701, 7701, PlatformTypeChaosWar)
+	if loginC1.LoginType != loginTypeChaosWar || loginC1.WorldTid != 7702 {
+		t.Fatalf("Chaos PlayerLogin = %+v", loginC1)
+	}
+	// InstanceDestroy returns online c1 home (Flag=2) and marks c2 closed (Result=28 on login).
+	_ = cross.line.pc.SendProto(uproto.TypeInstanceDestroy, &uproto.InstanceDestroy{InstanceID: 7702})
+	_ = waitProtoMatching(t, cross.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+		var c uproto.PlayerChangeCS
+		return decodeProto(b, &c) == nil && c.Roleid == c1 && c.Flag == 2 && c.PlatformType == PlatformTypeChaosWar
+	})
+	_ = completeCrossLoginReturnsError(t, home, cross, []byte("ch2"), c2, 9702, 7702, PlatformTypeChaosWar, 28)
+}
+
+func completeCrossLoginReturnsError(t *testing.T, home, cross *dualStack, aid []byte, roleID int64, homeUSID, crossUSID uint32, platformType, wantResult int32) uproto.PlayerLoginRe {
+	t.Helper()
+	_ = home.line.pc.SendProto(uproto.TypePlayerChangeCSRe, &uproto.PlayerChangeCSRe{
+		Retcode: 0, Roleid: roleID, Flag: 1, PlatformType: platformType, UclientSid: homeUSID,
+	})
+	ccsFr := waitProtoMatching(t, home.gate, uproto.TypeChangeCSRe, func(b []byte) bool {
+		var r uproto.ChangeCSRe
+		return decodeProto(b, &r) == nil && r.Roleid == roleID
+	})
+	var ccs uproto.ChangeCSRe
+	_ = decodeProto(ccsFr.payload, &ccs)
+	matchRaw, err := cross.gate.pc.CallRPCSync(uproto.TypePlayerIdentityMatch, &uproto.PlayerIdentityMatchReq{
+		Accountid: aid, Roleid: roleID, Ip: 0x7f000001, Flag: 1, PlatformType: platformType,
+		SrcClusterId: 2, Random: ccs.Random, UclientSid: crossUSID,
+	}, 4*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mres uproto.PlayerIdentityMatchRes
+	if decodeProto(matchRaw, &mres) != nil || mres.Retcode != 0 {
+		t.Fatalf("PlayerIdentityMatch = %+v", mres)
+	}
+	_ = cross.gate.pc.SendProto(uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid: roleID, GateID: 1, UclientSid: crossUSID, Flag: 1,
+	})
+	fr := waitProtoMatching(t, cross.gate, uproto.TypePlayerLoginRe, func(b []byte) bool {
+		var r uproto.PlayerLoginRe
+		return decodeProto(b, &r) == nil && r.Roleid == roleID
+	})
+	var re uproto.PlayerLoginRe
+	_ = decodeProto(fr.payload, &re)
+	if re.Result != wantResult {
+		t.Fatalf("PlayerLoginRe Result = %d, want %d", re.Result, wantResult)
+	}
+	return re
+}
+
+func waitInstanceCreateRPC(t *testing.T, line *crossTestPeer, instID uint32) uproto.InstanceCreateReq {
+	t.Helper()
+	fr := waitProtoMatching(t, line, uproto.TypeInstanceCreate, func(b []byte) bool {
+		return len(b) > 4
+	})
+	var req uproto.InstanceCreateReq
+	if err := decodeProto(fr.payload[4:], &req); err != nil {
+		t.Fatalf("decode InstanceCreateReq: %v", err)
+	}
+	xid := uint32(fr.payload[0])<<24 | uint32(fr.payload[1])<<16 | uint32(fr.payload[2])<<8 | uint32(fr.payload[3])
+	_ = line.pc.SendRPCResponse(uproto.TypeInstanceCreate, xid, &uproto.InstanceCreateRes{Retcode: 0, InstanceID: instID})
+	return req
+}
+
+func TestCentralCampInstanceManager(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	home := startDualClusterStack(t, 2, false, cross.ctrl.centralHub.Addr().String())
+	waitUntil(t, "connected", func() bool {
+		return home.ctrl.CanCross() && len(cross.ctrl.centralHub.ConnectedClusterIDs()) == 1
+	})
+
+	cm := cross.ctrl.campInstMgr()
+	now := time.Date(2026, 12, 13, 21, 0, 0, 0, time.Local)
+	cm.nowFn = func() time.Time { return now }
+	cm.setTestConfig(campBattleInstConfig{
+		OpenAlways:   false,
+		StartSec:     20 * 3600,
+		EndSec:       22 * 3600,
+		PlayerLimit:  4,
+		Ratio:        20,
+		MinThreshold: 0,
+	})
+
+	roles := []struct {
+		id    int64
+		aid   []byte
+		usid  uint32
+		camp  uint8
+		fv    uint32
+		level uint8
+	}{
+		{730011, []byte("ca11"), 9801, 1, 5000, 80},
+		{730012, []byte("ca12"), 9802, 2, 5000, 80},
+		{730013, []byte("ca13"), 9803, 1, 5000, 80},
+		{730014, []byte("ca14"), 9804, 1, 5000, 60}, // layer 0 (<= 69) -> needs new instance!
+	}
+	for _, r := range roles {
+		seedCrossTestPlayer(t, home.st, r.aid, r.id, "CampRole", 2)
+		_ = home.gate.pc.SendProto(uproto.TypeRoleList, &uproto.RoleList{Handle: -1, Accountid: r.aid, UclientSid: r.usid})
+		_ = waitProtoMatching(t, home.gate, uproto.TypeRoleListRe, func(b []byte) bool {
+			var re uproto.RoleListRe
+			return decodeProto(b, &re) == nil && re.Roleinfo.Id == r.id
+		})
+		loginTestPlayer(t, home, r.aid, r.id, r.usid, nil, nil)
+	}
+
+	// Verify closed time returns 538 to home gate
+	closedNow := time.Date(2026, 12, 13, 12, 0, 0, 0, time.Local)
+	cm.nowFn = func() time.Time { return closedNow }
+	_ = home.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdEnterCampInst, P1_64: roles[0].id, P1: 1})
+	fr := waitCrossProto(t, home.gate, uproto.TypePlayerEnterCampRe)
+	var closedRe uproto.PlayerEnterCampRe
+	_ = decodeProto(fr.payload, &closedRe)
+	if closedRe.Retcode != errCampNotOpen {
+		t.Fatalf("closed camp ret=%d, want %d", closedRe.Retcode, errCampNotOpen)
+	}
+
+	// Open window: first player triggers InstanceCreate on cross.line (From=4, PlatformType=10, WorldType=9, TID=10604)
+	cm.nowFn = func() time.Time { return now }
+	reqCh := make(chan uproto.InstanceCreateReq, 1)
+	go func() {
+		reqCh <- waitInstanceCreateRPC(t, cross.line, 9201)
+	}()
+	_ = home.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdEnterCampInst, P1_64: roles[0].id, P1: 1})
+	req := <-reqCh
+	wantParam := encodeCampInstanceParam(2, 1, 9999, roles[0].aid, 80) // FightValue 9999 from seedCrossTestPlayer
+	if req.From != campInstanceFrom || req.PlatformType != campPlatformType || req.WorldType != campInstanceWorldType ||
+		req.TID != campInstanceTID || !bytes.Equal(req.Param, wantParam) {
+		t.Fatalf("Camp InstanceCreateReq = %+v (param=%x, want=%x)", req, req.Param, wantParam)
+	}
+	fr = waitCrossProto(t, home.gate, uproto.TypePlayerEnterCampRe)
+	var ecRe uproto.PlayerEnterCampRe
+	_ = decodeProto(fr.payload, &ecRe)
+	if ecRe.Retcode != 0 {
+		t.Fatalf("Camp enter ret=%d, want 0", ecRe.Retcode)
+	}
+	// Verify NO PlayerChangeCS was sent from cross itself (only on home.line!)
+	select {
+	case cfr := <-cross.line.ch:
+		if cfr.typeID == uproto.TypePlayerChangeCS {
+			t.Fatal("central must NOT issue PlayerChangeCS directly on PlayerEnterCamp")
+		}
+	case <-time.After(100 * time.Millisecond):
+	}
+	_ = waitProtoMatching(t, home.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+		var m uproto.PlayerChangeCS
+		return decodeProto(b, &m) == nil && m.Roleid == roles[0].id && m.Flag == 1 && m.PlatformType == campPlatformType
+	})
+
+	// Duplicate enter before leaving -> 541 (errCampAlreadyIn)
+	_ = home.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdEnterCampInst, P1_64: roles[0].id, P1: 1})
+	fr = waitCrossProto(t, home.gate, uproto.TypePlayerEnterCampRe)
+	var dupRe uproto.PlayerEnterCampRe
+	_ = decodeProto(fr.payload, &dupRe)
+	if dupRe.Retcode != errCampAlreadyIn {
+		t.Fatalf("duplicate camp ret=%d, want %d", dupRe.Retcode, errCampAlreadyIn)
+	}
+
+	// First player completes cross login -> receives LoginType=28, WorldTid=9201
+	login0 := completeCrossLogin(t, home, cross, roles[0].aid, roles[0].id, roles[0].usid, 7801, campPlatformType)
+	if login0.LoginType != loginTypeCamp || login0.WorldTid != 9201 {
+		t.Fatalf("Camp PlayerLogin = %+v, want LoginType=28 WorldTid=9201", login0)
+	}
+
+	// Second player (camp 2, layer 1) reuses existing inst 9201 without another InstanceCreate!
+	_ = home.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdEnterCampInst, P1_64: roles[1].id, P1: 2})
+	fr = waitCrossProto(t, home.gate, uproto.TypePlayerEnterCampRe)
+	var ecRe2 uproto.PlayerEnterCampRe
+	_ = decodeProto(fr.payload, &ecRe2)
+	if ecRe2.Retcode != 0 {
+		t.Fatalf("Camp 2 enter ret=%d, want 0", ecRe2.Retcode)
+	}
+
+	// Third player (camp 1, while camp1 already 50% vs 50%, no imbalance -> reuses 9201; after that camp1 is 66% vs 33% -> imbalance 33 > ratio 20).
+	_ = home.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdEnterCampInst, P1_64: roles[2].id, P1: 1})
+	fr = waitCrossProto(t, home.gate, uproto.TypePlayerEnterCampRe)
+
+	// Fourth player has level 60 (layer 0 vs inst 9201's layer 1) -> must create a NEW instance 9202!
+	// Lower seed level in cross db isn't consulted before InstanceCreate because home PlayerLoginRe set Level=80; send PlayerEnterCamp directly with Level=60.
+	go func() {
+		reqCh <- waitInstanceCreateRPC(t, cross.line, 9202)
+	}()
+	_ = home.ctrl.central.SendProto(uproto.TypePlayerEnterCamp, &uproto.PlayerEnterCamp{
+		Roleid: roles[3].id, Camp: 1, FightValue: 5000, ClusterID: 2, Accountid: roles[3].aid, Level: 60,
+	})
+	req2 := <-reqCh
+	if req2.CreatorID != roles[3].id {
+		t.Fatalf("layer 0 did not trigger new instance: %+v", req2)
+	}
+	fr = waitProtoMatching(t, home.gate, uproto.TypePlayerEnterCampRe, func(b []byte) bool {
+		var r uproto.PlayerEnterCampRe
+		return decodeProto(b, &r) == nil && r.Roleid == roles[3].id
+	})
+
+	// NotifyCampStatus(status=2) sends online player (roles[0]) back home (Flag=2, PlatformType=10).
+	_ = cross.line.pc.SendProto(uproto.TypeNotifyCampStatus, &uproto.NotifyCampStatus{Status: 2, LineID: 1, InstID: 9201})
+	_ = waitProtoMatching(t, cross.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+		var c uproto.PlayerChangeCS
+		return decodeProto(b, &c) == nil && c.Roleid == roles[0].id && c.Flag == 2 && c.PlatformType == campPlatformType
+	})
+	_ = waitProtoMatching(t, cross.line, uproto.TypeAllCampScoreSync, func([]byte) bool { return true })
+
+	// Logout of roles[0] on cross decrements CampInstanceManager load balance.
+	_ = cross.line.pc.SendProto(uproto.TypePlayerLogout, &uproto.PlayerLogout{
+		Roleid: roles[0].id, GateID: 1, UclientSid: 7801,
+	})
+	waitUntil(t, "roles[0] removed from CampInstanceManager", func() bool {
+		return cm.getCampID(roles[0].id) == 0
+	})
+}
+
+func TestCentralTemplatesRealData(t *testing.T) {
+	const dbPath = "../../../gogs_server/config/data_base.bytes"
+	if _, err := os.Stat(dbPath); err != nil {
+		t.Skipf("no real data_base.bytes at %s: %v", dbPath, err)
+	}
+	cfg := DefaultConfig()
+	cfg.BaseDataPath = dbPath
+	srv := &Server{cfg: cfg, ext: &extManagers{}}
+	cm := srv.centralInstMgr()
+	loaded, bMap, cMap := cm.templates()
+	if !loaded || len(bMap) == 0 || len(cMap) == 0 {
+		t.Fatalf("loaded=%v battle=%d chaos=%d", loaded, len(bMap), len(cMap))
+	}
+	if _, ok := bMap[6779]; !ok {
+		t.Fatalf("expected battle tid 6779 in %v", bMap)
+	}
+	if s, ok := bMap[13807]; !ok || len(s.OpenSlots) == 0 {
+		t.Fatalf("expected battle 13807 open slots, got %+v ok=%v", s, ok)
+	}
+	if _, ok := cMap[7250]; !ok {
+		t.Fatalf("expected chaos tid 7250 in %v", cMap)
+	}
+
+	campMgr := srv.campInstMgr()
+	cCfg := campMgr.config()
+	if cCfg.OpenAlways || cCfg.PlayerLimit != 200 || cCfg.Ratio != 10 || cCfg.MinThreshold != 19 {
+		t.Fatalf("unexpected real CAMP_BATTLE_CONFIG = %+v", cCfg)
+	}
+}

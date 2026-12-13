@@ -99,13 +99,32 @@ func TestCentralBattleRegister(t *testing.T) {
 	if _, ok := cross.ctrl.platform.crossRegQueued(players[1].role); ok {
 		t.Fatal("cancelled B still queued")
 	}
-	// B and C register again and both accept -> PlayerChangeCS flag 1
+	// B and C register again and both accept -> central creates Battle instance -> PlayerChangeCS flag 1
 	register(players[1])
 	register(players[2])
+	instCreated := make(chan uproto.InstanceCreateReq, 1)
+	go func() {
+		fr := waitProtoMatching(t, cross.line, uproto.TypeInstanceCreate, func(b []byte) bool {
+			return len(b) > 4
+		})
+		var req uproto.InstanceCreateReq
+		if err := decodeProto(fr.payload[4:], &req); err != nil {
+			t.Errorf("decode InstanceCreateReq: %v", err)
+			return
+		}
+		xid := uint32(fr.payload[0])<<24 | uint32(fr.payload[1])<<16 | uint32(fr.payload[2])<<8 | uint32(fr.payload[3])
+		_ = cross.line.pc.SendRPCResponse(uproto.TypeInstanceCreate, xid, &uproto.InstanceCreateRes{Retcode: 0, InstanceID: 8801})
+		instCreated <- req
+	}()
 	for _, p := range players[1:] {
 		inv := invite(p)
 		_ = home.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{Roleid: p.role,
 			PlatformType: inv.PlatformType, TID: inv.TID, PoolID: inv.PoolID, WaitTeamID: inv.WaitTeamID, UclientSid: p.usid})
+	}
+	req := <-instCreated
+	if req.From != 1 || req.PlatformType != PlatformTypeBattle || req.WorldType != instWorldTypeBattle || req.TID != tid ||
+		len(req.RoleList) != 1 || len(req.RoleList2) != 1 {
+		t.Fatalf("unexpected Battle InstanceCreateReq = %+v", req)
 	}
 	for _, p := range players[1:] {
 		f := waitProtoMatching(t, home.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
@@ -117,6 +136,41 @@ func TestCentralBattleRegister(t *testing.T) {
 		if c.Flag != 1 {
 			t.Fatalf("PlayerChangeCS = %+v", c)
 		}
+	}
+
+	// Verify central PlayerLogin routing for Battle (LoginType=12, WorldTid=8801)
+	_ = home.line.pc.SendProto(uproto.TypePlayerChangeCSRe, &uproto.PlayerChangeCSRe{
+		Retcode: 0, Roleid: players[1].role, Flag: 1, PlatformType: PlatformTypeBattle, UclientSid: players[1].usid,
+	})
+	ccsFr := waitCrossProto(t, home.gate, uproto.TypeChangeCSRe)
+	var ccs uproto.ChangeCSRe
+	if err := decodeProto(ccsFr.payload, &ccs); err != nil || ccs.Retcode != 0 {
+		t.Fatalf("ChangeCSRe = %+v err=%v", ccs, err)
+	}
+	matchRaw, err := cross.gate.pc.CallRPCSync(uproto.TypePlayerIdentityMatch, &uproto.PlayerIdentityMatchReq{
+		Accountid:    []byte("ub1"),
+		Roleid:       players[1].role,
+		Ip:           0x7f000001,
+		Flag:         1,
+		PlatformType: PlatformTypeBattle,
+		SrcClusterId: 2,
+		Random:       ccs.Random,
+		UclientSid:   8302,
+	}, 4*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mres uproto.PlayerIdentityMatchRes
+	if decodeProto(matchRaw, &mres) != nil || mres.Retcode != 0 {
+		t.Fatalf("PlayerIdentityMatchRes = %+v", mres)
+	}
+	_ = cross.gate.pc.SendProto(uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid: players[1].role, GateID: 1, UclientSid: 8302, Flag: 1,
+	})
+	clFr := waitCrossProto(t, cross.line, uproto.TypePlayerLogin)
+	var cl uproto.PlayerLogin
+	if decodeProto(clFr.payload, &cl) != nil || cl.LoginType != loginTypeBattle || cl.WorldTid != 8801 {
+		t.Fatalf("central Battle PlayerLogin = %+v, want LoginType=12 WorldTid=8801", cl)
 	}
 }
 
