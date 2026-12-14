@@ -251,17 +251,6 @@ func TestCentralArenaAndChaosWarFlows(t *testing.T) {
 			return decodeProto(b, &re) == nil && re.Roleid == r && re.PlatformType == PlatformTypeChaosWar
 		})
 	}
-	for i, r := range []int64{c1, c2} {
-		fr := waitProtoMatching(t, home.gate, uproto.TypePlatformTeamInvite, func(b []byte) bool {
-			var inv uproto.PlatformTeamInvite
-			return decodeProto(b, &inv) == nil && inv.Roleid == r
-		})
-		var inv uproto.PlatformTeamInvite
-		_ = decodeProto(fr.payload, &inv)
-		_ = home.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{
-			Roleid: r, PlatformType: PlatformTypeChaosWar, TID: 7250, PoolID: 1, WaitTeamID: inv.WaitTeamID, UclientSid: uint32(9701 + i),
-		})
-	}
 	creq := <-chaosDone
 	if creq.From != 1 || creq.PlatformType != PlatformTypeChaosWar || creq.WorldType != instWorldTypeChaosWar || len(creq.RoleList) != 2 || len(creq.RoleList2) != 0 {
 		t.Fatalf("ChaosWar InstanceCreateReq = %+v", creq)

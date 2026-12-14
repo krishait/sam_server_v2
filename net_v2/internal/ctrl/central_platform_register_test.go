@@ -7,11 +7,10 @@ import (
 	"samnet/internal/uproto"
 )
 
-// TestCentralBattleRegister: a Go central now takes PlatformRegister for the
-// battlefield from a source cluster: register_re 0 back, 118 for a second
-// register, match -> invite -> refusal puts the others back, cancel ->
-// PlatformCancel_Re through the source to the client, then a full accept
-// ends in ChangeCS.
+// TestCentralBattleRegister: Battlefield on central matches directly without
+// PlatformTeamInvite (matching original C++ BattleInstance::OnHeartBeat):
+// register_re 0 back, 118 for duplicate register, cancel -> PlatformCancel_Re,
+// then 2nd player match triggers DeQueueNotify + InstanceCreate -> ChangeCS -> LoginType 12.
 func TestCentralBattleRegister(t *testing.T) {
 	cross := startDualClusterStack(t, 100, true, "")
 	cross.ctrl.platform.SetPlatformMatchSize(PlatformTypeBattle, 2)
@@ -52,16 +51,6 @@ func TestCentralBattleRegister(t *testing.T) {
 		_ = decodeProto(rf.payload, &re)
 		return re
 	}
-	invite := func(p pl) uproto.PlatformTeamInvite {
-		t.Helper()
-		f := waitProtoMatching(t, home.gate, uproto.TypePlatformTeamInvite, func(b []byte) bool {
-			var i uproto.PlatformTeamInvite
-			return decodeProto(b, &i) == nil && i.Roleid == p.role
-		})
-		var inv uproto.PlatformTeamInvite
-		_ = decodeProto(f.payload, &inv)
-		return inv
-	}
 
 	if re := register(players[0]); re.Retcode != 0 || re.PoolID < 1 {
 		t.Fatalf("register A = %+v", re)
@@ -72,36 +61,17 @@ func TestCentralBattleRegister(t *testing.T) {
 	if re := register(players[0]); re.Retcode != errPlatformRegistered {
 		t.Fatalf("second register A = %+v", re)
 	}
-	// B fills the battle (size 2): invites; A refuses -> B back in the queue
-	if re := register(players[1]); re.Retcode != 0 {
-		t.Fatalf("register B = %+v", re)
-	}
-	invA := invite(players[0])
-	invite(players[1])
-	if invA.PlatformType != PlatformTypeBattle || invA.TID != tid || len(invA.MemberList) != 2 {
-		t.Fatalf("invite = %+v", invA)
-	}
-	_ = home.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{Retcode: 1, Roleid: players[0].role,
-		PlatformType: PlatformTypeBattle, TID: tid, PoolID: invA.PoolID, WaitTeamID: invA.WaitTeamID, UclientSid: players[0].usid})
-	waitUntil(t, "B back in central queue", func() bool {
-		_, ok := cross.ctrl.platform.crossRegQueued(players[1].role)
-		return ok
-	})
-	if _, ok := cross.ctrl.platform.crossRegQueued(players[0].role); ok {
-		t.Fatal("refusing A still queued")
-	}
-	// B cancels: PlatformCancel_Re comes back through the home ctrl
-	_ = home.gate.pc.SendProto(uproto.TypePlatformCancel, &uproto.PlatformCancel{Roleid: players[1].role, PlatformType: PlatformTypeBattle, TID: tid, UclientSid: players[1].usid})
+	// A cancels: PlatformCancel_Re comes back through the home ctrl
+	_ = home.gate.pc.SendProto(uproto.TypePlatformCancel, &uproto.PlatformCancel{Roleid: players[0].role, PlatformType: PlatformTypeBattle, TID: tid, UclientSid: players[0].usid})
 	waitProtoMatching(t, home.gate, uproto.TypePlatformCancelRe, func(b []byte) bool {
 		var c uproto.PlatformCancelRe
-		return decodeProto(b, &c) == nil && c.Roleid == players[1].role && c.PlatformType == PlatformTypeBattle
+		return decodeProto(b, &c) == nil && c.Roleid == players[0].role && c.PlatformType == PlatformTypeBattle
 	})
-	if _, ok := cross.ctrl.platform.crossRegQueued(players[1].role); ok {
-		t.Fatal("cancelled B still queued")
+	if _, ok := cross.ctrl.platform.crossRegQueued(players[0].role); ok {
+		t.Fatal("cancelled A still queued")
 	}
-	// B and C register again and both accept -> central creates Battle instance -> PlayerChangeCS flag 1
-	register(players[1])
-	register(players[2])
+
+	// B and C register -> direct match (no PlatformTeamInvite): InstanceCreate -> PlayerChangeCS flag 1
 	instCreated := make(chan uproto.InstanceCreateReq, 1)
 	go func() {
 		fr := waitProtoMatching(t, cross.line, uproto.TypeInstanceCreate, func(b []byte) bool {
@@ -116,10 +86,11 @@ func TestCentralBattleRegister(t *testing.T) {
 		_ = cross.line.pc.SendRPCResponse(uproto.TypeInstanceCreate, xid, &uproto.InstanceCreateRes{Retcode: 0, InstanceID: 8801})
 		instCreated <- req
 	}()
-	for _, p := range players[1:] {
-		inv := invite(p)
-		_ = home.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{Roleid: p.role,
-			PlatformType: inv.PlatformType, TID: inv.TID, PoolID: inv.PoolID, WaitTeamID: inv.WaitTeamID, UclientSid: p.usid})
+	if re := register(players[1]); re.Retcode != 0 {
+		t.Fatalf("register B = %+v", re)
+	}
+	if re := register(players[2]); re.Retcode != 0 {
+		t.Fatalf("register C = %+v", re)
 	}
 	req := <-instCreated
 	if req.From != 1 || req.PlatformType != PlatformTypeBattle || req.WorldType != instWorldTypeBattle || req.TID != tid ||
@@ -136,6 +107,17 @@ func TestCentralBattleRegister(t *testing.T) {
 		if c.Flag != 1 {
 			t.Fatalf("PlayerChangeCS = %+v", c)
 		}
+	}
+	// Verify home battle registration cleared via PlatformDeQueueNotify (no PlatformTeamInvite sent)
+	waitUntil(t, "home battle registration cleared after direct match", func() bool {
+		return !home.ctrl.platform.battle.has(players[1].role, PlatformTypeBattle, tid)
+	})
+	select {
+	case fr := <-home.gate.ch:
+		if fr.typeID == uproto.TypePlatformTeamInvite {
+			t.Fatal("Battlefield must NOT send PlatformTeamInvite")
+		}
+	case <-time.After(100 * time.Millisecond):
 	}
 
 	// Verify central PlayerLogin routing for Battle (LoginType=12, WorldTid=8801)
@@ -172,6 +154,152 @@ func TestCentralBattleRegister(t *testing.T) {
 	if decodeProto(clFr.payload, &cl) != nil || cl.LoginType != loginTypeBattle || cl.WorldTid != 8801 {
 		t.Fatalf("central Battle PlayerLogin = %+v, want LoginType=12 WorldTid=8801", cl)
 	}
+}
+
+// TestCentralArenaInviteRefusalAndTimeout checks Arena PlatformTeamInvite
+// refusal (requeues non-refuser) and 30s invite timeout (requeues acceptor,
+// drops non-responder, and notifies source cluster).
+func TestCentralArenaInviteRefusalAndTimeout(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	cross.ctrl.platform.SetPlatformMatchSize(PlatformTypeArena, 2)
+	home := startDualClusterStack(t, 2, false, cross.ctrl.centralHub.Addr().String())
+	waitUntil(t, "connected", func() bool {
+		return home.ctrl.CanCross() && len(cross.ctrl.centralHub.ConnectedClusterIDs()) == 1
+	})
+
+	home.ctrl.platform.arena.templOnce.Do(func() {})
+	home.ctrl.platform.arena.templ = arenaTemplate{tid: 4301, open: [][2]int32{{12 * 3600, 14 * 3600}}}
+	home.ctrl.platform.arena.now = func() time.Time { return time.Date(2026, 12, 8, 12, 30, 0, 0, time.Local) }
+
+	const tid = int32(4301)
+	type pl struct {
+		role int64
+		usid uint32
+	}
+	players := []pl{{520201, 9401}, {520202, 9402}, {520203, 9403}}
+	for i, p := range players {
+		aid := []byte{'u', 'a', byte('0' + i)}
+		seedCrossTestPlayer(t, home.st, aid, p.role, "Ar"+string(rune('A'+i)), 2)
+		loginTestPlayer(t, home, aid, p.role, p.usid, nil, nil)
+		home.ctrl.arena.mu.Lock()
+		home.ctrl.arena.roles[p.role] = arenaRoleStats{Status: 1, WeekWin: 6, WeekTotal: 8}
+		home.ctrl.arena.mu.Unlock()
+	}
+	registerArena := func(p pl) uproto.PlatformRegisterRe {
+		t.Helper()
+		_ = home.gate.pc.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{
+			Roleid: p.role, PlatformType: PlatformTypeArena, TID: tid, PoolID: 1, UclientSid: p.usid,
+		})
+		jf := waitProtoMatching(t, home.line, uproto.TypeGPlatformRegisterJudge, func(b []byte) bool {
+			var j uproto.GPlatformRegisterJudge
+			return decodeProto(b, &j) == nil && j.Roleid == p.role
+		})
+		var j uproto.GPlatformRegisterJudge
+		_ = decodeProto(jf.payload, &j)
+		_ = home.line.pc.SendProto(uproto.TypeGPlatformRegisterJudgeRe, &uproto.GPlatformRegisterJudgeRe{
+			Roleid: p.role, RegID: j.RegID, PlatformType: PlatformTypeArena, TID: tid,
+		})
+		rf := waitProtoMatching(t, home.gate, uproto.TypePlatformRegisterRe, func(b []byte) bool {
+			var r uproto.PlatformRegisterRe
+			return decodeProto(b, &r) == nil && r.Roleid == p.role
+		})
+		var re uproto.PlatformRegisterRe
+		_ = decodeProto(rf.payload, &re)
+		return re
+	}
+	waitInvite := func(p pl) uproto.PlatformTeamInvite {
+		t.Helper()
+		f := waitProtoMatching(t, home.gate, uproto.TypePlatformTeamInvite, func(b []byte) bool {
+			var i uproto.PlatformTeamInvite
+			return decodeProto(b, &i) == nil && i.Roleid == p.role
+		})
+		var inv uproto.PlatformTeamInvite
+		_ = decodeProto(f.payload, &inv)
+		return inv
+	}
+
+	// 1. A & B match -> invite; A refuses -> B back in queue, A dropped
+	if re := registerArena(players[0]); re.Retcode != 0 {
+		t.Fatalf("arena register A = %+v", re)
+	}
+	_ = home.gate.pc.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{
+		Roleid: players[0].role, PlatformType: PlatformTypeArena, TID: tid, PoolID: 1, UclientSid: players[0].usid,
+	})
+	dupFr := waitProtoMatching(t, home.gate, uproto.TypePlatformRegisterRe, func(b []byte) bool {
+		var r uproto.PlatformRegisterRe
+		return decodeProto(b, &r) == nil && r.Roleid == players[0].role
+	})
+	var dupRe uproto.PlatformRegisterRe
+	_ = decodeProto(dupFr.payload, &dupRe)
+	if dupRe.Retcode != errPlatformRegistered {
+		t.Fatalf("duplicate arena register A = %+v", dupRe)
+	}
+	if re := registerArena(players[1]); re.Retcode != 0 {
+		t.Fatalf("arena register B = %+v", re)
+	}
+	invA := waitInvite(players[0])
+	waitInvite(players[1])
+	if invA.PlatformType != PlatformTypeArena || len(invA.MemberList) != 2 {
+		t.Fatalf("arena invite = %+v", invA)
+	}
+	_ = home.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{
+		Retcode: 1, Roleid: players[0].role, PlatformType: PlatformTypeArena, TID: tid,
+		PoolID: invA.PoolID, WaitTeamID: invA.WaitTeamID, UclientSid: players[0].usid,
+	})
+	waitUntil(t, "B back in arena queue", func() bool {
+		_, ok := cross.ctrl.platform.crossRegQueued(players[1].role)
+		return ok
+	})
+	if _, ok := cross.ctrl.platform.crossRegQueued(players[0].role); ok {
+		t.Fatal("refusing A still queued")
+	}
+
+	// B cancels
+	_ = home.gate.pc.SendProto(uproto.TypePlatformCancel, &uproto.PlatformCancel{
+		Roleid: players[1].role, PlatformType: PlatformTypeArena, TID: tid, UclientSid: players[1].usid,
+	})
+	waitProtoMatching(t, home.gate, uproto.TypePlatformCancelRe, func(b []byte) bool {
+		var c uproto.PlatformCancelRe
+		return decodeProto(b, &c) == nil && c.Roleid == players[1].role && c.PlatformType == PlatformTypeArena
+	})
+
+	// 2. Invite timeout: B accepts, C never responds -> after waitTimeout, B returns to queue and C is dropped.
+	cross.ctrl.platform.mu.Lock()
+	cross.ctrl.platform.creg.waitTimeout = 150 * time.Millisecond
+	cross.ctrl.platform.mu.Unlock()
+
+	if re := registerArena(players[1]); re.Retcode != 0 {
+		t.Fatalf("arena register B2 = %+v", re)
+	}
+	if re := registerArena(players[2]); re.Retcode != 0 {
+		t.Fatalf("arena register C = %+v", re)
+	}
+	invB2 := waitInvite(players[1])
+	waitInvite(players[2])
+	_ = home.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{
+		Retcode: 0, Roleid: players[1].role, PlatformType: PlatformTypeArena, TID: tid,
+		PoolID: invB2.PoolID, WaitTeamID: invB2.WaitTeamID, UclientSid: players[1].usid,
+	})
+
+	rejFr := waitProtoMatching(t, home.gate, uproto.TypePlatformTeamInviteReject, func(b []byte) bool {
+		var r uproto.PlatformTeamInviteRejectNotify
+		return decodeProto(b, &r) == nil && r.WaitTeamID == invB2.WaitTeamID
+	})
+	var rej uproto.PlatformTeamInviteRejectNotify
+	_ = decodeProto(rejFr.payload, &rej)
+	if rej.RejectorID != players[2].role {
+		t.Fatalf("timeout rejector = %d, want C (%d)", rej.RejectorID, players[2].role)
+	}
+	waitUntil(t, "acceptor B requeued on timeout", func() bool {
+		_, ok := cross.ctrl.platform.crossRegQueued(players[1].role)
+		return ok
+	})
+	if _, ok := cross.ctrl.platform.crossRegQueued(players[2].role); ok {
+		t.Fatal("timed-out C still queued")
+	}
+	waitUntil(t, "C home arena registration cleared on timeout", func() bool {
+		return !home.ctrl.platform.battle.has(players[2].role, PlatformTypeArena, tid)
+	})
 }
 
 func TestCentralRegisterChecks(t *testing.T) {

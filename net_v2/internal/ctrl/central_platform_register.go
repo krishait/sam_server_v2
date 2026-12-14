@@ -2,6 +2,7 @@ package ctrl
 
 import (
 	"log"
+	"time"
 
 	"samnet/internal/uproto"
 )
@@ -58,14 +59,16 @@ type crossRegTeam struct {
 }
 
 type crossRegState struct {
-	queues map[crossRegKey][]*crossRegTeam
-	roles  map[int64]crossRegKey  // queued roles
-	waits  map[int64]crossRegWait // wait team id -> teams (shared m.waitTeams)
+	queues      map[crossRegKey][]*crossRegTeam
+	roles       map[int64]crossRegKey  // queued roles
+	waits       map[int64]crossRegWait // wait team id -> teams (shared m.waitTeams)
+	waitTimeout time.Duration
 }
 
 type crossRegWait struct {
 	key   crossRegKey
 	teams []*crossRegTeam
+	timer *time.Timer
 }
 
 func (c *crossRegState) init() {
@@ -74,6 +77,13 @@ func (c *crossRegState) init() {
 		c.roles = map[int64]crossRegKey{}
 		c.waits = map[int64]crossRegWait{}
 	}
+}
+
+func (m *PlatformManager) crossRegWaitTimeout() time.Duration {
+	if m.creg.waitTimeout > 0 {
+		return m.creg.waitTimeout
+	}
+	return 30 * time.Second
 }
 
 // crossRegMatchSize is GetTempTeamMaxMember.
@@ -217,12 +227,29 @@ func (m *PlatformManager) crossRegTryMatch(key crossRegKey) {
 	for _, t := range picked {
 		all = append(all, t.members...)
 	}
+	for _, mem := range all {
+		delete(m.creg.roles, mem.Roleid)
+	}
+
+	// Original BattleInstance / ChaosWarInstance do NOT use PlatformTeamInvite:
+	// they call WaitTeamSuccess(NULL) immediately -> DeQueueNotify + InstanceCreate -> ChangeCS.
+	if key.PlatformType == PlatformTypeBattle || key.PlatformType == PlatformTypeChaosWar {
+		m.mu.Unlock()
+		log.Printf("ctrl[central-platform] match direct type=%d tid=%d pool=%d teams=%d members=%d",
+			key.PlatformType, key.TID, key.PoolID, len(picked), len(all))
+		for _, t := range picked {
+			m.crossRegNotifyGone(t, key, false)
+		}
+		go m.srv.centralCreateMatchInstance(key, picked, all)
+		return
+	}
+
 	waitID := m.nextTeamID.Add(1)
 	m.waitTeams[waitID] = &platformWaitTeam{WaitTeamID: waitID, PlatformType: key.PlatformType, TID: key.TID, PoolID: key.PoolID,
 		Members: all, Accepted: map[int64]bool{}}
-	m.creg.waits[waitID] = crossRegWait{key: key, teams: picked}
+	timer := time.AfterFunc(m.crossRegWaitTimeout(), func() { m.crossRegWaitTeamTimeout(waitID) })
+	m.creg.waits[waitID] = crossRegWait{key: key, teams: picked, timer: timer}
 	for _, mem := range all {
-		delete(m.creg.roles, mem.Roleid)
 		m.roleWaitTeam[mem.Roleid] = waitID
 	}
 	m.mu.Unlock()
@@ -233,6 +260,63 @@ func (m *PlatformManager) crossRegTryMatch(key crossRegKey) {
 			Roleid: mem.Roleid, PlatformType: key.PlatformType, TID: key.TID, PoolID: key.PoolID,
 			WaitTeamID: waitID, Timeout: 30, MemberList: all, UclientSid: mem.UclientSid,
 		})
+	}
+}
+
+func (m *PlatformManager) crossRegWaitTeamTimeout(waitID int64) {
+	m.mu.Lock()
+	m.creg.init()
+	w, ok := m.creg.waits[waitID]
+	wt := m.waitTeams[waitID]
+	if !ok || wt == nil {
+		m.mu.Unlock()
+		return
+	}
+	delete(m.creg.waits, waitID)
+	delete(m.waitTeams, waitID)
+	var rejectorID int64
+	var back, dropped []*crossRegTeam
+	for _, t := range w.teams {
+		teamAccepted := true
+		for _, mem := range t.members {
+			delete(m.roleWaitTeam, mem.Roleid)
+			if !wt.Accepted[mem.Roleid] {
+				teamAccepted = false
+				if rejectorID == 0 {
+					rejectorID = mem.Roleid
+				}
+			}
+		}
+		if teamAccepted {
+			back = append(back, t)
+		} else {
+			dropped = append(dropped, t)
+		}
+	}
+	for _, t := range back {
+		for _, mem := range t.members {
+			m.creg.roles[mem.Roleid] = w.key
+		}
+	}
+	if len(back) > 0 {
+		m.crossRegSetQueueLocked(w.key, append(back, m.creg.queues[w.key]...))
+	}
+	members := append([]uproto.PlatformMemberInfo(nil), wt.Members...)
+	m.mu.Unlock()
+
+	for _, mm := range members {
+		m.sendMemberProto(mm, uproto.TypePlatformTeamInviteReject, &uproto.PlatformTeamInviteRejectNotify{
+			Roleid: mm.Roleid, RejectorID: rejectorID, PlatformType: wt.PlatformType, TID: wt.TID, PoolID: wt.PoolID,
+			WaitTeamID: waitID, GateSid: mm.GateSid, UclientSid: mm.UclientSid,
+		})
+	}
+	for _, t := range dropped {
+		m.crossRegNotifyGone(t, w.key, false)
+	}
+	log.Printf("ctrl[central-platform] wait_team=%d timed out (rejector=%d): %d back, %d dropped",
+		waitID, rejectorID, len(back), len(dropped))
+	if len(back) > 0 {
+		m.crossRegTryMatch(w.key)
 	}
 }
 
@@ -264,6 +348,9 @@ func (m *PlatformManager) crossRegInviteReject(msg *uproto.PlatformTeamInviteRe)
 	}
 	delete(m.creg.waits, waitID)
 	delete(m.waitTeams, waitID)
+	if w.timer != nil {
+		w.timer.Stop()
+	}
 	var dropped *crossRegTeam
 	var back []*crossRegTeam
 	for _, t := range w.teams {
@@ -450,10 +537,16 @@ func (m *PlatformManager) crossRegHandleAllAccepted(waitID int64, members []upro
 	w, ok := m.creg.waits[waitID]
 	if ok {
 		delete(m.creg.waits, waitID)
+		if w.timer != nil {
+			w.timer.Stop()
+		}
 	}
 	m.mu.Unlock()
 	if !ok {
 		return false
+	}
+	for _, t := range w.teams {
+		m.crossRegNotifyGone(t, w.key, false)
 	}
 	go m.srv.centralCreateMatchInstance(w.key, w.teams, members)
 	return true
