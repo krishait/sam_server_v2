@@ -436,6 +436,18 @@ func TestCentralCampInstanceManager(t *testing.T) {
 	if login0.LoginType != loginTypeCamp || login0.WorldTid != 9201 {
 		t.Fatalf("Camp PlayerLogin = %+v, want LoginType=28 WorldTid=9201", login0)
 	}
+	if cid := cross.ctrl.camp.GetCampID(roles[0].id); cid != 1 {
+		t.Fatalf("cross CampManager.GetCampID(roles[0]) = %d, want 1", cid)
+	}
+	_ = waitProtoMatching(t, cross.line, uproto.TypeCampSync, func(b []byte) bool {
+		var cs uproto.CampSync
+		return decodeProto(b, &cs) == nil && cs.Roleid == roles[0].id && cs.CampID == 1
+	})
+	_ = cross.line.pc.SendProto(uproto.TypeGSyncCampInfo, &uproto.GSyncCampInfo{Roleid: roles[0].id})
+	_ = waitProtoMatching(t, cross.line, uproto.TypeCampSync, func(b []byte) bool {
+		var cs uproto.CampSync
+		return decodeProto(b, &cs) == nil && cs.Roleid == roles[0].id && cs.CampID == 1
+	})
 
 	// Second player (camp 2, layer 1) reuses existing inst 9201 without another InstanceCreate!
 	_ = home.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdEnterCampInst, P1_64: roles[1].id, P1: 2})

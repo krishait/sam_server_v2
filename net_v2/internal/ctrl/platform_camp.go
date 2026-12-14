@@ -1210,6 +1210,11 @@ func (c *CampManager) GetCampID(roleID int64) uint8 {
 	if roleID <= 0 {
 		return 0
 	}
+	if c.srv != nil && c.srv.cfg.CentralCS && c.srv.campInst != nil {
+		if cid := c.srv.campInst.getCampID(roleID); cid > 0 {
+			return uint8(cid)
+		}
+	}
 	if c.srv != nil && c.srv.leagues != nil {
 		if lid := c.srv.leagues.LeagueIDForRole(roleID); lid > 0 {
 			if li, ok := c.srv.leagues.Get(lid); ok && li.CampId > 0 {
@@ -1238,9 +1243,13 @@ func (c *CampManager) DoCampSync(roleID int64) {
 	if !ok || online.LineID <= 0 {
 		return
 	}
+	campID := c.GetCampID(roleID)
+	if c.srv.cfg.CentralCS && campID == 0 {
+		return
+	}
 	_ = c.srv.lines.SendProtoToLine(online.LineID, uproto.TypeCampSync, &uproto.CampSync{
 		Roleid:    roleID,
-		CampID:    c.GetCampID(roleID),
+		CampID:    campID,
 		NeedClear: false,
 	})
 }
