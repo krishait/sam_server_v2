@@ -23,8 +23,9 @@ type Config struct {
 	DBPath          string `yaml:"db_path"`
 	DataDir         string `yaml:"data_dir"`
 	ActTempl        string `yaml:"act_templ"` // act_templ.txt of the original gamedb (pay activities)
-	BackupDir       string `yaml:"backup_dir"`
-	MaxFrameBytes   uint32 `yaml:"max_frame_bytes"`
+	BackupDir        string `yaml:"backup_dir"`
+	DefaultRolesSeed string `yaml:"default_roles_seed"`
+	MaxFrameBytes    uint32 `yaml:"max_frame_bytes"`
 	DelRoleTimeout  int32  `yaml:"delrole_timeout"`
 	ForbidTradeCash int32  `yaml:"forbid_trade_cash"`
 	LogFile         string `yaml:"log_file"`

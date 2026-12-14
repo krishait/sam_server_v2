@@ -9,6 +9,7 @@ admin_pass: ""
 
 db_path: data/db.sqlite
 backup_dir: data/backups
+default_roles_seed: ../../config/default_roles_seed.sql
 act_templ: ../../config/tab/act_templ.txt
 max_frame_bytes: 16777216
 delrole_timeout: 604800

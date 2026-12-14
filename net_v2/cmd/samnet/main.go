@@ -49,6 +49,7 @@ func main() {
 	adminAddr := flag.String("admin", "", "override HTTP admin listen address")
 	adminPass := flag.String("admin-pass", "", "optional admin UI password")
 	dataDir := flag.String("data-dir", "", "directory scanned for server DBs in transfer/merge UI")
+	defaultRolesSeed := flag.String("default-roles-seed", "", "path to starter role templates seed file (SQL or JSON)")
 	logPath := flag.String("log", "", "override log file path")
 	gslogPath := flag.String("gslog", "", "enable the gs command journal at this SQLite path (gslog: section in YAML)")
 	flag.Parse()
@@ -84,6 +85,9 @@ func main() {
 	}
 	if visited["data-dir"] {
 		cfg.DataDir = *dataDir
+	}
+	if visited["default-roles-seed"] {
+		cfg.DefaultRolesSeed = *defaultRolesSeed
 	}
 	if visited["log"] {
 		cfg.LogFile = *logPath
@@ -169,6 +173,15 @@ func main() {
 					log.Printf("rebuilt SQLite search indexes: accounts=%d roles=%d leagues=%d", stIdx.Accounts, stIdx.Roles, stIdx.Leagues)
 				}
 			}
+		}
+
+		if cfg.DefaultRolesSeed == "" && cfg.QueryDataFile != "" {
+			cfg.DefaultRolesSeed = filepath.Join(filepath.Dir(cfg.QueryDataFile), "default_roles_seed.sql")
+		}
+		if seeded, serr := migrate.AutoSeedRoleTemplates(st, cfg.DefaultRolesSeed); serr != nil {
+			log.Printf("WARNING auto-seed starter role templates from %q: %v", cfg.DefaultRolesSeed, serr)
+		} else if seeded > 0 {
+			log.Printf("samnet[db] auto-seeded %d starter role templates from %s", seeded, cfg.DefaultRolesSeed)
 		}
 
 		h := handler.New(cfg, st)

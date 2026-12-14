@@ -1,0 +1,26 @@
+# Go gs line (gogs) for server1 as line 3.
+line_id: 3
+line_name: Go3
+player_limit: 50
+attr: 0
+ctrl_addr: 127.0.0.1:21300
+db_addr: 127.0.0.1:21400
+gates:
+  - {id: 1, addr: 127.0.0.1:21301}
+  - {id: 2, addr: 127.0.0.1:21302}
+  - {id: 3, addr: 127.0.0.1:21303}
+  - {id: 4, addr: 127.0.0.1:21304}
+  - {id: 5, addr: 127.0.0.1:21305}
+  - {id: 6, addr: 127.0.0.1:21306}
+data_data_version: 229089
+data_struct_version: 1
+task_data_version: 231332
+task_struct_version: 101
+default_world: 1
+view_radius: 60
+save_roles: false
+register_worlds: false
+gs_conf: gs.conf
+gs_ext_conf: ext3.conf
+gs_data_root: ../../config
+skill_host: 127.0.0.1:29903

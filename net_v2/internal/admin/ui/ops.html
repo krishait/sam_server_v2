@@ -114,6 +114,23 @@
     <h3 data-i18n="sec_bg">Ctrl Background Tasks</h3>
     <div id="bState"></div>
   </div>
+
+  <div class="card">
+    <h3 data-i18n="sec_tpl">Starter Role Templates</h3>
+    <div id="tplMeta" class="muted"></div>
+    <div class="row">
+      <a class="act" style="text-decoration:none;display:inline-block;padding:6px 12px;border-radius:6px;background:var(--accent);color:#fff" href="/api/ops/role-templates/export?format=sql" data-i18n="btn_tpl_sql">Export SQL</a>
+      <a class="act" style="text-decoration:none;display:inline-block;padding:6px 12px;border-radius:6px;background:var(--panel2);color:var(--text);border:1px solid var(--border)" href="/api/ops/role-templates/export?format=json" data-i18n="btn_tpl_json">Export JSON</a>
+      <button id="tplReseed" data-i18n="btn_tpl_reseed">Reload from seed file</button>
+    </div>
+    <div class="row">
+      <input id="tplFile" type="file" accept=".sql,.json,.txt">
+      <label class="muted"><input id="tplOverwrite" type="checkbox" checked> <span data-i18n="lbl_tpl_overwrite">overwrite existing</span></label>
+      <label class="muted"><input id="tplSaveSeed" type="checkbox" checked> <span data-i18n="lbl_tpl_saveseed">save to seed file</span></label>
+      <button class="act" id="tplUpload" data-i18n="btn_tpl_upload">Upload & Update Templates</button>
+    </div>
+    <div id="tplList"></div>
+  </div>
 </main>
 <script>
 const LANG_KEY = 'sam_admin_lang';
@@ -197,6 +214,25 @@ const I18N = {
     msg_wsmail_started: 'Broadcast started',
     msg_wsmail_stopping: 'Stopping',
     msg_wsmail_idle: 'Broadcast is not running',
+    sec_tpl: 'Starter Role Templates',
+    btn_tpl_sql: 'Export SQL',
+    btn_tpl_json: 'Export JSON',
+    btn_tpl_reseed: 'Reload from seed file',
+    lbl_tpl_overwrite: 'overwrite existing',
+    lbl_tpl_saveseed: 'save to seed file',
+    btn_tpl_upload: 'Upload & Update Templates',
+    kv_tpl_count: 'templates',
+    kv_tpl_seed: 'seed file',
+    th_tpl_id: 'Template ID',
+    th_tpl_prof: 'Prof',
+    th_tpl_gender: 'Gender',
+    th_tpl_lvl: 'Level',
+    th_tpl_world: 'World',
+    th_tpl_money: 'Money',
+    th_tpl_tables: 'Tables',
+    no_tpl: 'No starter role templates in DB.',
+    err_tpl_file: 'Select a .sql or .json template file',
+    msg_tpl_updated: 'Starter templates updated: ',
   },
   uk: {
     page_title: 'SAM net_v2 — Операції',
@@ -277,6 +313,25 @@ const I18N = {
     msg_wsmail_started: 'Розсилку почато',
     msg_wsmail_stopping: 'Зупиняється',
     msg_wsmail_idle: 'Розсилка не йде',
+    sec_tpl: 'Шаблони стартових персонажів',
+    btn_tpl_sql: 'Експорт SQL',
+    btn_tpl_json: 'Експорт JSON',
+    btn_tpl_reseed: 'Перезавантажити з seed-файлу',
+    lbl_tpl_overwrite: 'перезаписати наявні',
+    lbl_tpl_saveseed: 'зберегти в seed-файл',
+    btn_tpl_upload: 'Завантажити й оновити шаблони',
+    kv_tpl_count: 'шаблонів',
+    kv_tpl_seed: 'seed-файл',
+    th_tpl_id: 'ID шаблону',
+    th_tpl_prof: 'Клас',
+    th_tpl_gender: 'Стать',
+    th_tpl_lvl: 'Рівень',
+    th_tpl_world: 'Світ',
+    th_tpl_money: 'Золото',
+    th_tpl_tables: 'Таблиці',
+    no_tpl: 'У базі немає стартових шаблонів персонажів.',
+    err_tpl_file: 'Виберіть файл .sql або .json із шаблонами',
+    msg_tpl_updated: 'Оновлено стартових шаблонів: ',
   },
 };
 
@@ -311,7 +366,24 @@ async function post(url, body) {
   return j;
 }
 function kv(pairs) { return '<div class="kv">' + pairs.map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join('') + '</div>'; }
+async function loadTemplates() {
+  try {
+    const r = await fetch('/api/ops/role-templates');
+    const j = await r.json();
+    if (!r.ok || j.ok === false) throw new Error(j.error || r.statusText);
+    $('tplMeta').innerHTML = kv([[t('kv_tpl_count'), j.count], [t('kv_tpl_seed'), j.seed_path || '—']]);
+    const rows = j.templates || [];
+    $('tplList').innerHTML = rows.length ? `<div class="scroll"><table><thead><tr><th>${esc(t('th_tpl_id'))}</th><th>${esc(t('th_tpl_prof'))}</th><th>${esc(t('th_tpl_gender'))}</th><th>${esc(t('th_tpl_lvl'))}</th><th>${esc(t('th_tpl_world'))}</th><th>${esc(t('th_tpl_money'))}</th><th>${esc(t('th_tpl_tables'))}</th></tr></thead><tbody>` +
+      rows.map(r => {
+        const tbls = ['base','detail','bag','task'].filter((n,i) => [r.has_base,r.has_detail,r.has_bag,r.has_task][i]).join(', ');
+        return `<tr><td>${esc(r.id)}</td><td>${esc(r.prof)}</td><td>${esc(r.gender)}</td><td>${esc(r.level)}</td><td>${esc(r.world_tid)}</td><td>${esc(r.money)}</td><td class="muted">${esc(tbls)}</td></tr>`;
+      }).join('') + '</tbody></table></div>' : `<p class="muted">${esc(t('no_tpl'))}</p>`;
+  } catch (e) {
+    $('tplMeta').innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  }
+}
 async function load() {
+  loadTemplates();
   let j;
   try { const r = await fetch('/api/ops/state'); j = await r.json(); if (!r.ok) throw new Error(j.error); }
   catch (e) { msg(e.message, true); return; }
@@ -347,6 +419,25 @@ $('mSend').onclick = () => {
 $('mStop').onclick = () => post('/api/ops/wsmail/stop').then(j => { msg(j.stopping ? t('msg_wsmail_stopping') : t('msg_wsmail_idle')); load(); }).catch(e => msg(e.message, true));
 $('dSend').onclick = () => post('/api/ops/debug', {role_id: num('dRole'), cmd: num('dCmd'), context: $('dCtx').value})
   .then(j => { $('dOut').innerHTML = kv([['retcode', j.retcode], ['context', j.context]]); }).catch(e => msg(e.message, true));
+$('tplReseed').onclick = () => {
+  const ov = $('tplOverwrite').checked ? '1' : '0';
+  post(`/api/ops/role-templates/reseed?overwrite=${ov}`).then(j => { msg(t('msg_tpl_updated') + j.imported); loadTemplates(); }).catch(e => msg(e.message, true));
+};
+$('tplUpload').onclick = async () => {
+  const f = $('tplFile').files && $('tplFile').files[0];
+  if (!f) { msg(t('err_tpl_file'), true); return; }
+  try {
+    const ov = $('tplOverwrite').checked ? '1' : '0';
+    const sv = $('tplSaveSeed').checked ? '1' : '0';
+    const r = await fetch(`/api/ops/role-templates/import?overwrite=${ov}&save_seed=${sv}`, {method:'POST', body: await f.text()});
+    const j = await r.json().catch(() => ({error: r.statusText}));
+    if (!r.ok || j.ok === false) throw new Error(j.error || r.statusText);
+    msg(t('msg_tpl_updated') + j.imported);
+    loadTemplates();
+  } catch (e) {
+    msg(e.message, true);
+  }
+};
 $('refresh').onclick = load;
 applyLang();
 load();

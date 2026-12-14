@@ -146,6 +146,8 @@ setup_release() {
         ensure_link "../config" "$BASE_DIR/$srv/config"
         ensure_link "../../config" "$BASE_DIR/$srv/game/config"
         ensure_link "../../bin/gs" "$BASE_DIR/$srv/game/gs"
+        ensure_link "../../bin/libskill.so" "$BASE_DIR/$srv/game/libskill.so"
+        ensure_link "../../bin/libtask.so" "$BASE_DIR/$srv/game/libtask.so"
         ensure_link "../../../config/data_base.bytes" "$BASE_DIR/$srv/net/ctrl/data_base.bytes"
         ensure_link "../../../config/tasks.bytes" "$BASE_DIR/$srv/net/ctrl/tasks.bytes"
         ensure_link "../../../config/tab/home_world.txt" "$BASE_DIR/$srv/net/ctrl/home_world.txt"
@@ -245,68 +247,111 @@ reload_billing() {
 
 # --- Server (cross / server1) ---
 
-skillhost_port() {
-    case "$1" in
-        cross) echo "19900" ;;
-        server1) echo "29900" ;;
-        *) return 1 ;;
-    esac
+gogs_yaml_files() {
+    local srv="$1"
+    local gamedir="$BASE_DIR/$srv/game"
+    shopt -s nullglob
+    local files=("$gamedir"/gogs_line*.yaml)
+    shopt -u nullglob
+    if [ ${#files[@]} -eq 0 ] && [ -f "$gamedir/gogs.yaml" ]; then
+        files=("$gamedir/gogs.yaml")
+    fi
+    if [ ${#files[@]} -gt 0 ]; then
+        printf '%s\n' "${files[@]}" | sort
+    fi
+}
+
+gogs_tag_of() {
+    local yml="$1"
+    local lid
+    lid="$(awk -F: '/^[[:space:]]*line_id[[:space:]]*:/ { gsub(/[^0-9]/,"",$2); print $2; exit }' "$yml")"
+    if [ -n "$lid" ]; then
+        echo "line${lid}"
+    else
+        basename "$yml" .yaml
+    fi
+}
+
+gogs_skillhost_port() {
+    local yml="$1"
+    awk -F: '/^[[:space:]]*skill_host[[:space:]]*:/ { gsub(/[^0-9]/,"",$NF); print $NF; exit }' "$yml"
 }
 
 start_net_srv() {
-    local srv="$1" netdir="$BASE_DIR/$srv/net"
+    local srv="$1"
+    local netdir="$BASE_DIR/$srv/net"
     [ -x "$BIN_DIR/samnet" ] || { log_err "bin/samnet missing"; return 1; }
     [ -f "$netdir/samnet.yaml" ] || { log_err "$srv/net/samnet.yaml missing"; return 1; }
     start_daemon "$srv samnet" "$netdir" "$netdir/logs/stdout.log" "$RUN_DIR/${srv}-samnet.pid" "$BIN_DIR/samnet" -c "$netdir/samnet.yaml"
 }
 
-start_skillhost_srv() {
-    local srv="$1" gamedir="$BASE_DIR/$srv/game" port
-    port="$(skillhost_port "$srv")" || return 1
+start_skillhost_for() {
+    local srv="$1"
+    local tag="$2"
+    local port="$3"
+    local gamedir="$BASE_DIR/$srv/game"
+    [ -n "$port" ] || return 0
     [ -x "$BIN_DIR/skillhost" ] || { log_warn "bin/skillhost missing, skipping"; return 0; }
-    [ -x "$BIN_DIR/gs" ] || { log_warn "bin/gs missing (run ./servman.sh setup), skipping skillhost"; return 0; }
-    local pidfile="$RUN_DIR/${srv}-skillhost.pid"
+    [ -x "$gamedir/gs" ] || { log_warn "$srv/game/gs missing (run ./servman.sh setup), skipping skillhost"; return 0; }
+    local pidfile="$RUN_DIR/${srv}-skillhost-${tag}.pid"
     if pid_alive "$pidfile"; then
-        log_warn "$srv skillhost already running (pid $(read_pid "$pidfile"))"
+        log_warn "$srv skillhost ($tag) already running (pid $(read_pid "$pidfile"))"
         return 0
     fi
     mkdir -p "$RUN_DIR" "$gamedir/logs"
     (
         cd "$gamedir" || exit 1
         LD_LIBRARY_PATH="$BIN_DIR:${LD_LIBRARY_PATH:-}" \
-            setsid nohup "$BIN_DIR/skillhost" -listen "127.0.0.1:$port" -gs "$BIN_DIR/gs" >> "$gamedir/logs/skillhost.log" 2>&1 < /dev/null &
+            setsid nohup "$BIN_DIR/skillhost" -listen "127.0.0.1:$port" -gs ./gs >> "$gamedir/logs/skillhost_${tag}.log" 2>&1 < /dev/null &
         echo $! > "$pidfile"
     )
     sleep 1
     if pid_alive "$pidfile"; then
-        log_ok "$srv skillhost started (pid $(read_pid "$pidfile"), port $port)"
+        log_ok "$srv skillhost ($tag) started (pid $(read_pid "$pidfile"), port $port)"
     else
         rm -f "$pidfile"
-        log_err "$srv skillhost failed to start; see $gamedir/logs/skillhost.log"
+        log_err "$srv skillhost ($tag) failed to start; see $gamedir/logs/skillhost_${tag}.log"
         return 1
     fi
 }
 
-start_gogs_srv() {
-    local srv="$1" gamedir="$BASE_DIR/$srv/game"
+start_gogs_lines() {
+    local srv="$1"
+    local gamedir="$BASE_DIR/$srv/game"
     [ -x "$BIN_DIR/gogs" ] || { log_err "bin/gogs missing"; return 1; }
-    [ -f "$gamedir/gogs.yaml" ] || { log_err "$srv/game/gogs.yaml missing"; return 1; }
-    start_daemon "$srv gogs" "$gamedir" "$gamedir/logs/gogs.log" "$RUN_DIR/${srv}-gogs.pid" "$BIN_DIR/gogs" -config "$gamedir/gogs.yaml"
+    local yml
+    while IFS= read -r yml; do
+        [ -n "$yml" ] || continue
+        local tag port
+        tag="$(gogs_tag_of "$yml")"
+        port="$(gogs_skillhost_port "$yml")"
+        [ -n "$port" ] && start_skillhost_for "$srv" "$tag" "$port"
+        start_daemon "$srv gogs ($tag)" "$gamedir" "$gamedir/logs/gogs_${tag}.log" "$RUN_DIR/${srv}-gogs-${tag}.pid" "$BIN_DIR/gogs" -config "$yml"
+    done < <(gogs_yaml_files "$srv")
 }
 
 start_server_stack() {
     local srv="$1"
     log_info "--- Starting $srv (samnet, skillhost, gogs) ---"
     start_net_srv "$srv"
-    start_skillhost_srv "$srv"
-    start_gogs_srv "$srv"
+    start_gogs_lines "$srv"
+}
+
+stop_pid_glob() {
+    local pattern="$1"
+    local pf
+    shopt -s nullglob
+    for pf in $pattern; do
+        stop_daemon "$(basename "$pf" .pid)" "$pf"
+    done
+    shopt -u nullglob
 }
 
 stop_server_stack() {
     local srv="$1"
     log_info "--- Stopping $srv ---"
-    stop_daemon "$srv gogs" "$RUN_DIR/${srv}-gogs.pid"
-    stop_daemon "$srv skillhost" "$RUN_DIR/${srv}-skillhost.pid"
+    stop_pid_glob "$RUN_DIR/${srv}-gogs*.pid"
+    stop_pid_glob "$RUN_DIR/${srv}-skillhost*.pid"
     stop_gs_lines "$srv"
     stop_daemon "$srv samnet" "$RUN_DIR/${srv}-samnet.pid"
 }
@@ -314,7 +359,9 @@ stop_server_stack() {
 # --- Optional legacy C++ gs lines ---
 
 start_gs_lines() {
-    local srv="$1" only_line="${2:-}" gamedir="$BASE_DIR/$srv/game"
+    local srv="$1"
+    local only_line="${2:-}"
+    local gamedir="$BASE_DIR/$srv/game"
     [ -x "$BIN_DIR/gs" ] || { log_err "bin/gs missing (run ./servman.sh setup)"; return 1; }
     mkdir -p "$RUN_DIR" "$gamedir/logs"
     ulimit -c unlimited 2>/dev/null || true
@@ -405,23 +452,28 @@ show_status() {
     print_proc_line "hestia"  "$RUN_DIR/sdk-hestia.pid"  "34567 34568"
     print_proc_line "billing" "$RUN_DIR/sdk-billing.pid" "10001 10002 10003"
 
-    local srv
+        local srv
     for srv in cross server1; do
-        local p_db p_ctrl p_query p_admin p_gates p_sh
+        local p_db p_gates
         if [ "$srv" = "cross" ]; then
             p_db="11400 11403 11600 11100 11300 11800 59900"
             p_gates="19000 19001 19002 19003 19004 19005"
-            p_sh="19900"
         else
             p_db="21400 21403 21600 21100 21300 21800"
             p_gates="29000 29001 29002 29003 29004 29005"
-            p_sh="29900"
         fi
         echo -e "${BLUE}-- $srv --${NC}"
-        print_proc_line "$srv samnet"    "$RUN_DIR/${srv}-samnet.pid"    "$p_db"
-        print_proc_line "$srv gates"     "$RUN_DIR/${srv}-samnet.pid"    "$p_gates"
-        print_proc_line "$srv skillhost" "$RUN_DIR/${srv}-skillhost.pid" "$p_sh"
-        print_proc_line "$srv gogs"      "$RUN_DIR/${srv}-gogs.pid"      ""
+        print_proc_line "$srv samnet" "$RUN_DIR/${srv}-samnet.pid" "$p_db"
+        print_proc_line "$srv gates"  "$RUN_DIR/${srv}-samnet.pid" "$p_gates"
+        local yml
+        while IFS= read -r yml; do
+            [ -n "$yml" ] || continue
+            local tag port
+            tag="$(gogs_tag_of "$yml")"
+            port="$(gogs_skillhost_port "$yml")"
+            [ -n "$port" ] && print_proc_line "$srv skillhost $tag" "$RUN_DIR/${srv}-skillhost-${tag}.pid" "$port"
+            print_proc_line "$srv gogs $tag" "$RUN_DIR/${srv}-gogs-${tag}.pid" ""
+        done < <(gogs_yaml_files "$srv")
         shopt -s nullglob
         local pf
         for pf in "$RUN_DIR/${srv}-gs-"*.pid; do

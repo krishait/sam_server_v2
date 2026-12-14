@@ -98,9 +98,10 @@ func (a *Admin) routes() {
 	a.mux.HandleFunc("/health", a.handleHealth)
 	a.gslogRoutes()
 	a.liveRoutes()
-	a.worldViewRoutes() // world_views.go: read-only arena / chaos maze / camp / tower
-	a.opsRoutes()       // ops.go: account bans, whole-server mail, DBDebugCommand
-	a.roleToolRoutes()  // role_tools.go: move role, automatic backups
+	a.worldViewRoutes()    // world_views.go: read-only arena / chaos maze / camp / tower
+	a.opsRoutes()          // ops.go: account bans, whole-server mail, DBDebugCommand
+	a.roleTemplateRoutes() // role_templates.go: starter role templates export/import
+	a.roleToolRoutes()     // role_tools.go: move role, automatic backups
 	a.mux.HandleFunc("/stats", a.handleStats)
 	a.mux.HandleFunc("/backup", a.handleBackup)
 
