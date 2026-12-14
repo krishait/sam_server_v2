@@ -131,6 +131,29 @@
     </div>
     <div id="tplList"></div>
   </div>
+
+  <div class="card">
+    <h3 data-i18n="sec_wdb">WDB Database Import (Original dbdata)</h3>
+    <div class="row">
+      <label class="muted"><span data-i18n="lbl_wdb_mode">Mode:</span>
+        <select id="wdbMode">
+          <option value="new" data-i18n="opt_wdb_new">Save as new SQLite DB</option>
+          <option value="replace" data-i18n="opt_wdb_replace">Replace live DB (auto-backup)</option>
+        </select>
+      </label>
+      <input id="wdbName" data-i18n-ph="ph_wdb_name" placeholder="new file name (optional, .sqlite)" size="28">
+      <label class="muted"><input id="wdbVerify" type="checkbox" checked> <span data-i18n="lbl_wdb_verify">verify byte-for-byte</span></label>
+    </div>
+    <div class="row">
+      <input id="wdbArchive" type="file" accept=".tar.gz,.tgz,.zip,.tar">
+      <button class="act" id="wdbUploadBtn" data-i18n="btn_wdb_upload">Upload Archive & Import</button>
+    </div>
+    <div class="row">
+      <input id="wdbSrcDir" data-i18n-ph="ph_wdb_dir" placeholder="server folder path, e.g. /export/dbf/dbf1/dbdata" size="46">
+      <button class="act" id="wdbDirBtn" data-i18n="btn_wdb_dir">Import from Server Folder</button>
+    </div>
+    <div id="wdbOut"></div>
+  </div>
 </main>
 <script>
 const LANG_KEY = 'sam_admin_lang';
@@ -233,6 +256,27 @@ const I18N = {
     no_tpl: 'No starter role templates in DB.',
     err_tpl_file: 'Select a .sql or .json template file',
     msg_tpl_updated: 'Starter templates updated: ',
+    sec_wdb: 'WDB Database Import (Original dbdata)',
+    lbl_wdb_mode: 'Mode:',
+    opt_wdb_new: 'Save as new SQLite DB',
+    opt_wdb_replace: 'Replace live DB (auto-backup)',
+    ph_wdb_name: 'new file name (optional, .sqlite)',
+    lbl_wdb_verify: 'verify byte-for-byte',
+    btn_wdb_upload: 'Upload Archive & Import',
+    ph_wdb_dir: 'server folder path, e.g. /export/dbf/dbf1/dbdata',
+    btn_wdb_dir: 'Import from Server Folder',
+    err_wdb_file: 'Select a .tar.gz, .tgz, .zip or .tar archive',
+    err_wdb_dir: 'Specify server dbdata folder path',
+    confirm_wdb_replace: 'Replace the LIVE database with imported WDB data? An automatic backup will be created first; restart samnet afterwards.',
+    msg_wdb_done: 'WDB import complete',
+    kv_wdb_tables: 'tables',
+    kv_wdb_rows: 'rows',
+    kv_wdb_leagues: 'leagues',
+    kv_wdb_verified: 'verified',
+    kv_wdb_ms: 'duration ms',
+    kv_wdb_out: 'output',
+    kv_wdb_backup: 'backup',
+    wdb_restart_note: 'Live DB replaced. Restart samnet so ctrl reloads cached roles and leagues.',
   },
   uk: {
     page_title: 'SAM net_v2 — Операції',
@@ -332,6 +376,27 @@ const I18N = {
     no_tpl: 'У базі немає стартових шаблонів персонажів.',
     err_tpl_file: 'Виберіть файл .sql або .json із шаблонами',
     msg_tpl_updated: 'Оновлено стартових шаблонів: ',
+    sec_wdb: 'Імпорт бази даних WDB (оригінальний dbdata)',
+    lbl_wdb_mode: 'Режим:',
+    opt_wdb_new: 'Зберегти як новий SQLite-файл',
+    opt_wdb_replace: 'Замінити робочу БД (з автобекапом)',
+    ph_wdb_name: 'назва нового файлу (необов’язково, .sqlite)',
+    lbl_wdb_verify: 'побайтна перевірка',
+    btn_wdb_upload: 'Завантажити архів та імпортувати',
+    ph_wdb_dir: 'шлях до папки dbdata на сервері, напр. /export/dbf/dbf1/dbdata',
+    btn_wdb_dir: 'Імпортувати з папки на сервері',
+    err_wdb_file: 'Виберіть архів .tar.gz, .tgz, .zip або .tar',
+    err_wdb_dir: 'Вкажіть шлях до папки dbdata на сервері',
+    confirm_wdb_replace: 'Замінити ПОТОЧНУ базу даними WDB? Спочатку буде створено автобекап; після імпорту перезапустіть samnet.',
+    msg_wdb_done: 'Імпорт WDB завершено',
+    kv_wdb_tables: 'таблиць',
+    kv_wdb_rows: 'рядків',
+    kv_wdb_leagues: 'гільдій',
+    kv_wdb_verified: 'перевірено',
+    kv_wdb_ms: 'час мс',
+    kv_wdb_out: 'файл БД',
+    kv_wdb_backup: 'бекап',
+    wdb_restart_note: 'Робочу БД замінено. Перезапустіть samnet, щоб ctrl перечитав кеш ролей і гільдій.',
   },
 };
 
@@ -434,6 +499,61 @@ $('tplUpload').onclick = async () => {
     if (!r.ok || j.ok === false) throw new Error(j.error || r.statusText);
     msg(t('msg_tpl_updated') + j.imported);
     loadTemplates();
+  } catch (e) {
+    msg(e.message, true);
+  }
+};
+function renderWDBResult(j) {
+  const res = j.result || {};
+  const pairs = [
+    [t('kv_wdb_tables'), res.tables],
+    [t('kv_wdb_rows'), res.rows],
+    [t('kv_accounts'), res.accounts],
+    [t('kv_roles'), res.roles],
+    [t('kv_wdb_leagues'), res.leagues],
+    [t('kv_wdb_verified'), res.verified ? 'OK' : 'no'],
+    [t('kv_wdb_ms'), res.duration_ms],
+  ];
+  if (res.output_path) pairs.push([t('kv_wdb_out'), res.output_path]);
+  if (res.backup_path) pairs.push([t('kv_wdb_backup'), res.backup_path]);
+  let html = kv(pairs);
+  if (res.restart_required) html += `<div class="ok" style="margin-top:6px">${esc(t('wdb_restart_note'))}</div>`;
+  if (res.warnings && res.warnings.length) {
+    html += '<div class="muted" style="margin-top:6px">' + res.warnings.map(w => esc(w)).join('<br>') + '</div>';
+  }
+  $('wdbOut').innerHTML = html;
+}
+$('wdbUploadBtn').onclick = async () => {
+  const f = $('wdbArchive').files && $('wdbArchive').files[0];
+  if (!f) { msg(t('err_wdb_file'), true); return; }
+  const mode = $('wdbMode').value;
+  if (mode === 'replace' && !confirm(t('confirm_wdb_replace'))) return;
+  const fd = new FormData();
+  fd.append('archive', f);
+  fd.append('mode', mode);
+  fd.append('name', $('wdbName').value.trim());
+  fd.append('verify', $('wdbVerify').checked ? '1' : '0');
+  try {
+    const r = await fetch('/api/ops/wdb-import', {method:'POST', body: fd});
+    const j = await r.json().catch(() => ({error: r.statusText}));
+    if (!r.ok || j.ok === false) throw new Error(j.error || r.statusText);
+    msg(t('msg_wdb_done'));
+    renderWDBResult(j);
+    load();
+  } catch (e) {
+    msg(e.message, true);
+  }
+};
+$('wdbDirBtn').onclick = async () => {
+  const src_dir = $('wdbSrcDir').value.trim();
+  if (!src_dir) { msg(t('err_wdb_dir'), true); return; }
+  const mode = $('wdbMode').value;
+  if (mode === 'replace' && !confirm(t('confirm_wdb_replace'))) return;
+  try {
+    const j = await post('/api/ops/wdb-import', {src_dir, mode, name: $('wdbName').value.trim(), verify: $('wdbVerify').checked});
+    msg(t('msg_wdb_done'));
+    renderWDBResult(j);
+    load();
   } catch (e) {
     msg(e.message, true);
   }
