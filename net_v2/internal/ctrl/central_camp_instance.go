@@ -30,6 +30,7 @@ const (
 	errCampAlreadyIn int32 = 0x21d // 541
 
 	campLineInstanceLimit = 10
+	campEnterPendingTTL   = 2 * time.Minute
 )
 
 type campBattleInstConfig struct {
@@ -49,8 +50,9 @@ type campRoleInfo struct {
 }
 
 type campInstKey struct {
-	LineID int32
-	InstID uint32
+	LineID     int32
+	InstID     uint32
+	ReservedAt time.Time
 }
 
 type campInstInfo struct {
@@ -274,6 +276,31 @@ func (m *campInstanceManager) getCampID(roleID int64) int32 {
 	return 0
 }
 
+func (m *campInstanceManager) evictStaleReservation(roleID int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k, ok := m.roleToInst[roleID]
+	if !ok {
+		return false
+	}
+	if m.srv != nil && m.srv.roles != nil {
+		if _, on := m.srv.roles.GetOnline(roleID); on {
+			return false
+		}
+	}
+	if k.ReservedAt.IsZero() || m.now().Sub(k.ReservedAt) < campEnterPendingTTL {
+		return false
+	}
+	delete(m.roleToInst, roleID)
+	if lm := m.lines[k.LineID]; lm != nil {
+		if info := lm[k.InstID]; info != nil {
+			info.dec(roleID)
+		}
+	}
+	log.Printf("ctrl[central-camp] evicted stale reservation role=%d line=%d inst=%d", roleID, k.LineID, k.InstID)
+	return true
+}
+
 func (m *campInstanceManager) selectLine() int32 {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -317,7 +344,7 @@ func (s *Server) campInstHandleEnter(p *PeerConn, msg *uproto.PlayerEnterCamp) {
 		sendRe(errCampNotOpen)
 		return
 	}
-	if m.getCampID(msg.Roleid) != 0 {
+	if m.getCampID(msg.Roleid) != 0 && !m.evictStaleReservation(msg.Roleid) {
 		sendRe(errCampAlreadyIn)
 		return
 	}
@@ -348,7 +375,7 @@ func (s *Server) campInstHandleEnter(p *PeerConn, msg *uproto.PlayerEnterCamp) {
 				pickedLine = lid
 				pickedInst = iid
 				info.add(msg.Roleid, int32(msg.Camp), msg.FightValue, msg.Accountid, clusterID)
-				m.roleToInst[msg.Roleid] = campInstKey{LineID: lid, InstID: iid}
+				m.roleToInst[msg.Roleid] = campInstKey{LineID: lid, InstID: iid, ReservedAt: m.now()}
 				delete(m.closedRoles, msg.Roleid)
 				break
 			}
@@ -428,7 +455,7 @@ func (s *Server) campInstCreate(clusterID int32, msg uproto.PlayerEnterCamp, sen
 		lm[res.InstanceID] = info
 	}
 	info.add(msg.Roleid, int32(msg.Camp), msg.FightValue, msg.Accountid, clusterID)
-	m.roleToInst[msg.Roleid] = campInstKey{LineID: lineID, InstID: res.InstanceID}
+	m.roleToInst[msg.Roleid] = campInstKey{LineID: lineID, InstID: res.InstanceID, ReservedAt: m.now()}
 	delete(m.closedRoles, msg.Roleid)
 	m.mu.Unlock()
 

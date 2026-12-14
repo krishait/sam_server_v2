@@ -482,6 +482,37 @@ func TestCentralCampInstanceManager(t *testing.T) {
 	waitUntil(t, "roles[0] removed from CampInstanceManager", func() bool {
 		return cm.getCampID(roles[0].id) == 0
 	})
+
+	// Stale reservation (reserved slot, never logged into cross):
+	// immediate retry -> 541 (errCampAlreadyIn); after campEnterPendingTTL (2m) -> evicted & succeeds (0).
+	_ = home.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdEnterCampInst, P1_64: roles[1].id, P1: 2})
+	fr = waitProtoMatching(t, home.gate, uproto.TypePlayerEnterCampRe, func(b []byte) bool {
+		var r uproto.PlayerEnterCampRe
+		return decodeProto(b, &r) == nil && r.Roleid == roles[1].id
+	})
+	var staleRe1 uproto.PlayerEnterCampRe
+	_ = decodeProto(fr.payload, &staleRe1)
+	if staleRe1.Retcode != errCampAlreadyIn {
+		t.Fatalf("immediate retry before TTL ret=%d, want %d", staleRe1.Retcode, errCampAlreadyIn)
+	}
+
+	now = now.Add(3 * time.Minute)
+	doneStaleCreate := make(chan struct{})
+	go func() {
+		defer close(doneStaleCreate)
+		_ = waitInstanceCreateRPC(t, cross.line, 9203)
+	}()
+	_ = home.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdEnterCampInst, P1_64: roles[1].id, P1: 2})
+	<-doneStaleCreate
+	fr = waitProtoMatching(t, home.gate, uproto.TypePlayerEnterCampRe, func(b []byte) bool {
+		var r uproto.PlayerEnterCampRe
+		return decodeProto(b, &r) == nil && r.Roleid == roles[1].id
+	})
+	var staleRe2 uproto.PlayerEnterCampRe
+	_ = decodeProto(fr.payload, &staleRe2)
+	if staleRe2.Retcode != 0 {
+		t.Fatalf("retry after stale reservation eviction ret=%d, want 0", staleRe2.Retcode)
+	}
 }
 
 func TestCentralTemplatesRealData(t *testing.T) {
