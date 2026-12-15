@@ -824,6 +824,9 @@ func (s *Server) handleInstanceLeave(p *PeerConn, body []byte) {
 	}
 	if s.cfg.CentralCS {
 		s.campInstDecRole(msg.Roleid)
+		if s.centralHandleInstanceLeave(msg.Roleid, msg.InstanceID) {
+			return
+		}
 	}
 	online, hasOnline := s.roles.GetOnline(msg.Roleid)
 	var curLineID int32

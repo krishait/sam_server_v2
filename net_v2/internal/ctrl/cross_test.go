@@ -342,6 +342,17 @@ func TestDualModeCrossPlatformTransferAndCamp(t *testing.T) {
 	})
 	_ = waitCrossProto(t, home.gate, uproto.TypePlatformTeamInviteStatus)
 
+	// Cross GS receives InstanceCreate RPC for team dungeon and replies with inst 736.
+	icReq := waitRPC(t, cross.line, uproto.TypeInstanceCreate, func(b []byte, m *uproto.InstanceCreateReq) error {
+		return decodeProto(b, m)
+	}, &uproto.InstanceCreateRes{
+		Retcode:    0,
+		InstanceID: 736,
+	})
+	if icReq.From != 1 || icReq.PlatformType != PlatformTypeTeam || icReq.WorldType != instWorldTypeTeam || icReq.TID != 301 || icReq.TeamID <= 0 {
+		t.Fatalf("unexpected team InstanceCreateReq: %+v", icReq)
+	}
+
 	// Home GS receives PlayerChangeCS
 	pccsFr := waitCrossProto(t, home.line, uproto.TypePlayerChangeCS)
 	var pccs uproto.PlayerChangeCS
@@ -411,6 +422,10 @@ func TestDualModeCrossPlatformTransferAndCamp(t *testing.T) {
 	var crossLogin uproto.PlayerLogin
 	if decodeProto(loginFr.payload, &crossLogin) != nil || crossLogin.Flag != 1 {
 		t.Fatalf("unexpected Cross PlayerLogin: %+v", crossLogin)
+	}
+	if crossLogin.LoginType != loginTypeTeam || crossLogin.WorldTid != 736 || crossLogin.TeamID != icReq.TeamID {
+		t.Fatalf("unexpected crossLogin routing: login_type=%d world_tid=%d team_id=%d (want %d, 736, %d)",
+			crossLogin.LoginType, crossLogin.WorldTid, crossLogin.TeamID, loginTypeTeam, icReq.TeamID)
 	}
 	_ = cross.line.pc.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
 		Result:     0,

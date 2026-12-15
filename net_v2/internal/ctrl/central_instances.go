@@ -21,14 +21,20 @@ const (
 	errPlatformQueueFull int32 = 0x77 // 119
 	defaultCentralMaxQ         = 131072
 
+	instWorldTypeTeam     int32 = 2
 	instWorldTypeArena    int32 = 4
 	instWorldTypeBattle   int32 = 5
 	instWorldTypeChaosWar int32 = 6
 
+	loginTypeTeam     uint8 = 6
 	loginTypeArena    uint8 = 6
 	loginTypeBattle   uint8 = 12
 	loginTypeChaosWar uint8 = 23
 	loginTypeCamp     uint8 = 28
+
+	defaultTeamWaitMinMember = 1
+	defaultTeamWaitMaxMember = 4
+	defaultTeamWaitMaxWait   = 5 * time.Second
 
 	centralClosedRoleTTL = 5 * time.Minute
 )
@@ -54,11 +60,25 @@ type centralInstTemplate struct {
 	OpenSlots []dynamicOpenSlot
 }
 
+type teamInstTemplate struct {
+	TID          int32
+	MaxMembers   int
+	NotFullEnter bool
+}
+
+type teamWaitConfig struct {
+	MinMember int
+	MaxMember int
+	MaxWait   time.Duration
+}
+
 type centralPlatformTemplates struct {
-	mu     sync.RWMutex
-	loaded bool
-	battle map[int32]centralInstTemplate
-	chaos  map[int32]centralInstTemplate
+	mu       sync.RWMutex
+	loaded   bool
+	battle   map[int32]centralInstTemplate
+	chaos    map[int32]centralInstTemplate
+	team     map[int32]teamInstTemplate
+	teamWait teamWaitConfig
 }
 
 type centralRoleRoute struct {
@@ -138,17 +158,27 @@ func (cm *centralInstManager) templates() (loaded bool, battle, chaos map[int32]
 		if err != nil {
 			return
 		}
-		bMap, cMap := loadCentralPlatformTemplates(el)
+		bMap, cMap, tMap, wCfg := loadCentralPlatformTemplates(el)
 		cm.templs.mu.Lock()
 		cm.templs.loaded = true
 		cm.templs.battle = bMap
 		cm.templs.chaos = cMap
+		cm.templs.team = tMap
+		cm.templs.teamWait = wCfg
 		cm.templs.mu.Unlock()
-		log.Printf("ctrl[central-platform] loaded templates battle=%d chaos=%d", len(bMap), len(cMap))
+		log.Printf("ctrl[central-platform] loaded templates battle=%d chaos=%d team=%d wait=%ds",
+			len(bMap), len(cMap), len(tMap), int(wCfg.MaxWait/time.Second))
 	})
 	cm.templs.mu.RLock()
 	defer cm.templs.mu.RUnlock()
 	return cm.templs.loaded, cm.templs.battle, cm.templs.chaos
+}
+
+func (cm *centralInstManager) teamTemplates() (loaded bool, team map[int32]teamInstTemplate, wcfg teamWaitConfig) {
+	cm.templates()
+	cm.templs.mu.RLock()
+	defer cm.templs.mu.RUnlock()
+	return cm.templs.loaded, cm.templs.team, cm.templs.teamWait
 }
 
 // setTestTemplates injects synthetic central templates for unit tests.
@@ -158,6 +188,16 @@ func (cm *centralInstManager) setTestTemplates(battle, chaos map[int32]centralIn
 	cm.templs.loaded = true
 	cm.templs.battle = battle
 	cm.templs.chaos = chaos
+	cm.templs.mu.Unlock()
+}
+
+// setTestTeamTemplates injects synthetic team dungeon templates for unit tests.
+func (cm *centralInstManager) setTestTeamTemplates(team map[int32]teamInstTemplate, wcfg teamWaitConfig) {
+	cm.templOnce.Do(func() {})
+	cm.templs.mu.Lock()
+	cm.templs.loaded = true
+	cm.templs.team = team
+	cm.templs.teamWait = wcfg
 	cm.templs.mu.Unlock()
 }
 
@@ -178,16 +218,35 @@ func readBaseDataTm(raw []byte) baseDataTm {
 // loadCentralPlatformTemplates parses DYNAMIC_INSTANCE_CONFIG open_time slots
 // (4 slots at raw offset 444, stride 52 bytes: +0 open_time_type, +4 start
 // BaseDataTm, +28 end BaseDataTm) for Battlefield (type 7 / tid 13807) and
-// Chaos War (type 8).
-func loadCentralPlatformTemplates(el *gamedata.Elements) (battle, chaos map[int32]centralInstTemplate) {
+// Chaos War (type 8), plus Team Dungeon templates (type 1) and SPECIAL_ID_CONFIG
+// partial-team wait settings.
+func loadCentralPlatformTemplates(el *gamedata.Elements) (battle, chaos map[int32]centralInstTemplate, team map[int32]teamInstTemplate, wcfg teamWaitConfig) {
 	battle = make(map[int32]centralInstTemplate)
 	chaos = make(map[int32]centralInstTemplate)
+	team = make(map[int32]teamInstTemplate)
+	wcfg = teamWaitConfig{
+		MinMember: defaultTeamWaitMinMember,
+		MaxMember: defaultTeamWaitMaxMember,
+		MaxWait:   defaultTeamWaitMaxWait,
+	}
 	eachRecord(el, "DYNAMIC_INSTANCE_CONFIG", func(r *gamedata.Record) {
 		if len(r.Raw) < 12 {
 			return
 		}
 		typ := int32(binary.LittleEndian.Uint32(r.Raw[8:]))
 		tid := int32(r.ID)
+		if typ == 1 {
+			maxMem := int(recInt(r, "max_team_members"))
+			if maxMem < 1 {
+				maxMem = 1
+			}
+			team[tid] = teamInstTemplate{
+				TID:          tid,
+				MaxMembers:   maxMem,
+				NotFullEnter: recInt(r, "not_full_enter") != 0,
+			}
+			return
+		}
 		if typ != 7 && typ != 8 && tid != 13807 {
 			return
 		}
@@ -215,7 +274,18 @@ func loadCentralPlatformTemplates(el *gamedata.Elements) (battle, chaos map[int3
 			battle[tid] = t
 		}
 	})
-	return battle, chaos
+	eachRecord(el, "SPECIAL_ID_CONFIG", func(r *gamedata.Record) {
+		if v := int(recInt(r, "instance_open_wait_min_member")); v > 0 {
+			wcfg.MinMember = v
+		}
+		if v := int(recInt(r, "instance_open_wait_max_member")); v > 0 {
+			wcfg.MaxMember = v
+		}
+		if v := int(recInt(r, "instance_open_wait_max_time")); v > 0 {
+			wcfg.MaxWait = time.Duration(v) * time.Second
+		}
+	})
+	return battle, chaos, team, wcfg
 }
 
 func (t centralInstTemplate) isOpen(now time.Time) bool {
@@ -477,6 +547,127 @@ func (s *Server) centralCreateMatchInstance(key crossRegKey, teams []*crossRegTe
 	}
 }
 
+func (s *Server) centralCreateTeamDungeonInstance(tid int32, members []uproto.PlatformMemberInfo) {
+	if len(members) == 0 {
+		return
+	}
+	lineID, worldTid := s.insts.PickHostLine(tid, s.lines)
+	peer := s.lines.PeerForLine(lineID)
+	if lineID <= 0 || peer == nil {
+		log.Printf("ctrl[central-inst] team dungeon create skipped: no host line for tid=%d", tid)
+		return
+	}
+
+	var teamID int64
+	if s.teams != nil {
+		teamID = s.teams.CreatePlatformTeam(members)
+	}
+	req := uproto.InstanceCreateReq{
+		From:         1,
+		PlatformType: PlatformTypeTeam,
+		WorldType:    instWorldTypeTeam,
+		TID:          tid,
+		CreatorID:    0,
+		TeamID:       teamID,
+		RoleList:     toInstanceRoles(members),
+	}
+
+	resBytes, err := peer.CallRPCSync(uproto.TypeInstanceCreate, &req, 10*time.Second)
+	var res uproto.InstanceCreateRes
+	if err != nil || decodeProto(resBytes, &res) != nil || res.Retcode != 0 || res.InstanceID == 0 {
+		if s.teams != nil && teamID > 0 {
+			s.teams.DropPlatformTeam(teamID)
+		}
+		log.Printf("ctrl[central-inst] team dungeon InstanceCreate failed tid=%d line=%d ret=%d err=%v",
+			tid, lineID, res.Retcode, err)
+		return
+	}
+
+	if worldTid <= 0 {
+		worldTid = tid
+	}
+	s.insts.PutActive(&activeInstance{
+		instanceID: res.InstanceID,
+		tid:        tid,
+		worldTid:   worldTid,
+		worldType:  instWorldTypeTeam,
+		lineID:     lineID,
+		teamID:     teamID,
+	})
+	if s.teams != nil && teamID > 0 {
+		s.teams.SetPlatformInstance(teamID, lineID, res.InstanceID, tid)
+	}
+
+	cm := s.centralInstMgr()
+	match := &centralActiveMatch{
+		PlatformType: PlatformTypeTeam,
+		TID:          tid,
+		LineID:       lineID,
+		InstID:       res.InstanceID,
+		TeamID1:      teamID,
+		Roles:        make(map[int64]centralRoleRoute, len(members)),
+	}
+	cm.mu.Lock()
+	for _, mem := range members {
+		rt := centralRoleRoute{
+			PlatformType: PlatformTypeTeam,
+			TID:          tid,
+			LineID:       lineID,
+			InstID:       res.InstanceID,
+			TeamID:       teamID,
+			SrcClusterID: mem.ClusterID,
+			LoginType:    loginTypeTeam,
+		}
+		match.Roles[mem.Roleid] = rt
+		cm.byRole[mem.Roleid] = rt
+		delete(cm.closedRoles, mem.Roleid)
+	}
+	cm.byInst[res.InstanceID] = match
+	cm.mu.Unlock()
+
+	log.Printf("ctrl[central-inst] created type=0 tid=%d inst=%d team=%d line=%d roles=%d",
+		tid, res.InstanceID, teamID, lineID, len(members))
+
+	for _, mem := range members {
+		if mem.ClusterID != 0 && mem.ClusterID != s.cfg.ClusterID && s.cross != nil {
+			s.cross.InitiateChangeCS(mem.Roleid, 1, PlatformTypeTeam, mem.ClusterID)
+		}
+	}
+}
+
+func (s *Server) centralHandleInstanceLeave(roleID int64, instID uint32) bool {
+	if !s.cfg.CentralCS {
+		return false
+	}
+	cm := s.centralInstMgr()
+	cm.mu.Lock()
+	rt, ok := cm.byRole[roleID]
+	if ok {
+		delete(cm.byRole, roleID)
+	}
+	cm.mu.Unlock()
+
+	var srcClusterID, platformType int32
+	var teamID int64
+	if ok {
+		srcClusterID = rt.SrcClusterID
+		platformType = rt.PlatformType
+		teamID = rt.TeamID
+	} else if s.cross != nil {
+		srcClusterID = s.cross.ActiveRemoteCluster(roleID)
+	}
+	if srcClusterID <= 0 || s.cross == nil {
+		return false
+	}
+	if teamID > 0 && s.teams != nil {
+		s.teams.leaveForPlatform(roleID, 0)
+	}
+	log.Printf("ctrl[central-inst] InstanceLeave role=%d inst=%d type=%d -> ChangeCS flag=2 dst=%d",
+		roleID, instID, platformType, srcClusterID)
+	s.cross.InitiateChangeCS(roleID, 2, platformType, srcClusterID)
+	return true
+}
+
 func (s *Server) centralOnInstanceClosed(instID uint32) {
 	if !s.cfg.CentralCS || instID == 0 || s.centralInst == nil {
 		return
@@ -500,7 +691,7 @@ func (s *Server) centralOnInstanceClosed(instID uint32) {
 	if match == nil {
 		return
 	}
-	if match.PlatformType == PlatformTypeArena && s.teams != nil {
+	if (match.PlatformType == PlatformTypeArena || match.PlatformType == PlatformTypeTeam) && s.teams != nil {
 		if match.TeamID1 > 0 {
 			s.teams.SetTeamType(match.TeamID1, 0)
 		}
@@ -508,7 +699,7 @@ func (s *Server) centralOnInstanceClosed(instID uint32) {
 			s.teams.SetTeamType(match.TeamID2, 0)
 		}
 	}
-	if (match.PlatformType == PlatformTypeBattle || match.PlatformType == PlatformTypeChaosWar) && s.cross != nil {
+	if (match.PlatformType == PlatformTypeTeam || match.PlatformType == PlatformTypeBattle || match.PlatformType == PlatformTypeChaosWar) && s.cross != nil {
 		for rid, rt := range match.Roles {
 			if _, ok := s.roles.GetOnline(rid); ok {
 				s.cross.InitiateChangeCS(rid, 2, match.PlatformType, rt.SrcClusterID)

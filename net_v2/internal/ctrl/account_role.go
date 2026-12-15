@@ -73,6 +73,7 @@ type OnlineRole struct {
 	Prof          uint8
 	OldPos        oldPosInfo
 	CurInstanceID uint32
+	CentralTeamID int64
 	Robot         bool // offline hosting (RoleInfo+0x58), offline_robot.go
 }
 
@@ -629,6 +630,18 @@ func (r *RoleInfoManager) GetOnline(roleID int64) (*OnlineRole, bool) {
 	o, ok := r.online[roleID]
 	r.mu.RUnlock()
 	return o, ok
+}
+
+func (r *RoleInfoManager) TakeCentralTeamID(roleID int64) int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	o := r.online[roleID]
+	if o == nil || o.CentralTeamID <= 0 {
+		return 0
+	}
+	tid := o.CentralTeamID
+	o.CentralTeamID = 0
+	return tid
 }
 
 func (r *RoleInfoManager) FindOnlineByName(name []byte) (*OnlineRole, bool) {
@@ -1420,25 +1433,21 @@ func (s *Server) handlePlayerLoginRe(_ *PeerConn, lineID int32, body []byte) {
 			name = bytes.Clone(c.Info.Name)
 		}
 		s.roles.SetOnline(&OnlineRole{
-			RoleID:     msg.Roleid,
-			AccountID:  aid,
-			AccountKey: string(aid),
-			GateSID:    gateSID,
-			GateID:     gateID,
-			UclientSid: msg.UclientSid,
-			LineID:     useLine,
-			Name:       name,
-			Level:      msg.Level,
-			VipLevel:   msg.VipLevel,
-			Gender:     msg.Gender,
-			Prof:       msg.Prof,
+			RoleID:        msg.Roleid,
+			AccountID:     aid,
+			AccountKey:    string(aid),
+			GateSID:       gateSID,
+			GateID:        gateID,
+			UclientSid:    msg.UclientSid,
+			LineID:        useLine,
+			Name:          name,
+			Level:         msg.Level,
+			VipLevel:      msg.VipLevel,
+			Gender:        msg.Gender,
+			Prof:          msg.Prof,
+			CentralTeamID: pend.CentralTeamID,
 		})
 		s.acct.AttachRole(aid, gateSID, msg.UclientSid, msg.Roleid)
-		if hasPend && pend.CentralTeamID > 0 && s.teams != nil {
-			if online, ok := s.roles.GetOnline(msg.Roleid); ok {
-				s.teams.JoinCentralPlatformTeam(pend.CentralTeamID, online)
-			}
-		}
 		if sess := s.acct.Get(aid); sess != nil {
 			s.acct.mu.Lock()
 			sess.CrossFlag = 0
@@ -1499,7 +1508,11 @@ func (s *Server) handleEnterWorld(p *PeerConn, body []byte) {
 	}
 	go s.onRoleLeagueOnline(msg.Roleid)
 	if s.teams != nil {
-		s.teams.OnRoleEnterWorld(msg.Roleid)
+		if tid := s.roles.TakeCentralTeamID(msg.Roleid); tid > 0 {
+			s.teams.JoinCentralPlatformTeam(tid, online)
+		} else {
+			s.teams.OnRoleEnterWorld(msg.Roleid)
+		}
 	}
 	if s.social != nil {
 		go s.social.OnRoleEnterWorld(msg.Roleid)

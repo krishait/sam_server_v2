@@ -430,6 +430,12 @@ func (m *CrossManager) OnCentralDisconnected() {
 	m.mu.Unlock()
 }
 
+func (m *CrossManager) ActiveRemoteCluster(roleID int64) int32 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.activeRemoteCluster[roleID]
+}
+
 func (m *CrossManager) RemoveClusterIdentities(clusterID int32) {
 	m.mu.Lock()
 	for k, id := range m.pendingIdentities {

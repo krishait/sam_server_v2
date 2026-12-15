@@ -71,6 +71,19 @@ func completeCrossLogin(t *testing.T, home, cross *dualStack, aid []byte, roleID
 		var l uproto.PlayerLoginRe
 		return decodeProto(b, &l) == nil && l.Roleid == roleID
 	})
+	_ = cross.gate.pc.SendProto(uproto.TypeEnterWorld, &uproto.EnterWorld{
+		Roleid: roleID, GateID: 1, UclientSid: crossUSID,
+	})
+	_ = waitProtoMatching(t, cross.gate, uproto.TypePlayerStatusNotify, func(b []byte) bool {
+		var n uproto.PlayerStatusNotify
+		return decodeProto(b, &n) == nil && n.Roleid == roleID
+	})
+	if login.TeamID > 0 {
+		_ = waitProtoMatching(t, cross.gate, uproto.TypeTeamListNotify, func(b []byte) bool {
+			var tl uproto.TeamListNotify
+			return decodeProto(b, &tl) == nil && tl.TeamID == login.TeamID
+		})
+	}
 	return login
 }
 
@@ -539,9 +552,155 @@ func TestCentralTemplatesRealData(t *testing.T) {
 		t.Fatalf("expected chaos tid 7250 in %v", cMap)
 	}
 
+	_, teamTmpls, wcfg := cm.teamTemplates()
+	if tmpl, ok := teamTmpls[4611]; !ok || tmpl.MaxMembers != 5 || !tmpl.NotFullEnter {
+		t.Fatalf("unexpected team template 4611: %+v ok=%v", tmpl, ok)
+	}
+	if wcfg.MinMember != 1 || wcfg.MaxMember != 4 || wcfg.MaxWait != 5*time.Second {
+		t.Fatalf("unexpected team wait config: %+v", wcfg)
+	}
+
 	campMgr := srv.campInstMgr()
 	cCfg := campMgr.config()
 	if cCfg.OpenAlways || cCfg.PlayerLimit != 200 || cCfg.Ratio != 10 || cCfg.MinThreshold != 19 {
 		t.Fatalf("unexpected real CAMP_BATTLE_CONFIG = %+v", cCfg)
 	}
+}
+
+func TestCentralTeamDungeonNotFullBotFillAndLeave(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	cross.ctrl.centralInstMgr().setTestTeamTemplates(
+		map[int32]teamInstTemplate{
+			4611: {TID: 4611, MaxMembers: 5, NotFullEnter: true},
+		},
+		teamWaitConfig{MinMember: 1, MaxMember: 4, MaxWait: 120 * time.Millisecond},
+	)
+	cross.ctrl.platform.waitTimeout = 100 * time.Millisecond
+
+	home := startDualClusterStack(t, 2, false, cross.ctrl.centralHub.Addr().String())
+	waitUntil(t, "home connected to central", func() bool {
+		return home.ctrl.CanCross() && len(cross.ctrl.centralHub.ConnectedClusterIDs()) == 1
+	})
+
+	aid := []byte("uid_dungeon_botfill")
+	roleID := int64(710101)
+	usid := uint32(9701)
+	seedCrossTestPlayer(t, home.st, aid, roleID, "SoloBotHero", 2)
+	loginTestPlayer(t, home, aid, roleID, usid, nil, nil)
+
+	// 1. Register solo for tid=4611 (MaxMembers=5, NotFullEnter=true):
+	// should NOT send PlatformTeamInvite before MaxWait (120ms), then send after ~120ms.
+	_ = home.gate.pc.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{
+		Roleid: roleID, PlatformType: PlatformTypeTeam, TID: 4611, UclientSid: usid,
+	})
+	judgeFr := waitProtoMatching(t, home.line, uproto.TypeGPlatformRegisterJudge, func(b []byte) bool {
+		var j uproto.GPlatformRegisterJudge
+		return decodeProto(b, &j) == nil && j.Roleid == roleID && j.TID == 4611
+	})
+	var judge uproto.GPlatformRegisterJudge
+	_ = decodeProto(judgeFr.payload, &judge)
+	_ = home.line.pc.SendProto(uproto.TypeGPlatformRegisterJudgeRe, &uproto.GPlatformRegisterJudgeRe{
+		Roleid: roleID, RegID: judge.RegID, PlatformType: PlatformTypeTeam, TID: 4611,
+	})
+	regFr := waitProtoMatching(t, home.gate, uproto.TypePlatformRegisterRe, func(b []byte) bool {
+		var r uproto.PlatformRegisterRe
+		return decodeProto(b, &r) == nil && r.Roleid == roleID
+	})
+	var reg uproto.PlatformRegisterRe
+	_ = decodeProto(regFr.payload, &reg)
+	if reg.Retcode != 0 {
+		t.Fatalf("PlatformRegisterRe ret=%d, want 0", reg.Retcode)
+	}
+
+	// Ensure no immediate invite within first 40ms.
+	select {
+	case fr := <-home.gate.ch:
+		if fr.typeID == uproto.TypePlatformTeamInvite {
+			t.Fatal("received PlatformTeamInvite before MaxWait elapsed")
+		}
+	case <-time.After(40 * time.Millisecond):
+	}
+
+	invFr := waitProtoMatching(t, home.gate, uproto.TypePlatformTeamInvite, func(b []byte) bool {
+		var i uproto.PlatformTeamInvite
+		return decodeProto(b, &i) == nil && i.PlatformType == PlatformTypeTeam && i.TID == 4611
+	})
+	var inv uproto.PlatformTeamInvite
+	_ = decodeProto(invFr.payload, &inv)
+	if len(inv.MemberList) != 1 {
+		t.Fatalf("expected 1 member in not_full_enter invite, got %d", len(inv.MemberList))
+	}
+
+	// 2. Test invite timeout cleanup: do NOT accept inv, wait for 100ms timeout.
+	rejFr := waitProtoMatching(t, home.gate, uproto.TypePlatformTeamInviteReject, func(b []byte) bool {
+		var r uproto.PlatformTeamInviteRejectNotify
+		return decodeProto(b, &r) == nil && r.Roleid == roleID && r.WaitTeamID == inv.WaitTeamID
+	})
+	var rej uproto.PlatformTeamInviteRejectNotify
+	_ = decodeProto(rejFr.payload, &rej)
+	if rej.RejectorID != roleID {
+		t.Fatalf("timeout rejector=%d, want %d", rej.RejectorID, roleID)
+	}
+	waitUntil(t, "home queue cleared by PlatformDeQueueNotify after invite timeout", func() bool {
+		return home.ctrl.platform.QueueCount() == 0
+	})
+
+	// 3. Re-register, accept after MaxWait, create instance WorldType=2, cross login, and InstanceLeave.
+	cross.ctrl.platform.waitTimeout = 5 * time.Second
+	_ = home.gate.pc.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{
+		Roleid: roleID, PlatformType: PlatformTypeTeam, TID: 4611, UclientSid: usid,
+	})
+	judgeFr = waitProtoMatching(t, home.line, uproto.TypeGPlatformRegisterJudge, func(b []byte) bool {
+		var j uproto.GPlatformRegisterJudge
+		return decodeProto(b, &j) == nil && j.Roleid == roleID && j.RegID != judge.RegID
+	})
+	_ = decodeProto(judgeFr.payload, &judge)
+	_ = home.line.pc.SendProto(uproto.TypeGPlatformRegisterJudgeRe, &uproto.GPlatformRegisterJudgeRe{
+		Roleid: roleID, RegID: judge.RegID, PlatformType: PlatformTypeTeam, TID: 4611,
+	})
+	_ = waitProtoMatching(t, home.gate, uproto.TypePlatformRegisterRe, func(b []byte) bool {
+		var r uproto.PlatformRegisterRe
+		return decodeProto(b, &r) == nil && r.Roleid == roleID
+	})
+
+	invFr = waitProtoMatching(t, home.gate, uproto.TypePlatformTeamInvite, func(b []byte) bool {
+		var i uproto.PlatformTeamInvite
+		return decodeProto(b, &i) == nil && i.PlatformType == PlatformTypeTeam && i.WaitTeamID != inv.WaitTeamID
+	})
+	_ = decodeProto(invFr.payload, &inv)
+
+	_ = home.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{
+		Retcode: 0, Roleid: roleID, PlatformType: PlatformTypeTeam, TID: 4611,
+		PoolID: inv.PoolID, WaitTeamID: inv.WaitTeamID, UclientSid: usid,
+	})
+	icReq := waitRPC(t, cross.line, uproto.TypeInstanceCreate, func(b []byte, m *uproto.InstanceCreateReq) error {
+		return decodeProto(b, m)
+	}, &uproto.InstanceCreateRes{
+		Retcode: 0, InstanceID: 736,
+	})
+	if icReq.From != 1 || icReq.PlatformType != PlatformTypeTeam || icReq.WorldType != instWorldTypeTeam ||
+		icReq.TID != 4611 || icReq.TeamID <= 0 || len(icReq.RoleList) != 1 {
+		t.Fatalf("unexpected team dungeon InstanceCreateReq: %+v", icReq)
+	}
+
+	_ = waitProtoMatching(t, home.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+		var c uproto.PlayerChangeCS
+		return decodeProto(b, &c) == nil && c.Roleid == roleID && c.Flag == 1 && c.PlatformType == PlatformTypeTeam
+	})
+	login := completeCrossLogin(t, home, cross, aid, roleID, usid, 9801, PlatformTypeTeam)
+	if login.LoginType != loginTypeTeam || login.WorldTid != 736 || login.TeamID != icReq.TeamID {
+		t.Fatalf("unexpected cross login = %+v (want LoginType=%d WorldTid=736 TeamID=%d)", login, loginTypeTeam, icReq.TeamID)
+	}
+	if got := cross.ctrl.teams.TeamIDOf(roleID); got != icReq.TeamID {
+		t.Fatalf("cross TeamIDOf(%d) = %d, want %d after EnterWorld", roleID, got, icReq.TeamID)
+	}
+
+	// Simulate player leaving the cross dungeon instance -> Cross GS sends InstanceLeave -> Ctrl sends ChangeCS(flag=2).
+	_ = cross.line.pc.SendProto(uproto.TypeInstanceLeave, &uproto.InstanceLeave{
+		Roleid: roleID, InstanceID: 736,
+	})
+	_ = waitProtoMatching(t, cross.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+		var c uproto.PlayerChangeCS
+		return decodeProto(b, &c) == nil && c.Roleid == roleID && c.Flag == 2
+	})
 }

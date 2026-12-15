@@ -73,6 +73,14 @@ func TestCentralModeAllPlatformTypes(t *testing.T) {
 				Roleid: roleID, PlatformType: inv.PlatformType, TID: inv.TID, PoolID: inv.PoolID,
 				WaitTeamID: inv.WaitTeamID, UclientSid: usid,
 			})
+			if pt == PlatformTypeTeam {
+				_ = waitRPC(t, cross.line, uproto.TypeInstanceCreate, func(b []byte, m *uproto.InstanceCreateReq) error {
+					return decodeProto(b, m)
+				}, &uproto.InstanceCreateRes{
+					Retcode:    0,
+					InstanceID: 736,
+				})
+			}
 			pccsFr := waitProtoMatching(t, home.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
 				var c uproto.PlayerChangeCS
 				return decodeProto(b, &c) == nil && c.Roleid == roleID
