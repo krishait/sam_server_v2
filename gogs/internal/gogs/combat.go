@@ -242,8 +242,10 @@ func (c *combatSys) actor(id int64) (combatActor, bool) {
 // combatEnter registers a player whose client entered the world.
 func (s *Server) combatEnter(p *Player) {
 	if s.combat != nil && s.combat.link.up() {
-		s.combat.addPlayer(p)
+		s.combat.addPlayer(p) // skill_data comes back, branch_skill_data follows it
+		return
 	}
+	s.sendBranchSkills(p, nil) // branch.go
 }
 
 func (s *Server) combatLeave(roleID int64) {
@@ -408,6 +410,11 @@ func (c *combatSys) onEvent(e skillEvent) {
 			return
 		}
 		s.deliverS2C(mode, actor, pkt)
+		if binary.LittleEndian.Uint16(pkt) == s2cSkillData {
+			if p := s.world.Get(actor); p != nil {
+				s.sendBranchSkills(p, pkt) // branch.go: the client's skill bar
+			}
+		}
 	case 0x83:
 		id, hp, maxHP, attacker := r.i64(), r.i32(), r.i32(), r.i64()
 		if r.bad {

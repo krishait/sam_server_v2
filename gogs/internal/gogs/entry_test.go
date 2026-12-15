@@ -86,7 +86,7 @@ func TestEntrySequence(t *testing.T) {
 	next := testGateCapture(t, s)
 	got := make(chan *gsproto.Msg, 16)
 	go func() {
-		for i := 0; i < 4; i++ {
+		for i := 0; i < 5; i++ {
 			got <- next()
 		}
 		close(got)
@@ -97,7 +97,7 @@ func TestEntrySequence(t *testing.T) {
 	for m := range got {
 		names, last = append(names, m.Name), m
 	}
-	if want := []string{"self_info", "self_info_00", "world_status", "player_skin_data"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"self_info", "self_info_00", "world_status", "branch_skill_data", "player_skin_data"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("sent %v, want %v", names, want)
 	}
 	if bagPkts == 0 {
