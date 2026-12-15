@@ -1,0 +1,150 @@
+package gogs
+
+import (
+	"encoding/binary"
+
+	"samnet/internal/uproto"
+)
+
+// appear.go: player appearance in self_info/player_info and queries of other
+// players' info and equipped visuals (get_others_equipment, query_player_info).
+
+const (
+	s2cEquipData = 88
+
+	stateDead   = uint64(1)
+	stateLeague = uint64(0x100000)
+	stateTitle  = uint64(0x200000)
+	stateSpouse = uint64(0x400000)
+	stateWing   = uint64(0x1000000)
+
+	playerInfoBatch = 32
+)
+
+func (s *Server) equipCRC(roleID int64) uint16 {
+	st := s.equipSt()
+	st.mu.Lock()
+	crc := st.crc[roleID]
+	st.mu.Unlock()
+	return crc
+}
+
+func (s *Server) equipVisual(p *Player) (crc uint16, effect uint8, weapon uint32) {
+	crc = s.equipCRC(p.RoleID)
+	b := s.bagOf(p)
+	b.mu.Lock()
+	effect = b.effect
+	if w := b.inv[invEquipment].item(0); w != nil {
+		weapon = uint32(w.tid)
+	}
+	b.mu.Unlock()
+	return crc, effect, weapon
+}
+
+func (s *Server) addAppearState(p *Player, st map[string]any) map[string]any {
+	v, _ := st["state"].(uint64)
+	if s.isDead(p) {
+		v |= stateDead
+	}
+	if info := p.info; info != nil {
+		if info.LeagueId != 0 {
+			v |= stateLeague
+			st["idLeague"] = info.LeagueId
+			st["caste"] = int8(info.LeagueCaste)
+		}
+		if info.Detail.CurTitle != 0 {
+			v |= stateTitle
+			st["show_title"] = int32(info.Detail.CurTitle)
+		}
+		if info.SpouseId != 0 {
+			v |= stateSpouse
+			st["idSpouse"] = info.SpouseId
+		}
+		if info.Detail.WingId != 0 {
+			v |= stateWing
+			st["wingId"] = int32(info.Detail.WingId)
+		}
+	}
+	st["state"] = v
+	return s.addMountState(p, st)
+}
+
+func parseQueryIDs(data []byte) []int64 {
+	if len(data) < 4 {
+		return nil
+	}
+	n := int(binary.LittleEndian.Uint16(data[2:4]))
+	maxN := (len(data) - 4) / 8
+	if n > maxN {
+		n = maxN
+	}
+	if n <= 0 {
+		return nil
+	}
+	out := make([]int64, 0, n)
+	for i := 0; i < n; i++ {
+		off := 4 + 8*i
+		out = append(out, int64(binary.LittleEndian.Uint64(data[off:off+8])))
+	}
+	return out
+}
+
+func (s *Server) handleGetOthersEquip(p *Player, data []byte) {
+	vP := s.world.snap(p)
+	for _, id := range parseQueryIDs(data) {
+		o := s.world.Get(id)
+		if o == nil || s.world.snap(o).WorldTid != vP.WorldTid {
+			continue
+		}
+		crc, effect, weapon := s.equipVisual(o)
+		s.invSend(p, newPkt(s2cEquipData).u16(crc).i64(o.RoleID).u8(effect).u32(weapon))
+		s.count("s2c.equipment_data")
+	}
+}
+
+func (s *Server) handleQueryPlayerInfo(p *Player, data []byte) {
+	vP := s.world.snap(p)
+	ids := parseQueryIDs(data)
+	if len(ids) == 0 {
+		return
+	}
+	seen := make(map[int64]bool, len(ids))
+	var list []*Player
+	for _, id := range ids {
+		if id == p.RoleID || seen[id] {
+			continue
+		}
+		seen[id] = true
+		o := s.world.Get(id)
+		if o == nil || s.world.snap(o).WorldTid != vP.WorldTid {
+			continue
+		}
+		list = append(list, o)
+	}
+	for len(list) > 0 {
+		k := len(list)
+		if k > playerInfoBatch {
+			k = playerInfoBatch
+		}
+		arr := make([]any, k)
+		for i, o := range list[:k] {
+			arr[i] = map[string]any{"infoList": s.playerInfo(o)}
+		}
+		s.sendCmd(p, "player_info_list", map[string]any{"count": int32(k), "infoList": arr})
+		list = list[k:]
+	}
+}
+
+func (s *Server) applyAppearFields(pp *Player, dst map[string]any) {
+	var info *uproto.GameRoleInfo
+	if pp != nil {
+		info = pp.info
+	}
+	if info == nil {
+		return
+	}
+	dst["branch"] = info.Detail.Branch
+	dst["skinId"] = info.Detail.SkinId
+	dst["spouseId"] = info.SpouseId
+	dst["marry_status"] = uint8(info.MarryStatus)
+}

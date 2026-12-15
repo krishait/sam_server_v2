@@ -180,7 +180,7 @@ func (s *Server) addMountState(p *Player, st map[string]any) map[string]any {
 
 // otherState is infoState in player_info for the others.
 func (s *Server) otherState(p *Player) map[string]any {
-	return s.addMountState(p, map[string]any{"state": uint64(0)})
+	return s.addAppearState(p, map[string]any{"state": uint64(0)})
 }
 
 // handleMountCmd takes player_mount; false = not a mount command.

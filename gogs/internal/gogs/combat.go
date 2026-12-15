@@ -268,13 +268,7 @@ func (s *Server) selfInfo00(p *Player) map[string]any {
 // it, and every self_info overwrites the state, so a dead player must keep it
 // or the client closes the revive window and lets the player run).
 func (s *Server) selfState(p *Player) map[string]any {
-	var st uint64
-	if s.combat != nil {
-		if a, ok := s.combat.actor(p.RoleID); ok && a.dead {
-			st |= 1
-		}
-	}
-	return s.addMountState(p, map[string]any{"state": st}) // mount.go
+	return s.addAppearState(p, map[string]any{"state": uint64(0)}) // appear.go
 }
 
 // handleCombatCmd takes the client commands of fights; false = not one

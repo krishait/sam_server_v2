@@ -238,7 +238,7 @@ Matches `gs` `PlayerImpl::CmdEquipItem`:
 
 `skillhost` RAM increases by ~45 MB (`gs` data), startup takes ~2 s longer. Old `skillhost` does not know `0x0C`: equipping fails after 5 s with `0x29` (slots unlock), so update `gogs` and `skillhost` together.
 
-Not yet done: other players seeing updated gear visuals (`get_others_equipment` 30, `equipCRC` in `player_info`), set (suit) bonuses (evaluated by `gs` code, not tested separately).
+Implemented (2026-12-15, `appear.go`): other players' visible models and equipment (`skinId`, `equipCRC`, `branch`, `power`, marriage, wing/guild/title in `infoState`, `get_others_equipment` 30 → `equipment_data` 88, `query_player_info` 279 → `player_info_list` 2). Not yet done: set (suit) bonuses (evaluated by `gs` code, not tested separately).
 
 Tests: `TestEquipLocal` (`gs` data) and `TestEquipSkillhost` (like `TestCombatSkillhost`; `GOGS_GS_BIN` points to `gs` with `gs.conf` and `config/` alongside it): max HP `6100 → 8100` after equipping item `10`, re-registration preserves stats, equipping a second item in the same slot returns the first to the bag.
 

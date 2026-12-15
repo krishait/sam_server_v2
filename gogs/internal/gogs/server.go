@@ -423,14 +423,42 @@ func (s *Server) sendCmd(p *Player, name string, vals map[string]any) {
 
 func (s *Server) playerInfo(pp *Player) map[string]any {
 	p := s.world.snap(pp)
-	return map[string]any{"cid": p.RoleID, "x": p.X, "y": p.Y, "z": p.Z, "dir": p.Dir, "profession": p.Prof, "level": p.Level, "faction": playerFaction,
-		"infoState": s.otherState(pp)} // mount.go
+	m := map[string]any{
+		"cid":        p.RoleID,
+		"x":          p.X,
+		"y":          p.Y,
+		"z":          p.Z,
+		"equipCRC":   s.equipCRC(pp.RoleID),
+		"dir":        p.Dir,
+		"profession": p.Prof,
+		"level":      p.Level,
+		"faction":    playerFaction,
+		"infoState":  s.otherState(pp), // mount.go / appear.go
+	}
+	s.applyAppearFields(pp, m)
+	if pp.info != nil {
+		m["power"] = int32(pp.info.Detail.FightValue)
+	}
+	return m
 }
 
 func (s *Server) sendSelf(pp *Player) {
 	p := s.world.snap(pp)
-	s.sendCmd(pp, "self_info", map[string]any{"exp": p.Exp, "cid": p.RoleID, "x": p.X, "y": p.Y, "z": p.Z,
-		"dir": p.Dir, "prof": p.Prof, "level": p.Level, "faction": playerFaction, "infoState": s.selfState(pp)})
+	m := map[string]any{
+		"exp":       p.Exp,
+		"cid":       p.RoleID,
+		"x":         p.X,
+		"y":         p.Y,
+		"z":         p.Z,
+		"crcE":      s.equipCRC(pp.RoleID),
+		"dir":       p.Dir,
+		"prof":      p.Prof,
+		"level":     p.Level,
+		"faction":   playerFaction,
+		"infoState": s.selfState(pp),
+	}
+	s.applyAppearFields(pp, m)
+	s.sendCmd(pp, "self_info", m)
 	s.sendCmd(pp, "self_info_00", s.selfInfo00(pp)) // combat.go: HP/MP from skillhost
 }
 
@@ -492,6 +520,10 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.invAllData(p, m.Data) // inventory.go
 	case "transport":
 		s.handleTransport(p, msg.Fields) // transport.go
+	case "get_others_equipment":
+		s.handleGetOthersEquip(p, m.Data) // appear.go
+	case "query_player_info":
+		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
 		if !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go

@@ -213,6 +213,20 @@ func (s *Server) equipLocal(p *Player, b *playerBag, inv, eq uint16) {
 	bp.slots[inv], e.slots[eq] = e.slots[eq], bp.slots[inv]
 	b.dirty = true
 	s.equipSent(p, b, inv, eq)
+	var weapon uint32
+	if w := e.item(0); w != nil {
+		weapon = uint32(w.tid)
+	}
+	st := s.equipSt()
+	st.mu.Lock()
+	st.crc[p.RoleID]++
+	crc := st.crc[p.RoleID]
+	st.mu.Unlock()
+	info := newPkt(s2cEquipInfoChange).u16(crc).i64(p.RoleID).u8(b.effect).u32(weapon)
+	s.invSend(p, info)
+	for _, o := range s.world.watchers(p) {
+		s.invSend(o, info)
+	}
 	s.count("inv.equip_local")
 }
 

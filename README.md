@@ -2,6 +2,17 @@
 
 Rewritten Go services for Sword and Magic (SAM): the network stack (`net_v2/`) replacing legacy C++ `db`, `query`, `ctrl`, and `gate`, an experimental Go game line (`gogs/` + `skillhost` + runnable `gogs_server/`), and the SDK services (`sdk_v2/`) replacing `billing`, `logd`, and `hestia`.
 
+> Want to help or follow development? See the full **[Server Systems Progress & Open Tasks (ROADMAP.md)](ROADMAP.md)** ([Українська версія](ROADMAP.uk.md)).
+
+## Server Systems Progress
+
+| System | Module | Progress | Status | Details |
+|---|---|---|---|---|
+| **Network Stack (`db`, `query`, `ctrl`, `gate`, Web/IWEB)** | `net_v2/` | `██████████` **~95%** | Production / Testing | SQLite DB, auction query, multi-gate, cross-server (`centralcs`), Home/Camp/Tower/Blood/Spread managers, Web Admin |
+| **SDK Services (`billing`, `logd`, `hestia`)** | `sdk_v2/` | `██████████` **~98%** | Done / Testing | Drop-in Go replacements, `funcswitch.xml`, site event push |
+| **Go Game Server (`gogs` + `skillhost`)** | `gogs/` | `█████░░░░░` **~45%** | Active WIP | Player visibility & models, NPCs/monsters, `libskill.so` combat, AI/Lua policies, inventory/equip stats, EXP/drops, mounts; open: buffs, quests, shops, dungeons, PvP |
+| **Release & Server Manager** | `gogs_server/` | `█████████░` **~90%** | Done | Multi-line (`server1` + `cross` + `SDK`) layout & `servman.sh` |
+
 ## Structure
 
 - `net_v2/` — Unified `samnet` service (`cmd/samnet`, `cmd/dbproxy`, `cmd/wdb2sqlite`, `cmd/gsbot`, `cmd/gamedata`, `internal/*`); see [net_v2/README.md](net_v2/README.md) ([Українська](net_v2/README.uk.md)).
@@ -13,6 +24,7 @@ Rewritten Go services for Sword and Magic (SAM): the network stack (`net_v2/`) r
 
 | Area | Topic | English | Українська |
 |---|---|---|---|
+| `project` | Server systems progress & open tasks | [ROADMAP.md](ROADMAP.md) | [ROADMAP.uk.md](ROADMAP.uk.md) |
 | `net_v2` | Setup, build, CLI flags, overview | [net_v2/README.md](net_v2/README.md) | [net_v2/README.uk.md](net_v2/README.uk.md) |
 | `net_v2` | Web admin panel (`samnet`) | [ADMIN_PANEL.en.md](net_v2/docs/ADMIN_PANEL.en.md) | [ADMIN_PANEL.md](net_v2/docs/ADMIN_PANEL.md) |
 | `net_v2` | Character tools, backups, GM cmds | [ADMIN_ROLE_TOOLS.en.md](net_v2/docs/ADMIN_ROLE_TOOLS.en.md) | [ADMIN_ROLE_TOOLS.md](net_v2/docs/ADMIN_ROLE_TOOLS.md) |
