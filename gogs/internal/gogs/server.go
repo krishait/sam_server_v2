@@ -90,6 +90,8 @@ type Server struct {
 
 	trans *transportSys // transport.go (nil = moves between locations refused)
 
+	defaultSkins map[int]uint16 // entry.go: profession -> default skin
+
 	combat *combatSys // combat.go (nil = no combat)
 	mounts mountTable // mount.go
 	bags   bagTable   // inventory.go
@@ -113,6 +115,9 @@ func New(cfg Config) *Server {
 		gateIDs: map[*link]int32{}, stats: map[string]int{}}
 	s.npcs = newNPCSystem(cfg)
 	s.trans = newTransport(cfg)
+	if s.npcs != nil {
+		s.defaultSkins = loadDefaultSkins(s.npcs.elems)
+	}
 	s.combat = newCombat(s)
 	s.ctrl = newLink("ctrl", cfg.CtrlAddr, s.onCtrlConnect, s.onCtrlFrame)
 	if cfg.DBAddr != "" {
@@ -492,6 +497,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.sendSelf(p)
 		s.applyDiff(p, d, nil)
 		s.refreshNPCs(p)
+		s.sendWorldStatus(p) // entry.go: the client creates its HUD on this
 		s.combatEnter(p)
 	}
 	id := binary.LittleEndian.Uint16(m.Data)
@@ -516,8 +522,8 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 			"flags": flags, "use_time": useTime, "speed": speed, "face_dir": dir})
 		s.refreshNPCs(p)
 	case "get_all_data":
-		s.sendSelf(p)
 		s.invAllData(p, m.Data) // inventory.go
+		s.sendSkins(p)          // entry.go: last, the client takes it as "all data is here"
 	case "transport":
 		s.handleTransport(p, msg.Fields) // transport.go
 	case "get_others_equipment":

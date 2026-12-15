@@ -168,6 +168,11 @@ func TestGoLineEndToEnd(t *testing.T) {
 		t.Fatalf("bot1 self: %+v", sn.Self)
 	}
 
+	waitFor(t, "bot1 world_status and player_skin_data", func() bool { // entry.go
+		c := s1.Snapshot().Counts
+		return c["world_status"] == 1 && c["player_skin_data"] == 1 && c["self_info"] == 1
+	})
+
 	b2, s2 := enter("bot2", 65538)
 	defer b2.Close()
 	waitFor(t, "bots see each other", func() bool {
