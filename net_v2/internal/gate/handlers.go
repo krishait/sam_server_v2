@@ -496,10 +496,21 @@ func (g *GateServer) HandleCtrlProtocol(typeID uint32, payload []byte) {
 		_ = r.U32()
 		uclientSID := r.U32()
 		if r.Err() == nil && g.ValidAccount(uclientSID, aid) && g.ValidRole(uclientSID, roleID) {
-			if retcode == 0 {
-				g.SetReadyCloseTime(uclientSID, 10)
-			}
 			g.SendToSession(uclientSID, typeID, payload)
+			if retcode == 0 {
+				g.SetReadyCloseTime(uclientSID, 30)
+				if sess := g.getSession(uclientSID); sess != nil {
+					sess.mu.Lock()
+					sess.status = 3
+					sess.accountID = nil
+					sess.mu.Unlock()
+				}
+				g.mu.Lock()
+				if rd := g.roleMap[roleID]; rd != nil && rd.SID == uclientSID {
+					rd.Status = 3
+				}
+				g.mu.Unlock()
+			}
 		}
 
 	case uproto.TypeEnterReturnServerRe:

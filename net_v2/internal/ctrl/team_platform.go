@@ -135,6 +135,15 @@ func (tm *TeamManager) leaveForPlatform(roleID, platformTeam int64) {
 	if old == nil || old.ID == platformTeam {
 		return
 	}
+	if old.TeamType == teamTypePlatform {
+		old.removePlatformMember(roleID)
+		if len(old.PlatformMembers) == 0 {
+			tm.dismissLocked(old, 2)
+			return
+		}
+		tm.removeMemberLocked(old, roleID, teamLeaveReasonPlatform)
+		return
+	}
 	if len(old.Members) <= 2 {
 		tm.dismissLocked(old, 2)
 		return

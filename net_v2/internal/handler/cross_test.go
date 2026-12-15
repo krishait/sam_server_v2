@@ -269,3 +269,53 @@ func TestCrossDBRPCsLifecycle(t *testing.T) {
 		return nil
 	})
 }
+
+func TestCrossReturnPreservesHomeGameConfig(t *testing.T) {
+	homeH, homeSt := openCrossTestHandler(t)
+	aid := []byte("uid_gc_1")
+	roleID := int64(204809)
+	seedCrossRole(t, homeSt, aid, roleID, "CfgHero", 2)
+
+	wantCfg := []byte{0x12, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03}
+	if err := homeSt.WriteTx(func(tx *store.Tx) error {
+		bRaw, _, _ := tx.Get("base", uproto.KeyI64(roleID))
+		var rb uproto.RoleBase
+		_ = decodeMsg(bRaw, &rb)
+		rb.GameConfig = wantCfg
+		return tx.Put("base", uproto.KeyI64(roleID), encodeMsg(&rb))
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	fetchRaw, err := homeH.HandleRPC(nil, uproto.TypeDBFetchPlayerData, 1, encodeMsg(&uproto.DBFetchPlayerDataReq{
+		Accountid: aid, Roleid: roleID, Flag: 1,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fetchRes uproto.DBFetchPlayerDataRes
+	_ = decodeMsg(fetchRaw, &fetchRes)
+
+	retData := fetchRes.Data
+	retData.Base.GameConfig = nil // Simulate empty GameConfig on cross return.
+	saveRaw, err := homeH.HandleRPC(nil, uproto.TypeDBSavePlayerDataNoIden, 2, encodeMsg(&uproto.DBSavePlayerDataNoIdenReq{
+		Accountid: aid, Roleid: roleID, SrcClusterId: 2, Data: retData, Flag: 2,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saveRes uproto.DBSavePlayerDataNoIdenRes
+	if err := decodeMsg(saveRaw, &saveRes); err != nil || saveRes.Retcode != uproto.ErrSuccess {
+		t.Fatalf("save failed: ret=%d err=%v", saveRes.Retcode, err)
+	}
+
+	_ = homeSt.ReadTx(func(tx *store.Tx) error {
+		bRaw, _, _ := tx.Get("base", uproto.KeyI64(roleID))
+		var rb uproto.RoleBase
+		_ = decodeMsg(bRaw, &rb)
+		if string(rb.GameConfig) != string(wantCfg) {
+			t.Fatalf("GameConfig lost on cross return: got=%x want=%x", rb.GameConfig, wantCfg)
+		}
+		return nil
+	})
+}

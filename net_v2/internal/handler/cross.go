@@ -286,6 +286,9 @@ func (h *Handler) savePlayerData(aid []byte, roleID int64, srcClusterID int32, d
 			rb.MarryStatus = homeRB.MarryStatus
 			rb.SrcClusterId = homeRB.SrcClusterId
 			rb.MailwholeserverId = homeRB.MailwholeserverId
+			if len(rb.GameConfig) == 0 && len(homeRB.GameConfig) > 0 {
+				rb.GameConfig = homeRB.GameConfig
+			}
 			if dataTimestamp > 0 {
 				rb.DataTimestamp = dataTimestamp
 			}

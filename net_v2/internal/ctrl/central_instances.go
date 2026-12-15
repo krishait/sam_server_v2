@@ -659,12 +659,12 @@ func (s *Server) centralHandleInstanceLeave(roleID int64, instID uint32) bool {
 	if srcClusterID <= 0 || s.cross == nil {
 		return false
 	}
-	if teamID > 0 && s.teams != nil {
-		s.teams.leaveForPlatform(roleID, 0)
-	}
 	log.Printf("ctrl[central-inst] InstanceLeave role=%d inst=%d type=%d -> ChangeCS flag=2 dst=%d",
 		roleID, instID, platformType, srcClusterID)
 	s.cross.InitiateChangeCS(roleID, 2, platformType, srcClusterID)
+	if teamID > 0 && s.teams != nil {
+		s.teams.leaveForPlatform(roleID, 0)
+	}
 	return true
 }
 

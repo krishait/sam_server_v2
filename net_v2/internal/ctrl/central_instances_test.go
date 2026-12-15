@@ -894,3 +894,91 @@ func TestCentralTeamDungeonPartyBroadcastAndReject(t *testing.T) {
 	awaitBothJudges(PlatformTypeBattle, 6779)
 	awaitBothRegisterRe(PlatformTypeBattle, 6779)
 }
+
+func TestPlatformTeamLeaveDoesNotDismissRemainingMember(t *testing.T) {
+	srv := NewServer(DefaultConfig(), NewPermissiveAuthChecker())
+	r1, r2 := int64(810001), int64(810002)
+	srv.roles.SetOnline(&OnlineRole{RoleID: r1, AccountID: []byte("a1"), GateSID: 1, UclientSid: 101, LineID: 1})
+	srv.roles.SetOnline(&OnlineRole{RoleID: r2, AccountID: []byte("a2"), GateSID: 1, UclientSid: 102, LineID: 1})
+
+	members := []uproto.PlatformMemberInfo{{Roleid: r1}, {Roleid: r2}}
+	teamID := srv.teams.CreatePlatformTeam(members)
+	srv.teams.OnPlatformInstanceCreate(teamID, 1, 33, 4611)
+
+	if srv.teams.TeamIDOf(r1) != teamID || srv.teams.TeamIDOf(r2) != teamID {
+		t.Fatalf("expected both members in platform team %d", teamID)
+	}
+
+	// First member leaves for platform exit: must NOT dismiss the 2-player platform team.
+	srv.teams.leaveForPlatform(r1, 0)
+	if srv.teams.TeamIDOf(r1) != 0 {
+		t.Fatalf("first leaver still attached to team")
+	}
+	if srv.teams.TeamIDOf(r2) != teamID {
+		t.Fatalf("second member lost platform team %d when first member left", teamID)
+	}
+	if got := srv.teams.MemberIDs(teamID); len(got) != 1 || got[0] != r2 {
+		t.Fatalf("remaining platform team members = %v, want [%d]", got, r2)
+	}
+
+	// Last platform member leaves: now the platform team should dismiss.
+	srv.teams.leaveForPlatform(r2, 0)
+	if srv.teams.TeamIDOf(r2) != 0 {
+		t.Fatalf("second leaver still attached after last member left")
+	}
+	if got := srv.teams.MemberIDs(teamID); len(got) != 0 {
+		t.Fatalf("platform team %d still has members %v", teamID, got)
+	}
+}
+
+func TestCrossFlag2SendDataAndIdentityReRemovesCrossAccount(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	aid := []byte("uid_flag2")
+	roleID := int64(810011)
+	seedCrossTestPlayer(t, cross.st, aid, roleID, "Flag2User", 2)
+	loginTestPlayer(t, cross, aid, roleID, 2002, nil, nil)
+	sess := cross.ctrl.acct.Get(aid)
+	if sess == nil {
+		t.Fatal("missing AccountSession after login")
+	}
+
+	cross.ctrl.cross.mu.Lock()
+	cross.ctrl.cross.activeRemoteCluster[roleID] = 2
+	cross.ctrl.cross.pendingTransfers[roleID] = &PendingCrossTransfer{
+		AccountID:    aid,
+		RoleID:       roleID,
+		Flag:         2,
+		PlatformType: PlatformTypeTeam,
+		GateSID:      sess.GateSID,
+		GateID:       1,
+		UclientSid:   2002,
+		SrcClusterID: 100,
+		DstClusterID: 2,
+		Random:       make([]byte, 32),
+		CreatedAt:    time.Now(),
+	}
+	cross.ctrl.cross.mu.Unlock()
+
+	w := encodeMsgForTest(&uproto.SendDataAndIdentityRe{
+		Retcode:      0,
+		Accountid:    aid,
+		Roleid:       roleID,
+		Flag:         2,
+		PlatformType: PlatformTypeTeam,
+		DstClusterID: 2,
+	})
+	cross.ctrl.cross.HandleSendDataAndIdentityRe(w)
+
+	if cross.ctrl.acct.Get(aid) != nil {
+		t.Fatal("cross AccountSession was not removed on Flag=2 SendDataAndIdentityRe")
+	}
+	ccsFr := waitProtoMatching(t, cross.gate, uproto.TypeChangeCSRe, func(b []byte) bool {
+		var r uproto.ChangeCSRe
+		return decodeProto(b, &r) == nil && r.Roleid == roleID && r.Flag == 2
+	})
+	var ccs uproto.ChangeCSRe
+	_ = decodeProto(ccsFr.payload, &ccs)
+	if ccs.Retcode != 0 || ccs.UclientSid != 2002 || ccs.DstClusterID != 2 {
+		t.Fatalf("unexpected ChangeCSRe: %+v", ccs)
+	}
+}

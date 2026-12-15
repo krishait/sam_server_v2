@@ -992,3 +992,126 @@ func TestGateKeyReestablishFlow(t *testing.T) {
 		}
 	}
 }
+
+func TestChangeCSReSetsReadyCloseClearsAccountAndStopsBroadcasts(t *testing.T) {
+	ctrlLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctrlLn.Close()
+
+	ctrlAccepted := make(chan *mockPeerConn, 1)
+	go func() {
+		conn, err := ctrlLn.Accept()
+		if err == nil {
+			ctrlAccepted <- &mockPeerConn{conn: conn}
+		}
+	}()
+
+	srv := NewGateServer(InstanceConfig{
+		ID:                2,
+		GateListen:        "127.0.0.1:0",
+		LineListen:        "127.0.0.1:0",
+		CtrlAddr:          ctrlLn.Addr().String(),
+		MaxAccounts:       3000,
+		HalfLoginAccounts: 6000,
+		ClientVersion:     210,
+		TCPNoDelay:        true,
+	})
+	if err := srv.Start(); err != nil {
+		t.Fatalf("srv.Start: %v", err)
+	}
+	defer srv.Close()
+
+	var ctrlPeer *mockPeerConn
+	select {
+	case ctrlPeer = <-ctrlAccepted:
+		defer ctrlPeer.conn.Close()
+	case <-time.After(3 * time.Second):
+		t.Fatal("ctrl accept timeout")
+	}
+
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+
+	sid := uint32(2002)
+	aid := []byte("acc_ccs")
+	roleID := int64(4128768)
+	sess := &ClientSession{
+		sid:            sid,
+		conn:           c1,
+		state:          StateDataExchgServer,
+		stateEnteredAt: time.Now(),
+		lastRecvAt:     time.Now(),
+		accountID:      aid,
+	}
+	srv.mu.Lock()
+	srv.sessions[sid] = sess
+	srv.mu.Unlock()
+	srv.RoleLogin(sid, roleID, 1)
+	srv.mu.Lock()
+	srv.roleMap[roleID].Status = 5
+	srv.mu.Unlock()
+
+	w := gnet.NewWriter(64)
+	(&uproto.ChangeCSRe{
+		Retcode:      0,
+		Accountid:    aid,
+		Roleid:       roleID,
+		Flag:         2,
+		PlatformType: 0,
+		Random:       []byte("rnd32"),
+		DstClusterID: 5,
+		UclientSid:   sid,
+	}).Encode(w)
+
+	done := make(chan struct{})
+	go func() {
+		srv.HandleCtrlProtocol(uproto.TypeChangeCSRe, w.Bytes())
+		close(done)
+	}()
+
+	fr, err := readPlainFrame(c2, 2*time.Second)
+	if err != nil {
+		t.Fatalf("read ChangeCSRe: %v", err)
+	}
+	if fr.typeID != uproto.TypeChangeCSRe {
+		t.Fatalf("expected TypeChangeCSRe (%d), got %d", uproto.TypeChangeCSRe, fr.typeID)
+	}
+	<-done
+
+	sess.mu.Lock()
+	rcAt := sess.readyCloseAt
+	clearedAID := sess.accountID
+	stStatus := sess.status
+	sess.mu.Unlock()
+	if rem := time.Until(rcAt); rem < 25*time.Second || rem > 35*time.Second {
+		t.Fatalf("readyCloseAt remaining = %v, want ~30s", rem)
+	}
+	if len(clearedAID) != 0 {
+		t.Fatalf("accountID not cleared after ChangeCSRe(0): %q", clearedAID)
+	}
+	if stStatus != 3 {
+		t.Fatalf("session status = %d, want 3", stStatus)
+	}
+
+	srv.mu.RLock()
+	rdStatus := srv.roleMap[roleID].Status
+	srv.mu.RUnlock()
+	if rdStatus != 3 {
+		t.Fatalf("roleMap status = %d, want 3 (must not receive world broadcasts)", rdStatus)
+	}
+
+	// Closing session must not send StatusAnnounce(0) to ctrl.
+	srv.onDelSession(sess)
+	for {
+		fr, err := ctrlPeer.recv(150 * time.Millisecond)
+		if err != nil {
+			break // timeout = nothing unexpected sent
+		}
+		if fr.typeID == uproto.TypeStatusAnnounce {
+			t.Fatal("unexpected StatusAnnounce sent after ChangeCSRe(0) disconnect")
+		}
+	}
+}

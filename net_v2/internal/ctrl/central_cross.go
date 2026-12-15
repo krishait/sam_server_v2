@@ -781,6 +781,7 @@ func (m *CrossManager) HandleSendDataAndIdentityRe(body []byte) {
 		m.mu.Lock()
 		delete(m.activeRemoteCluster, msg.Roleid)
 		m.mu.Unlock()
+		m.srv.acct.RemoveIfMatch(pt.AccountID, pt.GateSID, pt.UclientSid)
 		_, _ = m.srv.db.CallRPCSync(uproto.TypeDBDelPlayerData, &uproto.DBDelPlayerDataReq{
 			Accountid: pt.AccountID,
 			Roleid:    msg.Roleid,
