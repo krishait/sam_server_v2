@@ -704,3 +704,193 @@ func TestCentralTeamDungeonNotFullBotFillAndLeave(t *testing.T) {
 		return decodeProto(b, &c) == nil && c.Roleid == roleID && c.Flag == 2
 	})
 }
+
+func TestCentralTeamDungeonPartyBroadcastAndReject(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	cross.ctrl.centralInstMgr().setTestTeamTemplates(
+		map[int32]teamInstTemplate{
+			4611: {TID: 4611, MaxMembers: 5, NotFullEnter: true},
+		},
+		teamWaitConfig{MinMember: 1, MaxMember: 4, MaxWait: 120 * time.Millisecond},
+	)
+	cross.ctrl.centralInstMgr().setTestTemplates(
+		map[int32]centralInstTemplate{
+			6779: {TID: 6779, InstType: 7},
+		},
+		map[int32]centralInstTemplate{},
+	)
+	cross.ctrl.platform.waitTimeout = 5 * time.Second
+
+	home := startDualClusterStack(t, 2, false, cross.ctrl.centralHub.Addr().String())
+	waitUntil(t, "home connected to central", func() bool {
+		return home.ctrl.CanCross() && len(cross.ctrl.centralHub.ConnectedClusterIDs()) == 1
+	})
+
+	leader := int64(710201)
+	member := int64(710202)
+	leadUSID := uint32(9711)
+	memUSID := uint32(9712)
+	seedCrossTestPlayer(t, home.st, []byte("uid_p1"), leader, "PartyLead", 2)
+	loginTestPlayer(t, home, []byte("uid_p1"), leader, leadUSID, nil, nil)
+	seedCrossTestPlayer(t, home.st, []byte("uid_p2"), member, "PartyMem", 2)
+	loginTestPlayer(t, home, []byte("uid_p2"), member, memUSID, nil, nil)
+
+	// Form party via TeamInvite + TeamInviteRqst.
+	_ = home.gate.pc.SendProto(uproto.TypeTeamInvite, &uproto.TeamInvite{InviterID: leader, InviteeID: member})
+	_ = waitRPC(t, home.gate, uproto.TypeTeamInviteRqst, func(b []byte, m *uproto.TeamInviteRqstReq) error {
+		return decodeProto(b, m)
+	}, &uproto.TeamInviteRqstRes{Retcode: 0})
+	waitUntil(t, "party formed", func() bool {
+		return home.ctrl.teams.TeamIDOf(leader) != 0 && home.ctrl.teams.TeamIDOf(member) == home.ctrl.teams.TeamIDOf(leader)
+	})
+	teamID := home.ctrl.teams.TeamIDOf(leader)
+
+	awaitBothJudges := func(wantType, wantTID int32) {
+		t.Helper()
+		seen := map[int64]bool{}
+		deadline := time.After(4 * time.Second)
+		for len(seen) < 2 {
+			select {
+			case fr := <-home.line.ch:
+				if fr.typeID != uproto.TypeGPlatformRegisterJudge {
+					continue
+				}
+				var j uproto.GPlatformRegisterJudge
+				if decodeProto(fr.payload, &j) == nil && j.PlatformType == wantType && j.TID == wantTID {
+					seen[j.Roleid] = true
+					_ = home.line.pc.SendProto(uproto.TypeGPlatformRegisterJudgeRe, &uproto.GPlatformRegisterJudgeRe{
+						Roleid: j.Roleid, RegID: j.RegID, PlatformType: wantType, TID: wantTID,
+					})
+				}
+			case <-deadline:
+				t.Fatalf("timed out waiting for both GS judges (got %v)", seen)
+			}
+		}
+	}
+
+	awaitBothRegisterRe := func(wantType, wantTID int32) {
+		t.Helper()
+		got := map[int64]uproto.PlatformRegisterRe{}
+		deadline := time.After(4 * time.Second)
+		for len(got) < 2 {
+			select {
+			case fr := <-home.gate.ch:
+				if fr.typeID != uproto.TypePlatformRegisterRe {
+					continue
+				}
+				var r uproto.PlatformRegisterRe
+				if decodeProto(fr.payload, &r) == nil && r.PlatformType == wantType && r.TID == wantTID {
+					got[r.Roleid] = r
+				}
+			case <-deadline:
+				t.Fatalf("timed out waiting for both PlatformRegisterRe (got %v)", got)
+			}
+		}
+		if got[leader].Retcode != 0 || got[leader].UclientSid != leadUSID {
+			t.Fatalf("bad leader PlatformRegisterRe: %+v", got[leader])
+		}
+		if got[member].Retcode != 0 || got[member].UclientSid != memUSID {
+			t.Fatalf("bad member PlatformRegisterRe: %+v", got[member])
+		}
+	}
+
+	awaitBothInvites := func(wantTID int32) int64 {
+		t.Helper()
+		got := map[int64]uproto.PlatformTeamInvite{}
+		deadline := time.After(4 * time.Second)
+		for len(got) < 2 {
+			select {
+			case fr := <-home.gate.ch:
+				if fr.typeID != uproto.TypePlatformTeamInvite {
+					continue
+				}
+				var inv uproto.PlatformTeamInvite
+				if decodeProto(fr.payload, &inv) == nil && inv.TID == wantTID {
+					got[inv.Roleid] = inv
+				}
+			case <-deadline:
+				t.Fatalf("timed out waiting for both PlatformTeamInvite (got %v)", got)
+			}
+		}
+		if len(got[leader].MemberList) != 2 || len(got[member].MemberList) != 2 {
+			t.Fatalf("expected 2 members in invite, got lead=%d mem=%d", len(got[leader].MemberList), len(got[member].MemberList))
+		}
+		return got[leader].WaitTeamID
+	}
+
+	// 1. Party Team Dungeon registration -> both judged, both get PlatformRegisterRe, both get invite after MaxWait.
+	_ = home.gate.pc.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{
+		Roleid: leader, PlatformType: PlatformTypeTeam, TID: 4611, TeamID: teamID, UclientSid: leadUSID,
+	})
+	awaitBothJudges(PlatformTypeTeam, 4611)
+	awaitBothRegisterRe(PlatformTypeTeam, 4611)
+	waitID1 := awaitBothInvites(4611)
+
+	// Member rejects -> BOTH get reject notify and ENTIRE party is dropped from cross & home queues.
+	_ = home.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{
+		Retcode: 1, Roleid: member, PlatformType: PlatformTypeTeam, TID: 4611, WaitTeamID: waitID1, UclientSid: memUSID,
+	})
+	rejSeen := map[int64]bool{}
+	deadline := time.After(4 * time.Second)
+	for len(rejSeen) < 2 {
+		select {
+		case fr := <-home.gate.ch:
+			if fr.typeID != uproto.TypePlatformTeamInviteReject {
+				continue
+			}
+			var r uproto.PlatformTeamInviteRejectNotify
+			if decodeProto(fr.payload, &r) == nil && r.WaitTeamID == waitID1 {
+				rejSeen[r.Roleid] = true
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for both reject notifies (got %v)", rejSeen)
+		}
+	}
+	waitUntil(t, "both party queues cleared after reject", func() bool {
+		return home.ctrl.platform.QueueCount() == 0 && cross.ctrl.platform.QueueCount() == 0
+	})
+
+	// 2. Re-register party -> both accept -> InstanceCreate has 2 roles and both get ChangeCS flag=1.
+	_ = home.gate.pc.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{
+		Roleid: leader, PlatformType: PlatformTypeTeam, TID: 4611, TeamID: teamID, UclientSid: leadUSID,
+	})
+	awaitBothJudges(PlatformTypeTeam, 4611)
+	awaitBothRegisterRe(PlatformTypeTeam, 4611)
+	waitID2 := awaitBothInvites(4611)
+
+	_ = home.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{
+		Retcode: 0, Roleid: leader, PlatformType: PlatformTypeTeam, TID: 4611, WaitTeamID: waitID2, UclientSid: leadUSID,
+	})
+	_ = home.gate.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{
+		Retcode: 0, Roleid: member, PlatformType: PlatformTypeTeam, TID: 4611, WaitTeamID: waitID2, UclientSid: memUSID,
+	})
+	icReq := waitRPC(t, cross.line, uproto.TypeInstanceCreate, func(b []byte, m *uproto.InstanceCreateReq) error {
+		return decodeProto(b, m)
+	}, &uproto.InstanceCreateRes{Retcode: 0, InstanceID: 737})
+	if icReq.WorldType != instWorldTypeTeam || len(icReq.RoleList) != 2 {
+		t.Fatalf("expected 2-player team dungeon InstanceCreateReq, got %+v", icReq)
+	}
+	ccsSeen := map[int64]bool{}
+	deadline = time.After(4 * time.Second)
+	for len(ccsSeen) < 2 {
+		select {
+		case fr := <-home.line.ch:
+			if fr.typeID != uproto.TypePlayerChangeCS {
+				continue
+			}
+			var c uproto.PlayerChangeCS
+			if decodeProto(fr.payload, &c) == nil && c.Flag == 1 && c.PlatformType == PlatformTypeTeam {
+				ccsSeen[c.Roleid] = true
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for both PlayerChangeCS (got %v)", ccsSeen)
+		}
+	}
+
+	// 3. Party Battlefield registration expands members & delivers PlatformRegisterRe to both.
+	_ = home.gate.pc.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{
+		Roleid: leader, PlatformType: PlatformTypeBattle, TID: 6779, TeamID: teamID, UclientSid: leadUSID,
+	})
+	awaitBothJudges(PlatformTypeBattle, 6779)
+	awaitBothRegisterRe(PlatformTypeBattle, 6779)
+}

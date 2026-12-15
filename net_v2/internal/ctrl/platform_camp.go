@@ -36,6 +36,11 @@ type pendingJudge struct {
 	TIDs     []int32
 }
 
+type memberTeamKey struct {
+	ClusterID int32
+	TeamID    int64
+}
+
 type platformWaitTeam struct {
 	WaitTeamID   int64
 	PlatformType int32
@@ -43,6 +48,7 @@ type platformWaitTeam struct {
 	PoolID       int32
 	Members      []uproto.PlatformMemberInfo
 	Accepted     map[int64]bool
+	TeamOf       map[int64]memberTeamKey
 	Timer        *time.Timer
 }
 
@@ -64,6 +70,7 @@ type PlatformManager struct {
 	lastMatchAt   map[queueKey]time.Time
 	notFullTimers map[queueKey]*time.Timer
 	roleRegs      map[int64][]queueKey
+	memberTeam    map[int64]memberTeamKey
 	waitTeams     map[int64]*platformWaitTeam
 	roleWaitTeam  map[int64]int64
 	waitTimeout   time.Duration
@@ -86,6 +93,7 @@ func newPlatformManager(srv *Server) *PlatformManager {
 		lastMatchAt:   make(map[queueKey]time.Time),
 		notFullTimers: make(map[queueKey]*time.Timer),
 		roleRegs:      make(map[int64][]queueKey),
+		memberTeam:    make(map[int64]memberTeamKey),
 		waitTeams:     make(map[int64]*platformWaitTeam),
 		roleWaitTeam:  make(map[int64]int64),
 		waitTimeout:   30 * time.Second,
@@ -161,6 +169,7 @@ func (m *PlatformManager) ClearAll() {
 	clear(m.lastMatchAt)
 	clear(m.notFullTimers)
 	clear(m.roleRegs)
+	clear(m.memberTeam)
 	clear(m.waitTeams)
 	clear(m.roleWaitTeam)
 	m.creg = crossRegState{} // central_platform_register.go
@@ -176,6 +185,7 @@ func (m *PlatformManager) RemoveCluster(clusterID int32) {
 		for _, mem := range list {
 			if mem.ClusterID == clusterID {
 				m.removeRoleRegLocked(mem.Roleid, qk)
+				delete(m.memberTeam, mem.Roleid)
 				continue
 			}
 			kept = append(kept, mem)
@@ -194,6 +204,7 @@ func (m *PlatformManager) RemoveCluster(clusterID int32) {
 				}
 				for _, mm := range wt.Members {
 					delete(m.roleWaitTeam, mm.Roleid)
+					delete(m.memberTeam, mm.Roleid)
 				}
 				delete(m.waitTeams, tid)
 				break
@@ -476,7 +487,7 @@ func (m *PlatformManager) finishJudge(regID, retcode int32, roleID int64, platfo
 
 	req := pj.Req
 	if retcode != 0 {
-		_ = m.srv.gates.SendProtoToGate(pj.GateSID, uproto.TypePlatformRegisterRe, &uproto.PlatformRegisterRe{
+		m.broadcastRegisterRe(pj.GateSID, uproto.PlatformRegisterRe{
 			Retcode:        retcode,
 			Roleid:         req.Roleid,
 			PlatformType:   req.PlatformType,
@@ -488,7 +499,7 @@ func (m *PlatformManager) finishJudge(regID, retcode int32, roleID int64, platfo
 			RandomRegister: req.RandomRegister,
 			UclientSid:     req.UclientSid,
 			MemberList:     req.MemberList,
-		})
+		}, req.MemberList)
 		return
 	}
 	if m.battleFinishJudge(pj, tids) { // platform_battle.go
@@ -506,7 +517,7 @@ func (m *PlatformManager) finishJudge(regID, retcode int32, roleID int64, platfo
 		m.mu.Unlock()
 	}
 
-	_ = m.srv.gates.SendProtoToGate(pj.GateSID, uproto.TypePlatformRegisterRe, &uproto.PlatformRegisterRe{
+	m.broadcastRegisterRe(pj.GateSID, uproto.PlatformRegisterRe{
 		Retcode:        0,
 		Roleid:         req.Roleid,
 		PlatformType:   req.PlatformType,
@@ -517,7 +528,7 @@ func (m *PlatformManager) finishJudge(regID, retcode int32, roleID int64, platfo
 		RandomRegister: req.RandomRegister,
 		UclientSid:     req.UclientSid,
 		MemberList:     members,
-	})
+	}, members)
 
 	if !m.srv.cfg.CentralCS {
 		canCross := m.srv.CanCross()
@@ -546,6 +557,43 @@ func (m *PlatformManager) finishJudge(regID, retcode int32, roleID int64, platfo
 			tid = req.TID
 		}
 		m.tryMatch(queueKey{PlatformType: platformType, TID: tid})
+	}
+}
+
+func (m *PlatformManager) broadcastRegisterRe(fallbackGateSID uint32, re uproto.PlatformRegisterRe, members []uproto.PlatformMemberInfo) {
+	seen := make(map[int64]bool, len(members)+1)
+	var ids []int64
+	if re.Roleid > 0 {
+		seen[re.Roleid] = true
+		ids = append(ids, re.Roleid)
+	}
+	for _, mem := range members {
+		if mem.Roleid > 0 && !seen[mem.Roleid] {
+			seen[mem.Roleid] = true
+			ids = append(ids, mem.Roleid)
+		}
+	}
+	if len(ids) == 1 && re.TeamID > 0 && m.srv.teams != nil {
+		for _, id := range m.srv.teams.MemberIDs(re.TeamID) {
+			if id > 0 && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	leaderSent := false
+	for _, id := range ids {
+		if o, ok := m.srv.roles.GetOnline(id); ok && o.GateSID != 0 {
+			r := re
+			r.Roleid = id
+			r.UclientSid = o.UclientSid
+			if _ = m.srv.gates.SendProtoToGate(o.GateSID, uproto.TypePlatformRegisterRe, &r); id == re.Roleid {
+				leaderSent = true
+			}
+		}
+	}
+	if !leaderSent && fallbackGateSID != 0 {
+		_ = m.srv.gates.SendProtoToGate(fallbackGateSID, uproto.TypePlatformRegisterRe, &re)
 	}
 }
 
@@ -645,6 +693,13 @@ func (m *PlatformManager) HandleMoveToCross(p *PeerConn, body []byte) {
 
 	qk := queueKey{PlatformType: msg.PlatformType, TID: msg.TID}
 	m.mu.Lock()
+	for _, mem := range msg.MemberList {
+		if msg.TeamID > 0 {
+			m.memberTeam[mem.Roleid] = memberTeamKey{ClusterID: msg.ClusterID, TeamID: msg.TeamID}
+		} else {
+			delete(m.memberTeam, mem.Roleid)
+		}
+	}
 	m.addQueueLocked(qk, msg.MemberList)
 	m.mu.Unlock()
 
@@ -660,6 +715,57 @@ func (m *PlatformManager) HandleMoveToCross(p *PeerConn, body []byte) {
 		})
 	}
 	m.tryMatch(qk)
+}
+
+func sameParty(teamOf map[int64]memberTeamKey, a, b int64) bool {
+	if a == b {
+		return true
+	}
+	ta := teamOf[a]
+	return ta.TeamID > 0 && ta == teamOf[b]
+}
+
+func (m *PlatformManager) pickQueueUnitsLocked(list []uproto.PlatformMemberInfo, need int) (picked, rem []uproto.PlatformMemberInfo) {
+	if len(list) <= need {
+		return append([]uproto.PlatformMemberInfo(nil), list...), nil
+	}
+	type unit struct {
+		members []uproto.PlatformMemberInfo
+	}
+	var units []unit
+	byTeam := make(map[memberTeamKey]int)
+	for _, mem := range list {
+		tk := m.memberTeam[mem.Roleid]
+		if tk.TeamID > 0 {
+			if idx, ok := byTeam[tk]; ok {
+				units[idx].members = append(units[idx].members, mem)
+				continue
+			}
+			byTeam[tk] = len(units)
+		}
+		units = append(units, unit{members: []uproto.PlatformMemberInfo{mem}})
+	}
+	pickedSet := make(map[int]bool)
+	n := 0
+	for i, u := range units {
+		if n+len(u.members) <= need {
+			pickedSet[i] = true
+			picked = append(picked, u.members...)
+			n += len(u.members)
+			if n == need {
+				break
+			}
+		}
+	}
+	if n < need {
+		return nil, nil
+	}
+	for i, u := range units {
+		if !pickedSet[i] {
+			rem = append(rem, u.members...)
+		}
+	}
+	return picked, rem
 }
 
 func (m *PlatformManager) tryMatch(qk queueKey) {
@@ -719,14 +825,23 @@ func (m *PlatformManager) tryMatch(qk queueKey) {
 		return
 	}
 
-	picked := append([]uproto.PlatformMemberInfo(nil), list[:need]...)
-	rem := append([]uproto.PlatformMemberInfo(nil), list[need:]...)
+	picked, rem := m.pickQueueUnitsLocked(list, need)
+	if len(picked) == 0 {
+		m.mu.Unlock()
+		return
+	}
 	m.lastMatchAt[qk] = now
 	if len(rem) == 0 {
 		m.queueEmptiedLocked(qk)
 	} else {
 		m.queues[qk] = rem
 		m.queueFirstAt[qk] = now
+	}
+	teamOf := make(map[int64]memberTeamKey)
+	for _, mem := range picked {
+		if tk := m.memberTeam[mem.Roleid]; tk.TeamID > 0 {
+			teamOf[mem.Roleid] = tk
+		}
 	}
 	waitTeamID := m.nextTeamID.Add(1)
 	wt := &platformWaitTeam{
@@ -735,6 +850,7 @@ func (m *PlatformManager) tryMatch(qk queueKey) {
 		TID:          qk.TID,
 		Members:      picked,
 		Accepted:     make(map[int64]bool),
+		TeamOf:       teamOf,
 		Timer: time.AfterFunc(m.waitTeamTimeout(), func() {
 			m.onWaitTeamTimeout(waitTeamID)
 		}),
@@ -785,16 +901,29 @@ func (m *PlatformManager) onWaitTeamTimeout(waitTeamID int64) {
 	delete(m.waitTeams, waitTeamID)
 	qk := queueKey{PlatformType: wt.PlatformType, TID: wt.TID}
 	var rejectorID int64
-	var requeue, dropped []uproto.PlatformMemberInfo
+	badRoles := make(map[int64]bool)
 	for _, mm := range wt.Members {
-		delete(m.roleWaitTeam, mm.Roleid)
-		if wt.Accepted[mm.Roleid] {
-			requeue = append(requeue, mm)
-		} else {
+		if !wt.Accepted[mm.Roleid] {
 			if rejectorID == 0 {
 				rejectorID = mm.Roleid
 			}
+			for _, peer := range wt.Members {
+				if sameParty(wt.TeamOf, peer.Roleid, mm.Roleid) {
+					badRoles[peer.Roleid] = true
+				}
+			}
+		}
+	}
+	var requeue, dropped []uproto.PlatformMemberInfo
+	for _, mm := range wt.Members {
+		delete(m.roleWaitTeam, mm.Roleid)
+		if badRoles[mm.Roleid] {
 			dropped = append(dropped, mm)
+			if len(m.roleRegs[mm.Roleid]) == 0 {
+				delete(m.memberTeam, mm.Roleid)
+			}
+		} else {
+			requeue = append(requeue, mm)
 		}
 	}
 	if len(requeue) > 0 {
@@ -853,8 +982,11 @@ func (m *PlatformManager) abortWaitTeamForRole(roleID int64) {
 	var requeue, dropped []uproto.PlatformMemberInfo
 	for _, mm := range wt.Members {
 		delete(m.roleWaitTeam, mm.Roleid)
-		if mm.Roleid == roleID {
+		if sameParty(wt.TeamOf, mm.Roleid, roleID) {
 			dropped = append(dropped, mm)
+			if len(m.roleRegs[mm.Roleid]) == 0 {
+				delete(m.memberTeam, mm.Roleid)
+			}
 		} else {
 			requeue = append(requeue, mm)
 		}
@@ -1033,10 +1165,13 @@ func (m *PlatformManager) HandleTeamInviteRe(body []byte) {
 		var requeue, dropped []uproto.PlatformMemberInfo
 		for _, mm := range members {
 			delete(m.roleWaitTeam, mm.Roleid)
-			if mm.Roleid != msg.Roleid {
-				requeue = append(requeue, mm)
-			} else {
+			if sameParty(wt.TeamOf, mm.Roleid, msg.Roleid) {
 				dropped = append(dropped, mm)
+				if len(m.roleRegs[mm.Roleid]) == 0 {
+					delete(m.memberTeam, mm.Roleid)
+				}
+			} else {
+				requeue = append(requeue, mm)
 			}
 		}
 		if len(requeue) > 0 {
@@ -1083,6 +1218,9 @@ func (m *PlatformManager) HandleTeamInviteRe(body []byte) {
 		delete(m.waitTeams, wt.WaitTeamID)
 		for _, mm := range members {
 			delete(m.roleWaitTeam, mm.Roleid)
+			if len(m.roleRegs[mm.Roleid]) == 0 {
+				delete(m.memberTeam, mm.Roleid)
+			}
 		}
 	}
 	m.mu.Unlock()
@@ -1132,28 +1270,59 @@ func (m *PlatformManager) HandleCancel(p *PeerConn, body []byte) {
 		m.srv.bloodRemoveRole(msg.Roleid) // blood_platform.go
 	}
 	log.Printf("ctrl[platform] cancel role=%d type=%d tid=%d", msg.Roleid, msg.PlatformType, msg.TID)
+	cancelIDs := []int64{msg.Roleid}
+	if !m.srv.cfg.CentralCS && msg.PlatformType == PlatformTypeTeam && m.srv.teams != nil {
+		if tid := m.srv.teams.TeamIDOf(msg.Roleid); tid > 0 {
+			seen := map[int64]bool{msg.Roleid: true}
+			for _, id := range m.srv.teams.MemberIDs(tid) {
+				if id > 0 && !seen[id] {
+					seen[id] = true
+					cancelIDs = append(cancelIDs, id)
+				}
+			}
+		}
+	}
 	m.mu.Lock()
-	m.removeRoleLocked(msg.Roleid, msg.PlatformType, msg.TID)
+	var actuallyCancelled []int64
+	for i, id := range cancelIDs {
+		removed := m.removeRoleLocked(id, msg.PlatformType, msg.TID)
+		if i == 0 || len(removed) > 0 {
+			actuallyCancelled = append(actuallyCancelled, id)
+		}
+	}
 	m.mu.Unlock()
 
 	if !m.srv.cfg.CentralCS && m.srv.CanCross() {
-		_ = m.srv.central.SendProto(uproto.TypePlatformDeQueueNotify, &uproto.PlatformDeQueueNotify{
-			ClusterID:    m.srv.cfg.ClusterID,
-			PlatformType: msg.PlatformType,
-			TID:          msg.TID,
-			Roleid:       msg.Roleid,
-			Flag:         0,
-		})
+		for _, id := range actuallyCancelled {
+			_ = m.srv.central.SendProto(uproto.TypePlatformDeQueueNotify, &uproto.PlatformDeQueueNotify{
+				ClusterID:    m.srv.cfg.ClusterID,
+				PlatformType: msg.PlatformType,
+				TID:          msg.TID,
+				Roleid:       id,
+				Flag:         0,
+			})
+		}
 	}
-	if p != nil {
-		_ = p.SendProto(uproto.TypePlatformCancelRe, &uproto.PlatformCancelRe{
-			Retcode:      0,
-			Roleid:       msg.Roleid,
-			PlatformType: msg.PlatformType,
-			TID:          msg.TID,
-			GateSid:      p.sid,
-			UclientSid:   msg.UclientSid,
-		})
+	for i, id := range actuallyCancelled {
+		if online, ok := m.srv.roles.GetOnline(id); ok && online.GateSID != 0 {
+			_ = m.srv.gates.SendProtoToGate(online.GateSID, uproto.TypePlatformCancelRe, &uproto.PlatformCancelRe{
+				Retcode:      0,
+				Roleid:       id,
+				PlatformType: msg.PlatformType,
+				TID:          msg.TID,
+				GateSid:      online.GateSID,
+				UclientSid:   online.UclientSid,
+			})
+		} else if i == 0 && p != nil {
+			_ = p.SendProto(uproto.TypePlatformCancelRe, &uproto.PlatformCancelRe{
+				Retcode:      0,
+				Roleid:       msg.Roleid,
+				PlatformType: msg.PlatformType,
+				TID:          msg.TID,
+				GateSid:      p.sid,
+				UclientSid:   msg.UclientSid,
+			})
+		}
 	}
 }
 
@@ -1263,16 +1432,54 @@ func (m *PlatformManager) OnTeamDismissedOrLeft(roleID, teamID int64) {
 	}
 }
 
+func (m *PlatformManager) removeRoleAndPartyOnCross(roleID int64, platformType, tid int32, notifyPeers bool) {
+	m.mu.Lock()
+	m.removeRoleLocked(roleID, platformType, tid)
+	var peerDrops []struct {
+		mem uproto.PlatformMemberInfo
+		qk  queueKey
+	}
+	if m.srv.cfg.CentralCS {
+		tk := m.memberTeam[roleID]
+		delete(m.memberTeam, roleID)
+		if tk.TeamID > 0 {
+			for qk, list := range m.queues {
+				if (platformType >= 0 && qk.PlatformType != platformType) || (tid > 0 && qk.TID != tid) {
+					continue
+				}
+				for _, mem := range list {
+					if mem.Roleid != roleID && m.memberTeam[mem.Roleid] == tk {
+						peerDrops = append(peerDrops, struct {
+							mem uproto.PlatformMemberInfo
+							qk  queueKey
+						}{mem: mem, qk: qk})
+					}
+				}
+			}
+			for _, pd := range peerDrops {
+				m.removeRoleLocked(pd.mem.Roleid, pd.qk.PlatformType, pd.qk.TID)
+				if len(m.roleRegs[pd.mem.Roleid]) == 0 {
+					delete(m.memberTeam, pd.mem.Roleid)
+				}
+			}
+		}
+	}
+	m.mu.Unlock()
+	if notifyPeers {
+		for _, pd := range peerDrops {
+			m.sendDeQueueNotify(pd.mem, pd.qk.PlatformType, pd.qk.TID)
+		}
+	}
+	m.abortWaitTeamForRole(roleID)
+}
+
 func (m *PlatformManager) HandleDeQueueNotify(body []byte) {
 	var msg uproto.PlatformDeQueueNotify
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
 	m.battleOnDequeue(msg.Roleid, msg.PlatformType, msg.TID)
-	m.mu.Lock()
-	m.removeRoleLocked(msg.Roleid, msg.PlatformType, msg.TID)
-	m.mu.Unlock()
-	m.abortWaitTeamForRole(msg.Roleid)
+	m.removeRoleAndPartyOnCross(msg.Roleid, msg.PlatformType, msg.TID, false)
 }
 
 func (m *PlatformManager) HandlePlayerLogout(body []byte) {
@@ -1280,10 +1487,7 @@ func (m *PlatformManager) HandlePlayerLogout(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
-	m.mu.Lock()
-	m.removeRoleLocked(msg.Roleid, -1, 0)
-	m.mu.Unlock()
-	m.abortWaitTeamForRole(msg.Roleid)
+	m.removeRoleAndPartyOnCross(msg.Roleid, -1, 0, true)
 	m.crossRegPlayerLogout(&msg) // central_platform_register.go
 }
 
@@ -1292,10 +1496,7 @@ func (m *PlatformManager) HandlePlayerLeave(body []byte) {
 	if err := decodeProto(body, &msg); err != nil {
 		return
 	}
-	m.mu.Lock()
-	m.removeRoleLocked(msg.Roleid, msg.PlatformType, msg.TID)
-	m.mu.Unlock()
-	m.abortWaitTeamForRole(msg.Roleid)
+	m.removeRoleAndPartyOnCross(msg.Roleid, msg.PlatformType, msg.TID, true)
 	m.crossRegPlayerLeave(&msg) // central_platform_register.go
 }
 

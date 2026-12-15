@@ -112,21 +112,21 @@ func (m *PlatformManager) battleHandleRegister(p *PeerConn, msg *uproto.Platform
 	if msg.PlatformType == PlatformTypeArena {
 		return m.arenaHandleRegister(p, msg)
 	}
-	fail := func(ret int32) {
-		_ = p.SendProto(uproto.TypePlatformRegisterRe, &uproto.PlatformRegisterRe{
+	fail := func(ret int32, errRole int64) {
+		m.broadcastRegisterRe(p.sid, uproto.PlatformRegisterRe{
 			Retcode: ret, Roleid: msg.Roleid, PlatformType: msg.PlatformType, TID: msg.TID,
-			PoolID: msg.PoolID, TeamID: msg.TeamID, ErrRole: msg.Roleid, ClusterID: m.srv.cfg.ClusterID,
+			PoolID: msg.PoolID, TeamID: msg.TeamID, ErrRole: errRole, ClusterID: m.srv.cfg.ClusterID,
 			RandomRegister: msg.RandomRegister, UclientSid: msg.UclientSid, MemberList: msg.MemberList,
-		})
+		}, msg.MemberList)
 	}
 	online, ok := m.srv.roles.GetOnline(msg.Roleid)
 	if !ok || online.LineID <= 0 {
-		fail(-1)
+		fail(-1, msg.Roleid)
 		return true
 	}
 	if !m.srv.CanCross() {
 		log.Printf("ctrl[battle] register role=%d type=%d tid=%d: central not connected", msg.Roleid, msg.PlatformType, msg.TID)
-		fail(errPlatformCannotCross)
+		fail(errPlatformCannotCross, msg.Roleid)
 		return true
 	}
 	if msg.ClusterID == 0 {
@@ -135,23 +135,72 @@ func (m *PlatformManager) battleHandleRegister(p *PeerConn, msg *uproto.Platform
 	if msg.UclientSid == 0 {
 		msg.UclientSid = online.UclientSid
 	}
+	if msg.TeamID > 0 && len(msg.MemberList) == 0 && m.srv.teams != nil {
+		if ids := m.srv.teams.MemberIDs(msg.TeamID); len(ids) > 0 {
+			built := make([]uproto.PlatformMemberInfo, 0, len(ids))
+			for _, id := range ids {
+				o, ok := m.srv.roles.GetOnline(id)
+				if !ok || o.LineID <= 0 {
+					fail(-1, id)
+					return true
+				}
+				mem := uproto.PlatformMemberInfo{
+					Roleid:         id,
+					GateSid:        o.GateSID,
+					UclientSid:     o.UclientSid,
+					ClusterID:      m.srv.cfg.ClusterID,
+					RandomRegister: 0,
+				}
+				m.fillMemberMeta(&mem)
+				built = append(built, mem)
+			}
+			msg.MemberList = built
+		}
+	}
 	msg.PoolID = battlePool(msg.PlatformType, msg.TID, online.Level)
 	msg.RandomRegister = 0
 
+	var judgeTargets []int64
+	if len(msg.MemberList) > 1 {
+		for _, mem := range msg.MemberList {
+			judgeTargets = append(judgeTargets, mem.Roleid)
+		}
+	} else {
+		judgeTargets = []int64{msg.Roleid}
+	}
+	expected := make(map[int64]bool, len(judgeTargets))
+	for _, id := range judgeTargets {
+		expected[id] = true
+	}
+
 	regID := m.nextRegID.Add(1)
 	m.mu.Lock()
-	m.pendingJudge[regID] = &pendingJudge{GateSID: p.sid, Req: *msg}
+	m.pendingJudge[regID] = &pendingJudge{
+		GateSID:  p.sid,
+		Req:      *msg,
+		Expected: expected,
+		Passed:   make(map[int64]bool, len(expected)),
+	}
 	m.mu.Unlock()
-	sent := m.srv.lines.SendProtoToLine(online.LineID, uproto.TypeGPlatformRegisterJudge, &uproto.GPlatformRegisterJudge{
-		Roleid: msg.Roleid, RegID: regID, PlatformType: msg.PlatformType, TID: msg.TID,
-	})
-	log.Printf("ctrl[battle] register role=%d type=%d tid=%d level=%d pool=%d team=%d -> gs judge reg=%d sent=%v",
-		msg.Roleid, msg.PlatformType, msg.TID, online.Level, msg.PoolID, msg.TeamID, regID, sent)
-	if !sent {
+	sentCount := 0
+	for _, targetID := range judgeTargets {
+		o, ok := m.srv.roles.GetOnline(targetID)
+		if !ok || o.LineID <= 0 {
+			continue
+		}
+		if m.srv.lines.SendProtoToLine(o.LineID, uproto.TypeGPlatformRegisterJudge, &uproto.GPlatformRegisterJudge{
+			Roleid: targetID, RegID: regID, PlatformType: msg.PlatformType, TID: msg.TID,
+		}) {
+			sentCount++
+		}
+	}
+	log.Printf("ctrl[battle] register role=%d type=%d tid=%d level=%d pool=%d team=%d members=%d -> gs judge reg=%d sent=%d/%d",
+		msg.Roleid, msg.PlatformType, msg.TID, online.Level, msg.PoolID, msg.TeamID, len(judgeTargets), regID, sentCount, len(judgeTargets))
+	if sentCount < len(judgeTargets) {
 		m.mu.Lock()
 		delete(m.pendingJudge, regID)
 		m.mu.Unlock()
-		fail(-1)
+		fail(-1, msg.Roleid)
 	}
 	return true
 }
