@@ -903,6 +903,37 @@ func (h *LineHub) PickLine(requested int32) int32 {
 	return bestID
 }
 
+// PickLoginLine selects the target line for a login/relogin request.
+// When requested == 0 and preferred is non-empty, it prefers the least-loaded
+// registered, visible, non-full line in preferred before falling back to PickLine(0).
+func (h *LineHub) PickLoginLine(requested int32, preferred []int32) int32 {
+	if requested > 0 || len(preferred) == 0 {
+		return h.PickLine(requested)
+	}
+	h.mu.RLock()
+	var bestID int32
+	var bestCount int32 = 1<<30 - 1
+	for _, lid := range preferred {
+		le := h.byLine[lid]
+		if le == nil || le.peer == nil || le.attr == 1 {
+			continue
+		}
+		cnt := le.curPlayers.Load()
+		if le.playerLimit > 0 && cnt >= le.playerLimit {
+			continue
+		}
+		if cnt < bestCount || (cnt == bestCount && (bestID == 0 || lid < bestID)) {
+			bestID = lid
+			bestCount = cnt
+		}
+	}
+	h.mu.RUnlock()
+	if bestID > 0 {
+		return bestID
+	}
+	return h.PickLine(0)
+}
+
 func (h *LineHub) Limits() []uproto.LinePlayerLimit {
 	h.mu.RLock()
 	out := make([]uproto.LinePlayerLimit, 0, len(h.byLine))

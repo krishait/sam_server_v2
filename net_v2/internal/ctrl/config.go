@@ -43,8 +43,9 @@ type Config struct {
 	TaskDataVersion          int32
 	TaskStructVersion        int32
 	TeamPlatformNeedCrossSec int
-	GSDebugCommands          bool   // [CtrlServer] gs_debug_commands: run gs DebugCommand (gs_debug_cmd.go)
-	FuncSwitchGroup          string // [CtrlServer] func_switch_group: billing funcswitch.xml group (hestia_sdk.go)
+	GSDebugCommands          bool    // [CtrlServer] gs_debug_commands: run gs DebugCommand (gs_debug_cmd.go)
+	FuncSwitchGroup          string  // [CtrlServer] func_switch_group: billing funcswitch.xml group (hestia_sdk.go)
+	DefaultLoginLines        []int32 // [CtrlServer] default_login_lines: preferred line IDs when SelectRole requests line 0
 
 	AllowChannels map[int32]bool
 	DenyChannels  map[int32]bool
@@ -128,6 +129,7 @@ func LoadConfig(path string) (Config, error) {
 		cfg.TCPNoDelay = parseIntDef(cs["tcp_nodelay"], 0) != 0
 		cfg.GSDebugCommands = parseIntDef(cs["gs_debug_commands"], 0) != 0
 		cfg.FuncSwitchGroup = strings.TrimSpace(cs["func_switch_group"])
+		cfg.DefaultLoginLines = parseLineIDList(cs["default_login_lines"])
 
 		addr := defStr(cs["address"], "0.0.0.0")
 		port := defStr(cs["port"], "31100")
@@ -324,6 +326,26 @@ func parseIntDef(v string, d int) int {
 		return d
 	}
 	return n
+}
+
+func parseLineIDList(s string) []int32 {
+	var out []int32
+	seen := make(map[int32]bool)
+	for _, part := range strings.FieldsFunc(s, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' ' || r == '\t'
+	}) {
+		n, err := strconv.Atoi(part)
+		if err != nil || n <= 0 {
+			continue
+		}
+		id := int32(n)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
 }
 
 func parseINI(path string) (map[string]map[string]string, error) {

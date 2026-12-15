@@ -18,7 +18,7 @@ task_data_version: 231332
 task_struct_version: 101
 default_world: 1
 view_radius: 60
-save_roles: false
+save_roles: true
 register_worlds: false
 gs_conf: gs.conf
 gs_ext_conf: ext2.conf

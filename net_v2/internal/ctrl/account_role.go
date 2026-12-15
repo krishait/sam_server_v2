@@ -1188,7 +1188,7 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 		lineID = s.worlds.ChooseLine(s.lines, msg.WorldTid, 0, 0, false)
 	}
 	if lineID <= 0 || !s.lines.HasLine(lineID) {
-		lineID = s.lines.PickLine(msg.LineID)
+		lineID = s.lines.PickLoginLine(msg.LineID, s.cfg.DefaultLoginLines)
 	}
 	if lineID <= 0 {
 		_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
@@ -1274,7 +1274,7 @@ func (s *Server) handlePlayerReLogin(p *PeerConn, body []byte) {
 	}
 	s.gates.BindGateID(msg.GateID, p.sid)
 
-	lineID := s.lines.PickLine(msg.LineID)
+	lineID := s.lines.PickLoginLine(msg.LineID, s.cfg.DefaultLoginLines)
 	if lineID <= 0 {
 		_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
 			Result:     -1,
