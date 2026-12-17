@@ -521,6 +521,16 @@ func (s *Server) taskGiveItem(p *Player, it *invItem, task uint32) {
 
 // taskTakeItem is TaskInterface::TakeAwayItem: slot by slot from the backpacks.
 func (s *Server) taskTakeItem(p *Player, tid int32, count int64, task uint32) {
+	if miss := s.takeItem(p, tid, count, dropTypeTask, int64(task)); miss > 0 {
+		log.Printf("gogs: role %d quest %d took item %d: %d missing", p.RoleID, task, tid, miss)
+	}
+	s.count("task.item_taken")
+}
+
+// takeItem takes count of tid slot by slot from the backpacks (loc 0..2) and
+// sends drop_item {loc, idx, n, tid, type, arg} for each slot. It returns
+// what was missing.
+func (s *Server) takeItem(p *Player, tid int32, count int64, dropType uint8, arg int64) int64 {
 	b := s.bagOf(p)
 	type drop struct {
 		loc uint8
@@ -555,12 +565,9 @@ func (s *Server) taskTakeItem(p *Player, tid int32, count int64, task uint32) {
 	}
 	b.mu.Unlock()
 	for _, d := range drops {
-		s.invSend(p, newPkt(s2cDropItem).u8(d.loc).u16(uint16(d.idx)).u16(uint16(d.n)).i32(tid).u8(dropTypeTask).i64(int64(task)))
+		s.invSend(p, newPkt(s2cDropItem).u8(d.loc).u16(uint16(d.idx)).u16(uint16(d.n)).i32(tid).u8(dropType).i64(arg))
 	}
-	if count > 0 {
-		log.Printf("gogs: role %d quest %d took item %d: %d missing", p.RoleID, task, tid, count)
-	}
-	s.count("task.item_taken")
+	return count
 }
 
 // taskMoney: DeliverMoney (gain) or TakeAwayMoney / spending (negative).

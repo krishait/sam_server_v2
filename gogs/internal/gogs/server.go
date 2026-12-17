@@ -107,6 +107,8 @@ type Server struct {
 	taskOnce sync.Once
 	mines    *mineState // mine.go
 	mineOnce sync.Once
+	exch     *exchState // exchange.go
+	exchOnce sync.Once
 }
 
 // New makes a line; Start connects it.
@@ -324,6 +326,7 @@ func (s *Server) leave(roleID int64) {
 	s.invLeave(roleID)
 	s.equipLeave(roleID)
 	s.rewardLeave(roleID)
+	s.exchLeave(roleID)
 	s.taskLeave(roleID)
 	log.Printf("gogs: role %d left", roleID)
 }
@@ -365,6 +368,7 @@ func (s *Server) putRole(p *Player) error {
 	s.rewardSave(p, &v)                                     // reward.go: level, exp, stored exp
 	s.taskSave(p, &v)                                       // task.go: quest data (save_tasks only)
 	s.taskRewardSave(p, &v)                                 // task.go: achievement points, reputation
+	s.exchSave(p, &v)                                       // exchange.go: long cooldowns (exchange limits)
 	res, err := s.db.call(uproto.TypePutRole, &uproto.PutRoleReq{Key: uproto.RoleId{Id: p.RoleID}, LineId: s.cfg.LineID, Value: v}, s.cfg.RPCTimeout)
 	if err != nil {
 		return err
@@ -534,6 +538,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "get_all_data":
 		s.invAllData(p, m.Data)  // inventory.go
 		s.taskAllData(p, m.Data) // task.go: task_data
+		s.exchAllData(p)         // exchange.go: long_cooldown_data
 		s.sendSkins(p)           // entry.go: last, the client takes it as "all data is here"
 	case "transport":
 		s.handleTransport(p, msg.Fields) // transport.go
@@ -542,7 +547,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

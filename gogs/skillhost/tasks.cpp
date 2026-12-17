@@ -191,6 +191,7 @@ bool OnTaskCheckAward(TaskInterface*, unsigned, long);
 void OnTaskGiveUpOneTask(TaskInterface*, unsigned, bool);
 void OnTaskManualTrig(TaskInterface*, unsigned);
 void OnTaskMining(TaskInterface*, unsigned);
+void OnTaskExchange(TaskInterface*, unsigned);
 void OnTaskGetAchievementPoint(TaskInterface*);
 void OnTaskGetBuff(TaskInterface*, unsigned);
 namespace TaskLogic {
@@ -1215,6 +1216,16 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
     case TEV_GIVE_UP: OnTaskGiveUpOneTask(t, arg<uint32_t>(a, n), false); break;
     case TEV_MANUAL_TRIG: OnTaskManualTrig(t, arg<uint32_t>(a, n)); break;
     case TEV_MINING: OnTaskMining(t, arg<uint32_t>(a, n)); break;
+    case TEV_EXCHANGE: {
+      // gs PlayerExchange::ExchangeItem after the checks and the payment (gogs):
+      // DeliverItem(item_tid, item_count, is_bind, 0, ...), OnTaskExchange(id)
+      uint32_t id = arg<uint32_t>(a, n), tid = arg<uint32_t>(a, n), cnt = arg<uint32_t>(a, n);
+      bool bind = arg<uint8_t>(a, n) != 0;
+      t->DeliverItem(tid, cnt, bind, 0, 0);
+      OnTaskExchange(t, id);
+      host_log(true, "skillhost task %lld: exchange %u: item %u x%u\n", (long long)role, id, tid, cnt);
+      break;
+    }
     default: host_log(false, "skillhost tasks: unknown event %d\n", ev);
   }
   flush(c);
