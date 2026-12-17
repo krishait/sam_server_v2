@@ -180,6 +180,7 @@ func (r *skillR) i64() int64 {
 	r.off += 8
 	return int64(binary.LittleEndian.Uint64(r.b[r.off-8:]))
 }
+func (r *skillR) u64() uint64  { return uint64(r.i64()) }
 func (r *skillR) f32() float32 { return math.Float32frombits(r.u32()) }
 func (r *skillR) bytes(n int) []byte {
 	if !r.need(n) {

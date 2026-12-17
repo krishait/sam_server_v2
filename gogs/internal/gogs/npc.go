@@ -474,7 +474,7 @@ func (n *npcSystem) Count() (worlds, npcs int) {
 func npcInfo(o *NPC) map[string]any {
 	return map[string]any{"nid": o.ID, "sourceTid": o.TID, "tid": o.TID, "x": o.X, "y": o.Y, "z": o.Z,
 		"seed": o.Seed, "dir": o.Dir, "level": o.Level, "strong_factor": o.Strong, "stand_action": o.Stand,
-		"faction": o.Faction, "incombat": 0, "portrait_roleId": 0, "state": 0}
+		"faction": o.Faction, "incombat": 0, "portrait_roleId": 0, "state": npcState(o)}
 }
 
 // sendNPCInfo sends npc_info_list in batches.

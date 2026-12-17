@@ -223,10 +223,6 @@ struct TaskCtx {
   // gs PlayerReputation (264 bytes), filled from the snapshot before each event
   alignas(16) unsigned char repu[272];
   bool repuOK = false;
-  // quest buffs: DeliverBuff -> buff id -> level. Only a record for the quest
-  // checks (HasBuff, GetBuffLev): skillhost has no buffs yet (no effect, not
-  // shown, gone on relog).
-  std::map<unsigned, unsigned> buffs;
 };
 
 namespace {
@@ -690,20 +686,20 @@ unsigned TaskInterface::GetFightValue() { return CTX->snap.fightValue; }
 // gs: Player camp (base_info camp_index, 255 -> -1)
 int TaskInterface::GetFaction() const { return ((TaskCtx*)_imp)->snap.faction; }
 
-bool TaskInterface::HasBuff(unsigned id) { return CTX->buffs.count(id) != 0; }
-unsigned TaskInterface::GetBuffLev(unsigned id) {
-  auto it = CTX->buffs.find(id);
-  return it == CTX->buffs.end() ? 0 : it->second;
+// Quest buffs are real buffs (buffs.cpp); gs TaskInterface: buff id = skill buff id + 0xfff.
+bool TaskInterface::HasBuff(unsigned id) { return host_buff_exist(CTX->role, (int)id + 0xfff); }
+unsigned TaskInterface::GetBuffLev(unsigned id) { return (unsigned)std::max(0, host_buff_level(CTX->role, (int)id + 0xfff)); }
+int TaskInterface::GetBuffRemainTime(unsigned id) {
+  if (!HasBuff(id)) return -1;
+  return host_buff_time_left(CTX->role, (int)id + 0xfff);
 }
-int TaskInterface::GetBuffRemainTime(unsigned id) { return HasBuff(id) ? 3600 : 0; }
-void TaskInterface::TakeAwayBuff(unsigned id) { CTX->buffs.erase(id); }
-// gs: SkillInterface::AddSkillBuff(player, id); BuffMan then calls OnTaskGetBuff.
-void TaskInterface::DeliverBuff(unsigned id, unsigned lvl) {
-  TaskCtx* c = CTX;
+void TaskInterface::TakeAwayBuff(unsigned id) { host_buff_remove(CTX->role, (int)id + 0xfff); }
+// gs: SkillInterface::AddSkillBuff(player, id, false, 0); BuffMan's __RawAddBuff
+// then calls OnTaskGetBuff (tasks_buff_event). The level is not used by gs.
+void TaskInterface::DeliverBuff(unsigned id, unsigned) {
   if (!id) return;
-  c->buffs[id] = lvl ? lvl : 1;
-  host_log(true, "skillhost task %lld: quest buff %u (recorded only)\n", (long long)c->role, id);
-  OnTaskGetBuff(this, id);
+  host_log(true, "skillhost task %lld: quest buff %u\n", (long long)CTX->role, id);
+  host_buff_deliver(CTX->role, id);
 }
 
 // gs PlayerImpl::IsDeliverLegal, called by the gs TaskInterface logic with _imp.
@@ -1289,6 +1285,14 @@ void tasks_event_last(int64_t role, int ev, const unsigned char* a, size_t n) {
   if (it == g_ctx.end()) return;
   TaskSnap snap = it->second->snap;
   tasks_event(role, snap, ev, a, n);
+}
+
+// BuffMan::__RawAddBuff / Modify for a player: OnTaskGetBuff(buff id)
+void tasks_buff_event(int64_t role, unsigned id) {
+  auto it = g_ctx.find(role);
+  if (it == g_ctx.end() || !it->second->loaded) return;
+  OnTaskGetBuff(&it->second->ti, id);
+  flush(it->second);
 }
 
 void tasks_level_up(int64_t role) {

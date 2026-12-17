@@ -89,6 +89,12 @@ void host_inst_exp(int64_t role, int64_t exp, int tid);       // ReceiveInstExp 
 void host_send_self(int64_t role, const void* pkt, size_t n);  // S2C to the player (0x82 mode 1)
 void host_task_result(int64_t role, const std::vector<unsigned char>& actions, uint16_t count);  // 0x90
 void host_log(bool verbose, const char* fmt, ...);
+// quest buffs (buffs.cpp); ids are BuffMan ids (skill buff id + 0xfff)
+bool host_buff_exist(int64_t role, int id);
+int host_buff_level(int64_t role, int id);
+int host_buff_time_left(int64_t role, int id);
+void host_buff_remove(int64_t role, int id);
+void host_buff_deliver(int64_t role, unsigned skillBuffID);  // SkillInterface::AddSkillBuff
 uint64_t host_now_ms();
 
 // Loads libtask's quest templates (gs.conf [Data] task_data) and wires
@@ -109,6 +115,7 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
 // The same with the last snapshot gogs sent (events skillhost finds itself: kills).
 void tasks_event_last(int64_t role, int ev, const unsigned char* a, size_t n);
 // From skillhost itself (level up after task or kill exp): uses the last snapshot.
+void tasks_buff_event(int64_t role, unsigned buffID);  // OnTaskGetBuff
 void tasks_level_up(int64_t role);
 // Wait timers (InsertWaitTimer), called from the main loop.
 void tasks_tick();

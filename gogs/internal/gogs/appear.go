@@ -46,6 +46,7 @@ func (s *Server) addAppearState(p *Player, st map[string]any) map[string]any {
 	if s.isDead(p) {
 		v |= stateDead
 	}
+	v |= s.sealOf(p.RoleID) // buff.go
 	if info := p.info; info != nil {
 		if info.LeagueId != 0 {
 			v |= stateLeague

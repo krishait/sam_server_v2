@@ -147,6 +147,7 @@ class SkillInterface {
   void EventReset(ObjectInterface&);
   int Learn(uint16_t, ObjectInterface, bool, int);
   int GetCoolDownTime(uint16_t, unsigned char, ObjectInterface);
+  int AddSkillBuff(ObjectInterface, unsigned short, bool, int);
 };
 }  // namespace UESKILL
 static_assert(sizeof(UESKILL::SkillInterface) == 576, "SkillInterface");
@@ -159,8 +160,9 @@ class ObjectInterface {
   bool _sync_flag, _ignore_flag, _skip_flag;
 
   ObjectInterface(ActiveImpl* a) : _imp(a), _update_flag(0), _sync_flag(false), _ignore_flag(false), _skip_flag(false) {}
+  // gs: the copy starts with no update / sync flags
   ObjectInterface(const ObjectInterface& o)
-      : _imp(o._imp), _update_flag(o._update_flag), _sync_flag(o._sync_flag), _ignore_flag(o._ignore_flag), _skip_flag(o._skip_flag) {}
+      : _imp(o._imp), _update_flag(0), _sync_flag(false), _ignore_flag(o._ignore_flag), _skip_flag(o._skip_flag) {}
   ~ObjectInterface();
 
   struct RegionEnchant1Param { Vector3 pos; float radius; size_t max_count; bool exclude_self; int affect_type; int enemy_faction; char force_attack; unsigned int world_id; char target_type; XID target; };
@@ -220,5 +222,75 @@ class ObjectInterface {
   char GetCombatState();
   char GetForceAttack() const;
   int GetPropType() const;
+
+  // buffs.cpp: BuffMan, BuffNotifier, active_seal, properties
+  bool AddBuff(Buff*);
+  bool RemoveBuff(int);
+  void DispelBuff(int, int);
+  void DispelBuff(int);
+  bool ModifyBuff(int, int, void*, unsigned long);
+  bool IsBuffExist(int);
+  void BuffAdjustDamage(float&, const XID&, const AttackMSG&, int&);
+  void AddBuff(unsigned short, short, long, int);
+  void UpdateBuff(unsigned short, short, long, int);
+  void RemoveBuff(unsigned short, short, long);
+  void SyncBuffInfo();
+  void IncVisualState(unsigned short);
+  void DecVisualState(unsigned short, unsigned short);
+  void SendBuffTakeEffect(long, unsigned short);
+  void EnableBuffDecay(float, int);
+  void DisableBuffDecay();
+  bool IsEnableBuffDecay(float&, int&);
+  int GetBuffDecayTimes();
+  void IncreaseBuffDecayTimes();
+  void DecreaseBuffDecayTimeout();
+  float GetBuffDurationFadeRatio(unsigned long);
+  void EnhanceBuffDurationFadeRatio(unsigned long, float);
+  int GetBuffEvade();
+  int GetImmuneMask();
+  void UpdateImmuneMask(int);
+  int GetEvade();
+  int GetHPGen(unsigned long);
+  void EnhanceHit(int);
+  void EnhanceRout(int);
+  void EnhanceBlock(int);
+  void EnhanceEvade(int);
+  void EnhanceMaxHP(int);
+  void EnhanceSpeed(float);
+  void EnhanceBelief(int);
+  void EnhanceDamage(int);
+  void EnhanceImpale(int);
+  void EnhancePierce(int);
+  void EnhanceAgility(int);
+  void EnhanceDefense(int);
+  void EnhanceCritRate(int);
+  void EnhanceStrength(int);
+  void EnhanceBuffEvade(int);
+  void EnhanceFortitude(int);
+  void EnhanceScaleMaxHP(int);
+  void EnhanceScaleSpeed(int);
+  void EnhanceScaleDamage(int);
+  void EnhanceAttackMaster(int);
+  void EnhanceAttackResist(int);
+  void EnhanceConstitution(int);
+  void EnhanceIntelligence(int);
+  void EnhanceScaleDefense(int);
+  void EnhanceImpairCritRate(int);
+  void EnhancePVPDamageRatio(float);
+  void EnhancePVPDefenseRatio(float);
+  void EnhanceHPGen(unsigned long, int);
+  void EnhanceMaster(unsigned long, int);
+  void EnhanceResist(unsigned long, int);
+  void EnhancePropDef(unsigned long, int);
+  void EnhancePropDmg(unsigned long, int);
+  void EnhanceHealAddonRatio(float, char);
+  void EnhanceBreakAddonRatio(float);
+  void EnhanceFinalDamageFadeRatio(int);
+  void EnhanceExpIncRatio(float);
+  void SetSpeedLimit(bool, bool, float);
+  void Heal(const XID&, unsigned long, bool);
+  void SetSilentSeal(bool);
+  void SetRootSeal(bool);
+  void SetIdleSeal(bool);
 };
 static_assert(sizeof(ObjectInterface) == 16, "ObjectInterface");

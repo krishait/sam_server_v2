@@ -10,7 +10,8 @@
 // the original gs machine code (gsimage.cpp maps the gs executable).
 //
 // Protocol (TCP, little endian): frame = u32 len, u8 op, payload[len-1].
-#include "abi.h"
+#include "actor.h"
+#include "buffs.h"
 #include "gsimage.h"
 #include "items.h"
 #include "reward.h"
@@ -43,9 +44,7 @@
 #include <vector>
 
 // ------------------------------------------------------------------ logging
-static int g_verbose = 0;
-#define LOGI(...) fprintf(stderr, __VA_ARGS__)
-#define LOGV(...) do { if (g_verbose) fprintf(stderr, __VA_ARGS__); } while (0)
+int g_verbose = 0;
 
 extern "C" int ASSERT_FAIL(const char* expr, const char* file, int line) {
   fprintf(stderr, "skillhost: libskill ASSERT %s at %s:%d\n", expr, file, line);
@@ -82,8 +81,8 @@ static uint64_t nowMs() {
   return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 static uint64_t g_start = nowMs();
-static uint64_t g_now = 0;  // ms since start, updated by the loop
-static std::mt19937 g_rng(std::random_device{}());
+uint64_t g_now = 0;  // ms since start, updated by the loop
+std::mt19937 g_rng(std::random_device{}());
 
 // ------------------------------------------------------------------ gs code
 typedef void (*prop_fn)(void*);
@@ -129,70 +128,13 @@ static bool loadGsCode(const char* gs) {
   return g_buildPlayer != nullptr;
 }
 
-// ------------------------------------------------------------------ actors
-enum { XID_PLAYER = 1, XID_NPC = 2 };
-
-struct Cast {
-  bool on = false;
-  bool instant = false;
-  SKILL::Data d;
-  uint64_t due = 0;   // ms
-  int next = 0;       // ms, gs session "next interval"
-  int period = 0;     // ms
-};
-
-struct ActiveImpl {
-  XID id;
-  int world = 0;
-  Vector3 pos{0, 0, 0};
-  Vector3 dirv{0, 0, 1};
-  unsigned char dir = 0;
-  bool npc = false;
-  bool monster = false;  // NPC that players may attack
-  int tid = 0;
-  uint16_t atkSkill = 0;   // NPC: MONSTER_CONFIG id_normal_attack (NPCTemplate normal_attack[0], level 1)
-  float atkRange = 0;      // SkillInterface::NpcCastRange of it
-  int pray[4] = {};        // NPC: MONSTER_CONFIG diverse_pray_time (normal attack perform times)
-  float body = 0;          // gs Object body size: NPC MONSTER_CONFIG size * strong factor, player 0
-  bool dead = false;
-  uint64_t combatUntil = 0;   // ms; gs combat timer: 10 heartbeats after a hit given or taken
-  int sentHP = -1, sentMP = -1;  // last values sent to gogs
-  alignas(16) unsigned char prop[4832];
-  UESKILL::SkillInterface skill;
-  XID target;
-  std::map<int, uint64_t> cd;  // cooldown id -> ms when free
-  Cast cast;
-  std::deque<SKILL::Data> queued;
-
-  EquipCtx* eq = nullptr;  // player: gs equipment (items.cpp), nullptr without the gs item system
-
-  // NPC: experience (NPCTemplate::BuildBaseProp basic exp, from gogs), exp_mode
-  // and the damage list (NPCImpl::AddHurtEntry: player -> damage, level).
-  int expMode = 0;
-  struct Hurt { int64_t dmg = 0; int level = 0; };
-  std::map<int64_t, Hurt> hurt;
-
-  ActiveImpl() { memset(prop, 0, sizeof prop); }
-  ~ActiveImpl() { items_free(eq); }
-  unsigned char& level() { return prop[0]; }
-  unsigned char& prof() { return prop[1]; }
-  int64_t& exp() { return *(int64_t*)(prop + 8); }    // active_prop::Exp (NPC: the kill exp)
-  int64_t& exp2() { return *(int64_t*)(prop + 16); }  // active_prop::Exp2 (stored exp)
-  int& hp() { return *(int*)(prop + 24); }
-  int& mp() { return *(int*)(prop + 28); }
-  int* base() { return (int*)(prop + 40); }
-  int* cur() { return (int*)(prop + 404); }
-  int maxHP() { return cur()[0]; }
-  int maxMP() { return cur()[1]; }
-  float curf(int off) { return *(float*)(prop + 404 + off); }
-};
-
-static std::map<int64_t, ActiveImpl*> g_actors;
-static ActiveImpl* findID(int64_t id) {
+// ------------------------------------------------------------------ actors (actor.h)
+std::map<int64_t, ActiveImpl*> g_actors;
+ActiveImpl* findID(int64_t id) {
   auto it = g_actors.find(id);
   return it == g_actors.end() ? nullptr : it->second;
 }
-static ActiveImpl* find(const XID& x) { return findID(x.id); }
+ActiveImpl* find(const XID& x) { return findID(x.id); }
 
 static void delActor(int64_t id) {
   auto it = g_actors.find(id);
@@ -202,22 +144,10 @@ static void delActor(int64_t id) {
 }
 
 // ------------------------------------------------------------------ output to gogs
-struct Out {
-  std::vector<unsigned char> b;
-  Out& u8(uint8_t v) { b.push_back(v); return *this; }
-  Out& u16(uint16_t v) { return raw(&v, 2); }
-  Out& i32(int32_t v) { return raw(&v, 4); }
-  Out& u32(uint32_t v) { return raw(&v, 4); }
-  Out& i64(int64_t v) { return raw(&v, 8); }
-  Out& f32(float v) { return raw(&v, 4); }
-  Out& vec(const Vector3& v) { return f32(v.x).f32(v.y).f32(v.z); }
-  Out& raw(const void* p, size_t n) { b.insert(b.end(), (const unsigned char*)p, (const unsigned char*)p + n); return *this; }
-};
-
 static int g_client = -1;
 static std::vector<unsigned char> g_wbuf;
 
-static void sendFrame(uint8_t op, const Out& o) {
+void sendFrame(uint8_t op, const Out& o) {
   if (g_client < 0) return;
   uint32_t n = (uint32_t)o.b.size() + 1;
   g_wbuf.insert(g_wbuf.end(), (unsigned char*)&n, (unsigned char*)&n + 4);
@@ -225,20 +155,21 @@ static void sendFrame(uint8_t op, const Out& o) {
   g_wbuf.insert(g_wbuf.end(), o.b.begin(), o.b.end());
 }
 
-enum { S2C_AROUND = 0, S2C_SELF = 1, S2C_OTHERS = 2 };
 // S2C packet (u16 cmd + body) for gogs to deliver.
-static void sendS2C(int mode, const XID& actor, const Out& pkt) {
+void sendS2C(int mode, const XID& actor, const Out& pkt) {
+  if (ActiveImpl* a = find(actor)) if (a->quiet) return;  // being removed
   Out o;
   o.u8(mode).i64(actor.id).u32((uint32_t)pkt.b.size()).raw(pkt.b.data(), pkt.b.size());
   sendFrame(0x82, o);
 }
-static void sendHP(ActiveImpl* a, const XID& attacker) {
+void sendHP(ActiveImpl* a, const XID& attacker) {
   Out o;
   o.i64(a->id.id).i32(a->hp()).i32(a->maxHP()).i64(attacker.id);
   sendFrame(0x83, o);
   a->sentHP = a->hp();
 }
-static void sendProps(ActiveImpl* a) {
+void sendProps(ActiveImpl* a) {
+  if (a->quiet) return;
   Out o;
   o.i64(a->id.id).i32(a->hp()).i32(a->maxHP()).i32(a->mp()).i32(a->maxMP()).f32(a->curf(212)).f32(a->curf(216));
   sendFrame(0x85, o);
@@ -249,11 +180,11 @@ static void sendProps(ActiveImpl* a) {
 // ------------------------------------------------------------------ properties
 
 // PlayerImpl::SetCombatStateWhileAttack / WhileBeAttack: combat timer 10 s
-static void markCombat(ActiveImpl* t, const XID& att) {
+void markCombat(ActiveImpl* t, const XID& att) {
   t->combatUntil = g_now + 10000;
   if (ActiveImpl* a = find(att)) a->combatUntil = g_now + 10000;
 }
-static void updateProps(ActiveImpl* a) {
+void updateProps(ActiveImpl* a) {
   for (auto f : a->npc ? g_updNPC : g_updPlayer) f(a->prop);
   if (a->hp() > a->maxHP()) a->hp() = a->maxHP();
   if (a->mp() > a->maxMP()) a->mp() = a->maxMP();
@@ -262,7 +193,6 @@ static void updateProps(ActiveImpl* a) {
 // ------------------------------------------------------------------ ObjectInterface
 #define A (_imp)
 
-ObjectInterface::~ObjectInterface() {}
 uint64_t ObjectInterface::GetTick() { return g_now / 50; }
 float ObjectInterface::Rand() { return std::uniform_real_distribution<float>(0.f, 1.f)(g_rng); }
 UESKILL::SkillInterface& ObjectInterface::GetSkillInterface() { return A->skill; }
@@ -431,6 +361,7 @@ static void deliver(int64_t attackerID, const Vector3& apos, ActiveImpl* t, Atta
   ObjectInterface toi(t);
   ActiveImpl* a = findID(attackerID);
   XID ax = a ? a->id : XID(XID_PLAYER, attackerID);
+  buffs_translate_recv(t, ax, m);  // BuffMan::EF_TranslateRecvAttack
   t->skill.BeEnchanted(toi, ax, apos, m, flag);
 }
 
@@ -445,6 +376,7 @@ static void enchantTo(ActiveImpl* att, ActiveImpl* t, AttackMSG& m, int delay) {
 
 void ObjectInterface::Enchant(const XID& target, AttackMSG& m, int delay) {
   LOGV("skillhost: %lld Enchant -> %lld skill %u delay %d\n", (long long)A->id.id, (long long)target.id, m.skill_id, delay);
+  buffs_translate_send(A, target, m);  // BuffMan::EF_TranslateSendAttack
   enchantTo(A, find(target), m, delay);
 }
 
@@ -455,6 +387,7 @@ static float dist2(const Vector3& a, const Vector3& b) {
 
 template <class F>
 static void region(ActiveImpl* att, size_t maxCount, bool excludeSelf, int affect, AttackMSG& m, int delay, F inside) {
+  buffs_translate_send(att, XID(), m);
   std::vector<ActiveImpl*> hit;
   for (auto& kv : g_actors) {
     ActiveImpl* t = kv.second;
@@ -513,9 +446,10 @@ static void addHurt(ActiveImpl* t, const XID& att, int dmg) {
 
 static void die(ActiveImpl* t, const XID& killer) {
   if (t->dead) return;
+  buffs_before_death(t);
   t->dead = true;
   t->hp() = 0;
-  t->cast.on = false;
+  stopCast(t);
   t->queued.clear();
   Out o;
   o.i64(t->id.id).i64(killer.id);
@@ -528,6 +462,7 @@ int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool 
   ActiveImpl* t = A;
   if (t->dead) return 0;
   markCombat(t, att);
+  buffs_be_attacked(t, att, m.ainfo, dmg, crit, m.attacker_mode, flags);  // BuffMan::EF_BeAttacked
   if (dmg > 0) {
     Out p;
     p.u16(45).i64(att.id).i64(t->id.id).i32(dmg).u16(m.skill_id).u8(m.skill_level).i32(flags).u8(m.attack_stage);
@@ -572,8 +507,6 @@ void ObjectInterface::SendPerformSkill(unsigned short skill, unsigned char lvl, 
   for (int i = 0; i < n; i++) p.f32(act[i]);
   sendS2C(S2C_AROUND, A->id, p);
 }
-void ObjectInterface::OnSkillCast(unsigned short, const XID&) {}
-void ObjectInterface::SendAttackFeedBack(const XID&, int) {}
 void ObjectInterface::EnterCombatStateWhileAttack(const XID&) {}
 void ObjectInterface::EnterCombatStateWhileBeAttack(const XID&) {}
 
@@ -634,8 +567,18 @@ static int startCast(ActiveImpl* a, SKILL::Data d) {
   return 0;
 }
 
-static void endCast(ActiveImpl* a) {
+// SkillSession::EndSession: SkillInterface::OnSkillEnd(oi, true) undoes what
+// the performs changed (Skill::OnPerformEnd: the speed while casting, immune
+// mask), whether the skill ran out or was cut (death, silent / idle seal).
+void stopCast(ActiveImpl* a) {
+  if (!a->cast.on) return;
   a->cast.on = false;
+  ObjectInterface oi(a);
+  a->skill.OnSkillEnd(oi, true);
+}
+
+static void endCast(ActiveImpl* a) {
+  stopCast(a);
   if (!a->queued.empty()) {
     SKILL::Data d = a->queued.front();
     a->queued.pop_front();
@@ -714,7 +657,7 @@ static void putItem(Out& o, const ItemRec& r) {
 }
 // 0x8C: the player's properties (extend_prop _cur_prop, 364 bytes, for
 // self_get_property) and the equipment crc (player_info equipCRC).
-static void sendFullProps(ActiveImpl* a) {
+void sendFullProps(ActiveImpl* a) {
   Out o;
   o.i64(a->id.id).u16(a->eq ? items_equip_crc(a->eq, nullptr) : 0).raw(a->cur(), 364);
   sendFrame(0x8C, o);
@@ -1082,6 +1025,7 @@ static void opCast(In& in, bool instant) {
     d.target = t ? t->id : XID();
   }
   if (in.bad || !a) return;
+  if (buffs_dizzy(a)) return;  // PlayerController: no commands while dizzy (stun / sleep seals)
   d.level = (short)a->skill.GetSkillLevel((uint16_t)d.id);
   if (d.level <= 0) {
     sendCastError(a, d, 1);
@@ -1102,6 +1046,8 @@ static void opCast(In& in, bool instant) {
 static void heartbeat() {
   for (auto& kv : g_actors) {
     ActiveImpl* a = kv.second;
+    if (a->dead) continue;
+    buffs_heartbeat(a);
     if (a->dead) continue;
     if (g_genHPMP) g_genHPMP(a->prop, a->combatUntil > g_now);
     if (a->hp() != a->sentHP || a->mp() != a->sentMP) sendProps(a);
@@ -1229,6 +1175,12 @@ static void handle(uint8_t op, In& in) {
     case 0x02: opAddPlayer(in); break;
     case 0x03: opAddNPC(in); break;
     case 0x14: opMineDrop(in); break;
+    case 0x15: {  // a buff like the quest award DeliverBuff (tests, GM): {i64 role, u16 skill buff id}
+      int64_t role = in.get<int64_t>();
+      unsigned id = in.get<uint16_t>();
+      if (!in.bad) host_buff_deliver(role, id);
+      break;
+    }
     case 0x04: { int64_t id = in.get<int64_t>(); tasks_drop(id); delActor(id); break; }
     case 0x05: {
       int64_t id = in.get<int64_t>();
@@ -1242,7 +1194,9 @@ static void handle(uint8_t op, In& in) {
       int64_t id = in.get<int64_t>(), t = in.get<int64_t>();
       if (ActiveImpl* a = findID(id)) {
         ActiveImpl* ta = findID(t);
+        bool changed = a->target.id != (ta ? ta->id.id : 0);
         a->target = ta ? ta->id : XID();
+        if (changed && ta) buffs_subscribe(a, ta);  // BuffNotifier::InsertSubscibe: the icons at once
       }
       break;
     }
@@ -1256,7 +1210,7 @@ static void handle(uint8_t op, In& in) {
         a->dead = false;
         a->combatUntil = 0;
         a->hurt.clear();  // NPC back home: NPCImpl::ClearDamageList
-        a->cast.on = false;
+        stopCast(a);
         a->queued.clear();
         a->hp() = std::max(1, (int)(a->maxHP() * ratio + 0.5f));
         a->mp() = (int)(a->maxMP() * ratio + 0.5f);
@@ -1271,6 +1225,7 @@ static void handle(uint8_t op, In& in) {
       ActiveImpl* a = findID(id);
       ActiveImpl* ta = findID(t);
       if (in.bad || !a || !ta || a->dead || ta->dead || !a->atkSkill || a->cast.on) break;
+      if (buffs_idle(a) || buffs_dizzy(a)) break;  // idle seal: no attacks
       a->target = ta->id;
       SKILL::Data d;
       memset(&d, 0, sizeof d);
@@ -1328,7 +1283,7 @@ static void handle(uint8_t op, In& in) {
           break;
         }
       }
-      if (a->cast.on) {
+      if (a->cast.on || buffs_silent(a) || buffs_dizzy(a)) {  // silent seal: no skills, try later
         o.i32(-1).f32(range);
         sendFrame(0x8A, o);
         break;
@@ -1439,18 +1394,22 @@ int main(int argc, char** argv) {
           handle(rbuf[off + 4], in);
           off += 4 + n;
         }
+        buffs_flush();
         if (g_client >= 0) rbuf.erase(rbuf.begin(), rbuf.begin() + off);
       }
     }
     if (g_now - lastTick >= 50) {
       lastTick = g_now;
       tickCasts();
+      buffs_tick();
       tasks_tick();
       taskLevelUps();
+      buffs_flush();
     }
     if (g_now - lastBeat >= 1000) {
       lastBeat = g_now;
       heartbeat();
+      buffs_flush();
     }
     if (g_client >= 0 && !g_wbuf.empty()) {
       ssize_t w = send(g_client, g_wbuf.data(), g_wbuf.size(), MSG_DONTWAIT | MSG_NOSIGNAL);

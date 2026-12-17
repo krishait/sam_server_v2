@@ -607,6 +607,12 @@ func (n *npcSystem) goHome(w *npcWorld, o *NPC, p npcAIParams, out *npcAIOut) []
 // aiStep runs up to `want` metres towards x, z (TryChaseTarget / ReturnHome).
 func (n *npcSystem) aiStep(w *npcWorld, o *NPC, p npcAIParams, x, z, want float32) []npcMoveMsg {
 	ai := o.ai
+	if o.cb.seal&(sealRoot|sealIdle) != 0 { // buff.go: rooted / idle seal, no moves
+		if ai.moved {
+			return []npcMoveMsg{n.aiStop(o, p)}
+		}
+		return nil
+	}
 	dx, dz := x-o.X, z-o.Z
 	d := float32(math.Hypot(float64(dx), float64(dz)))
 	if d < 0.01 || want <= 0 {

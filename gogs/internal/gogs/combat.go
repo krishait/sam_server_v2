@@ -58,6 +58,7 @@ type combatActor struct {
 	world      int32 // last position sent (NPCs)
 	x, y, z    float32
 	dir        uint8
+	seal       uint64 // buff.go: silent / root / idle seals
 }
 
 type combatSys struct {
@@ -494,6 +495,8 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onTaskActions(r)
 	case 0x91: // task.go: quest data loaded
 		s.onTaskLoaded(r)
+	case 0x92: // buff.go: seals
+		s.onSeal(r)
 	case 0x8A: // npc_policy.go: policy skill answer
 		id, skill, ret, rng := r.i64(), r.i32(), r.i32(), r.f32()
 		if !r.bad {

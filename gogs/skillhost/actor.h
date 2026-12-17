@@ -1,0 +1,137 @@
+// skillhost actors (our ActiveImpl) and the host helpers that host.cpp and
+// buffs.cpp share.
+#pragma once
+#include "abi.h"
+#include "items.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <deque>
+#include <map>
+#include <random>
+#include <vector>
+
+extern int g_verbose;
+#define LOGI(...) fprintf(stderr, __VA_ARGS__)
+#define LOGV(...) do { if (g_verbose) fprintf(stderr, __VA_ARGS__); } while (0)
+
+extern uint64_t g_now;  // ms since start, updated by the loop
+extern std::mt19937 g_rng;
+
+enum { XID_PLAYER = 1, XID_NPC = 2 };
+
+struct Cast {
+  bool on = false;
+  bool instant = false;
+  SKILL::Data d;
+  uint64_t due = 0;   // ms
+  int next = 0;       // ms, gs session "next interval"
+  int period = 0;     // ms
+};
+
+class BuffMan;  // buffs.cpp
+
+// gs buff_t of BuffNotifier (one buff icon), as object_buff_notify sends it
+#pragma pack(push, 1)
+struct BuffIcon {
+  uint16_t id;
+  int16_t level;
+  int32_t persist;  // seconds left (BuffNotifier::Update counts down)
+  int32_t end;      // absolute end (Timer::GetSystemTime seconds), 0 = none
+  int64_t sender;
+};
+#pragma pack(pop)
+static_assert(sizeof(BuffIcon) == 20, "buff_t");
+
+struct ActiveImpl {
+  XID id;
+  int world = 0;
+  Vector3 pos{0, 0, 0};
+  Vector3 dirv{0, 0, 1};
+  unsigned char dir = 0;
+  bool npc = false;
+  bool monster = false;  // NPC that players may attack
+  int tid = 0;
+  uint16_t atkSkill = 0;   // NPC: MONSTER_CONFIG id_normal_attack (NPCTemplate normal_attack[0], level 1)
+  float atkRange = 0;      // SkillInterface::NpcCastRange of it
+  int pray[4] = {};        // NPC: MONSTER_CONFIG diverse_pray_time (normal attack perform times)
+  float body = 0;          // gs Object body size: NPC MONSTER_CONFIG size * strong factor, player 0
+  bool dead = false;
+  uint64_t combatUntil = 0;   // ms; gs combat timer: 10 heartbeats after a hit given or taken
+  int sentHP = -1, sentMP = -1;  // last values sent to gogs
+  alignas(16) unsigned char prop[4832];  // gs active_prop (ActiveImpl + 0x148)
+  UESKILL::SkillInterface skill;
+  XID target;
+  std::map<int, uint64_t> cd;  // cooldown id -> ms when free
+  Cast cast;
+  std::deque<SKILL::Data> queued;
+
+  EquipCtx* eq = nullptr;  // player: gs equipment (items.cpp), nullptr without the gs item system
+
+  // NPC: experience (NPCTemplate::BuildBaseProp basic exp, from gogs), exp_mode
+  // and the damage list (NPCImpl::AddHurtEntry: player -> damage, level).
+  int expMode = 0;
+  struct Hurt { int64_t dmg = 0; int level = 0; };
+  std::map<int64_t, Hurt> hurt;
+
+  // buffs.cpp: gs BuffMan (ActiveImpl + 0x1438), BuffNotifier (+0x40),
+  // active_seal (+0x1428) and the property updates ObjectInterface asked for
+  BuffMan* buffs = nullptr;
+  std::vector<BuffIcon> icons;
+  bool iconsDirty = false;
+  int visual[128] = {};
+  bool visualDirty = false;
+  signed char seal[16] = {};
+  uint64_t sealState = 0;     // gs Object state bits of the seals (0xf0)
+  int objImmune = 0;          // gs Object + 0xe8 (UpdateImmuneMask)
+  short pendingUpd = 0;       // ObjectInterface _update_flag bits not applied yet
+  bool propsDirty = false;    // send 0x85 / 0x8C at the next flush
+  bool quiet = false;         // being deleted: no packets
+  float decayRatio = 0;       // buff decay (ActiveImpl + 0x2518..0x2524)
+  int decayTime = 0, decayTimes = 0, decayTimeout = 0;
+
+  ActiveImpl();
+  ~ActiveImpl();
+  unsigned char& level() { return prop[0]; }
+  unsigned char& prof() { return prop[1]; }
+  int64_t& exp() { return *(int64_t*)(prop + 8); }    // active_prop::Exp (NPC: the kill exp)
+  int64_t& exp2() { return *(int64_t*)(prop + 16); }  // active_prop::Exp2 (stored exp)
+  int& hp() { return *(int*)(prop + 24); }
+  int& mp() { return *(int*)(prop + 28); }
+  int* base() { return (int*)(prop + 40); }
+  int* cur() { return (int*)(prop + 404); }
+  int maxHP() { return cur()[0]; }
+  int maxMP() { return cur()[1]; }
+  float curf(int off) { return *(float*)(prop + 404 + off); }
+  // a gs ActiveImpl field at offset off (>= 0x148) inside active_prop
+  template <class T> T& gsf(int off) { return *(T*)(prop + (off - 0x148)); }
+};
+
+extern std::map<int64_t, ActiveImpl*> g_actors;
+ActiveImpl* findID(int64_t id);
+ActiveImpl* find(const XID& x);
+
+// ------------------------------------------------------------------ output to gogs
+struct Out {
+  std::vector<unsigned char> b;
+  Out& u8(uint8_t v) { b.push_back(v); return *this; }
+  Out& u16(uint16_t v) { return raw(&v, 2); }
+  Out& i32(int32_t v) { return raw(&v, 4); }
+  Out& u32(uint32_t v) { return raw(&v, 4); }
+  Out& i64(int64_t v) { return raw(&v, 8); }
+  Out& u64(uint64_t v) { return raw(&v, 8); }
+  Out& f32(float v) { return raw(&v, 4); }
+  Out& vec(const Vector3& v) { return f32(v.x).f32(v.y).f32(v.z); }
+  Out& raw(const void* p, size_t n) { b.insert(b.end(), (const unsigned char*)p, (const unsigned char*)p + n); return *this; }
+};
+
+enum { S2C_AROUND = 0, S2C_SELF = 1, S2C_OTHERS = 2 };
+void sendFrame(uint8_t op, const Out& o);
+// S2C packet (u16 cmd + body) for gogs to deliver.
+void sendS2C(int mode, const XID& actor, const Out& pkt);
+void sendHP(ActiveImpl* a, const XID& attacker);
+void sendProps(ActiveImpl* a);
+void sendFullProps(ActiveImpl* a);
+void updateProps(ActiveImpl* a);
+void stopCast(ActiveImpl* a);  // SkillSession::EndSession (host.cpp)
+void markCombat(ActiveImpl* t, const XID& att);

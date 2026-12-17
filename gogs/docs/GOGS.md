@@ -301,7 +301,7 @@ skill_host: 127.0.0.1:29900   # порожньо = бою немає
 - `DeliverAchievementPoint` / `GetAchievementPoint`: як `PlayerImpl::ModifyAchievementPoint` (межа 200000000), потім `OnTaskGetAchievementPoint`. gogs зберігає `RoleDetail.achievement_point` і шле `player_achievement_point` (137).
 - Репутація типу 0 (`DeliverRegionReputation`, `SetRegionReputation`, `GetRegionReputation`): `PlayerReputation` з образу gs (`SetReputationList`, `SetReputation` з межами таблиці репутацій, яку заповнює `ItemManager::InitFromDataMan`). Як `PlayerImpl::ChangeRegionReputation`: 60/61 не ростуть поза гільдією, 49 не зменшується, приріст 54 іде й у 52, приріст 53 у 51. gogs зберігає `RoleDetail.reputation_data` (264 байти) і шле `player_change_reputation` (139). Не зроблено: побічні дії id 63 (VIP), 60/61 (`SendSyncRoleData`), 57; репутація гільдії (тип 1) і приростові типи (лише в лог, 0).
 - `GetFightValue` = `RoleDetail.fight_value`, `GetFaction` = `camp_index` (255 → -1).
-- Квестові бафи (`DeliverBuff`, `HasBuff`, `GetBuffLev`, `GetBuffRemainTime`, `TakeAwayBuff`): лише запис у skillhost для перевірок квестів, бо бафів у skillhost ще нема. Баф не діє, клієнт його не бачить, після перезаходу його нема. `DeliverBuff` викликає `OnTaskGetBuff`.
+- Квестові бафи (`DeliverBuff`, `HasBuff`, `GetBuffLev`, `GetBuffRemainTime`, `TakeAwayBuff`): з 2026-12-17 справжні бафи, див. «Бафи».
 
 Знімок (op 0x10 / 0x11) після NPC тепер має `u32 achievement, u32 fight value, i32 faction, u16 n, reputation_data`; дії 10 (`i32 id, i32 нове значення, u8 notify, u16 n, reputation_data`) і 11 (`u32 очки`). Старий skillhost з новим gogs (і навпаки) не працює: ставити разом.
 
@@ -418,3 +418,24 @@ gogs сам тримає інстанси на своїй лінії. Створ
 Гроші платить gogs. Квестову частину, досвід, репутацію й предмети робить skillhost: подія квестів 14 `TEV_FINISH_INSTANCE {u32 tid, u32 оцінка, u8 випадкова команда (0), i64 досвід, u8 n, n × {i32 id, i32 репутація}, u8 m, m × {u32 предмет, u32 кількість}}` → `OnTaskFinishInstance(tid, оцінка, 0)`, `ChangeRegionReputation`, `DeliverItem(…, bind)`, досвід з причиною 9. Квести ролі мають бути завантажені. Прив'язані кристали на gogs поки пропускаються (як і в квестах).
 
 Тести: `TestInstanceLocal` (без пройденого 805/4138 відмова 0x18b; перемога за 1 с без смертей → 3 зірки вперше, 108 з першою нагородою, 109 для 63 і 4141, гроші 68 + 10000, оцінка зберігається), `TestInstanceTaskSkillhost` (нагорода через skillhost: досвід 2750, подія квесту).
+
+### Бафи (2026-12-17, `skillhost/buffs.cpp`, `internal/gogs/buff.go`)
+
+Причина, чому раніше бафів не було зовсім: libskill створює баф через `Substance::CreateInstance(id + 0xfff)` → `ClassInfo::GetRunTimeClass`, а `ClassInfo` у skillhost був заглушкою, тож жоден баф не з'являвся, а всі `ObjectInterface::Enhance*` / `AddBuff` теж були заглушками.
+
+Тепер у skillhost:
+- реєстр `ClassInfo` (його наповнюють статичні об'єкти libskill), справжні typeinfo `Buff` / `Substance` (`gen_stubs.py`; `dynamic_cast<SkillBuff*>` у `AddSkillBuff` інакше падає), `Buff::GetTimeLeft`, `ResetTimeout`, `SetTimer` (таймер 0x7c gs: кроки по 50 мс, `BuffOnTimer` за номером);
+- свій `BuffMan` за машинним кодом gs: `AddBuff` (правила заміни за маскою 0x1000000 / 0x2000000 свій відправник, 0x400000 / 0x800000 чужий), `OperationEnv` з відкладеним виконанням, `__RawAddBuff` (`OnAttach`, тайм-аут, `OnTaskGetBuff` для гравця), видалення з причиною (1 тайм-аут, 2 таймер), `Dispel`, `DispelType`, `ClearSpecBuff`, `Modify`, `Heartbeat` раз на секунду, події EF_* по 15 пулах (масковий біт i): TranslateSend/RecvAttack, BeAttacked, AdjustDamage, AttackEnemy / DamageEnemy / KillEnemy / EnemyDodge (через `SendAttackFeedBack`), BeforeDeath, CastSkill;
+- `BuffNotifier`: іконки `object_buff_notify` (50) собі й тим, хто виділив ціль (при виділенні одразу весь список), `object_buff_takeeffect` (51), видимі стани `update_visual_state` (61);
+- характеристики: усі `ObjectInterface::Enhance*` зі зсувами `active_prop` gs і бітами оновлення `property_policy`; оновлення властивостей і пакети клієнту (`0x85`, `0x8C`) раз після кожного запиту gogs / тіку (`buffs_flush`), бо об'єкт бафа тримає свій `ObjectInterface` назавжди;
+- лікування (`Heal`: + бонус лікування, × (1 + коефіцієнт), `player_be_healed` 169 і `notify_healer` 170), швидкість-ліміти, згасання тривалості, імунітети;
+- печаті `active_seal`: мовчання 0x20000000, корені 0x10000000, бездія 0x80000000; бездія / мовчання обривають каст. Гравець в оглушенні (мовчання / бездія) не кастує; NPC у бездії не б'є, у мовчанні не кастує політики (відповідь -1, спробує пізніше). skillhost шле gogs подію 0x92 `{i64 id, u64 печаті, u64 біт, u8 увімк}`;
+- кінець касту як `SkillSession::EndSession`: `SkillInterface::OnSkillEnd(oi, true)`, також при смерті, воскресінні й печаті. Без цього сповільнення під час касту (`Skill::PostPerformSkill` → `EnhanceSpeed`) не поверталося б.
+
+gogs (`buff.go`): зберігає печаті актора; гравцю `self_notify_seal` (58) / `self_dispel_seal` (59) з повним станом, іншим `object_seal_change` (60); печаті входять у `state` гравця (`addAppearState`) і NPC (`npc_info`). NPC з корінням або бездією не рухається (`aiStep`).
+
+Квестові бафи (`tasks.cpp`): `DeliverBuff` = `SkillInterface::AddSkillBuff(гравець, id, false, 0)`; `HasBuff` / `GetBuffLev` / `GetBuffRemainTime` (-1, якщо нема) / `TakeAwayBuff` дивляться в `BuffMan` за id + 0xfff. Для тестів і GM є op 0x15 `{i64 role, u16 id}` (як `DeliverBuff`).
+
+Не зроблено: збереження бафів у роль (`BuffMan::Save/Load`, після перезаходу їх нема), видимі стани для гравця, що щойно з'явився поруч, `SubCoolDown`, міньйони / виклики (`CreateMinors`), відкидання (`KnockBack`), перетворення, невидимість, очищення бафів 0x4010000 при виході з інстансу.
+
+Тести: `TestBuffSkillhost` (воїн 60: вміння 16 дає собі баф 340 і він сам закінчується; 7, 8, 19 вішають бафи на монстра, іконки і печаті доходять до клієнтів, швидкість після кастів та сама, печать у стані гравця, квестовий баф через 0x15). `BUFF_SURVEY=1 … -run TestBuffSurveySkillhost` перебирає вміння 6 класів і пише, які бафи вони дають.
