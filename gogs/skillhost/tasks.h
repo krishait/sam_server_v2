@@ -55,6 +55,7 @@ enum TaskEv {
   TEV_CHECK_AWARD = 8,    // u32 task, i64 npc: OnTaskCheckAward (NPC takes a task back)
   TEV_GIVE_UP = 9,        // u32 task: OnTaskGiveUpOneTask
   TEV_MANUAL_TRIG = 10,   // u32 task: OnTaskManualTrig
+  TEV_MINING = 11,        // u32 mine tid: OnTaskMining (a mine gathered)
 };
 
 // Actions (skillhost -> gogs, in 0x90 {i64 role, u16 n, actions}).

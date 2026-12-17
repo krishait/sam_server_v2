@@ -174,6 +174,7 @@ void OnTaskPlayerLevelUp(TaskInterface*);
 bool OnTaskCheckAward(TaskInterface*, unsigned, long);
 void OnTaskGiveUpOneTask(TaskInterface*, unsigned, bool);
 void OnTaskManualTrig(TaskInterface*, unsigned);
+void OnTaskMining(TaskInterface*, unsigned);
 void OnTaskGetAchievementPoint(TaskInterface*);
 void OnTaskGetBuff(TaskInterface*, unsigned);
 namespace TaskLogic {
@@ -1098,6 +1099,7 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
     }
     case TEV_GIVE_UP: OnTaskGiveUpOneTask(t, arg<uint32_t>(a, n), false); break;
     case TEV_MANUAL_TRIG: OnTaskManualTrig(t, arg<uint32_t>(a, n)); break;
+    case TEV_MINING: OnTaskMining(t, arg<uint32_t>(a, n)); break;
     default: host_log(false, "skillhost tasks: unknown event %d\n", ev);
   }
   flush(c);

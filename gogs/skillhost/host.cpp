@@ -810,6 +810,33 @@ static void sendDrop(ActiveImpl* npc, ActiveImpl* owner, const Drop& d) {
   sendFrame(0x8E, o);
 }
 
+// 0x14 {i64 mine, i64 owner, i32 world, f32 x, y, z, u8 n, n x u32 drop table}:
+// MineMatterImpl::PlayerGatherMine; the items go back as a drop (0x8E, body 0).
+static void opMineDrop(In& in) {
+  int64_t mine = in.get<int64_t>(), owner = in.get<int64_t>();
+  int world = in.get<int32_t>();
+  Vector3 pos = in.vec();
+  uint8_t n = in.get<uint8_t>();
+  unsigned tables[8] = {};
+  for (int i = 0; i < n && !in.bad; i++) {
+    unsigned t = in.get<uint32_t>();
+    if (i < 8) tables[i] = t;
+  }
+  if (in.bad) { LOGI("skillhost: bad mine drop\n"); return; }
+  Drop d;
+  rw_mine_drop(tables, n < 8 ? n : 8, d);
+  if (d.items.empty()) return;
+  Out o;
+  o.i64(mine).i64(owner).i32(world).vec(pos).f32(0.f);
+  o.u16(0);
+  o.u16((uint16_t)d.items.size());
+  for (auto& it : d.items) {
+    o.u8((uint8_t)it.quality).u8((uint8_t)it.delay);
+    putItem(o, it.item);
+  }
+  sendFrame(0x8E, o);
+}
+
 static void onKilled(ActiveImpl* npc) {
   if (npc->hurt.empty()) return;
   std::map<int64_t, ActiveImpl::Hurt> hurt;
@@ -1194,6 +1221,7 @@ static void handle(uint8_t op, In& in) {
     case 0x01: opHello(in); break;
     case 0x02: opAddPlayer(in); break;
     case 0x03: opAddNPC(in); break;
+    case 0x14: opMineDrop(in); break;
     case 0x04: { int64_t id = in.get<int64_t>(); tasks_drop(id); delActor(id); break; }
     case 0x05: {
       int64_t id = in.get<int64_t>();

@@ -87,7 +87,8 @@ type npcWorld struct {
 	terrain *gamedata.Heightmap
 	npcs    map[int64]*NPC
 	cells   map[cellKey][]*NPC
-	skipped map[string]int // why areas were not spawned (for the log)
+	skipped map[string]int      // why areas were not spawned (for the log)
+	mines   []gamedata.MineArea // mine.go: the mine areas that spawn on this line
 }
 
 // npcSystem holds the map data and the NPCs of the loaded worlds.
@@ -270,6 +271,16 @@ func (n *npcSystem) spawnAll(w *npcWorld, g *gamedata.ObjGen) {
 	ctrls := map[int32]gamedata.Controller{}
 	for _, c := range g.Controllers {
 		ctrls[c.ID] = c
+	}
+	for _, m := range g.MineAreas { // mine.go: the same controller rules as NPC areas
+		if m.CtrlID != 0 {
+			c, ok := ctrls[m.CtrlID]
+			if !ok || n.disabled[c.CID] || c.Actived == 0 {
+				w.skipped["mine area: controller off"]++
+				continue
+			}
+		}
+		w.mines = append(w.mines, m)
 	}
 	index := 0
 	for _, a := range g.Areas {
@@ -455,7 +466,8 @@ func (s *Server) sendNPCInfo(p *Player, list []*NPC) {
 
 // refreshNPCs brings a player's NPCs up to date after entering or moving.
 func (s *Server) refreshNPCs(p *Player) {
-	s.refreshMatters(p) // reward.go
+	s.ensureMines(s.world.snap(p).WorldTid) // mine.go
+	s.refreshMatters(p)                     // reward.go
 	if s.npcs == nil {
 		return
 	}

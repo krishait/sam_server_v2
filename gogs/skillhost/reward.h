@@ -32,6 +32,9 @@ struct Drop {
 // tables, then ItemMatterFromConfig) and PlayerMoneyMatter.
 void rw_drop(int monsterTid, int ownerLevel, int ownerProf, Drop& out);
 
+// MineMatterImpl::PlayerGatherMine: the items of a mine's drop tables.
+void rw_mine_drop(const unsigned* tables, int n, Drop& out);
+
 // ItemManager::GenerateItem for a quest reward: count clamped to the pile
 // size, bind sets the bound flag, expire (unix time, 0: none) as given.
 bool rw_gen_item(int tid, int count, bool bind, int expire, ItemRec& out);

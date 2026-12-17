@@ -24,6 +24,7 @@ unsigned char (*MaxOpenLevel)();
 float (*ExpPunishment)(int);
 float (*TaskExpFactor)(int);
 float (*BindAdjust)(int);
+int (*GenFromTable)(void*, unsigned, float, DropInfo*, unsigned long, unsigned char, float, float, int, bool, float);
 int (*GenFromMonster)(void*, int, float, DropInfo*, unsigned long, unsigned char, float, float, int, bool, float);
 int (*GenFromConfig)(void*, unsigned, float, int, DropInfo*, unsigned long, unsigned char, float, float, int, bool, float);
 bool (*GenMoney)(void*, unsigned, long*, unsigned long, unsigned long&, float, int, int);
@@ -42,6 +43,7 @@ bool resolve() {
   R(ExpPunishment, "_ZN14PlayerTemplate16GetExpPunishmentEi");
   R(TaskExpFactor, "_ZN14PlayerTemplate16GetTaskExpFactorEi");
   R(BindAdjust, "_Z18GetBindAdjustRatioi");
+  R(GenFromTable, "_ZN11itemdataman20GenItemFromDroptableEjfPNS_14drop_item_infoEmhffibf");
   R(GenFromMonster, "_ZN11itemdataman26generate_item_from_monsterEifPNS_14drop_item_infoEmhffibf");
   R(GenFromConfig, "_ZN11itemdataman17GenItemFromConfigEjfiPNS_14drop_item_infoEmhffibf");
   R(GenMoney, "_ZN11itemdataman27generate_money_from_monsterEjPlmRmfii");
@@ -116,6 +118,21 @@ void rw_drop(int monsterTid, int ownerLevel, int ownerProf, Drop& out) {
       if (money[i] > 0) out.money.push_back(money[i]);
   out.moneyDelay = (unsigned char)g_cfg[0x4c / 4];  // MoneyMatterImpl _pickup_delay_sec
   if (out.moneyDelay == 0) out.moneyDelay = 1;
+}
+
+// MineMatterImpl::PlayerGatherMine: GenItemFromDroptable(table, 0, list, 32 -
+// n, 0, 0, 1, 0, false, 1) for each drop table, at most 32 entries.
+void rw_mine_drop(const unsigned* tables, int n, Drop& out) {
+  if (!reward_ready()) return;
+  DropInfo l[32];
+  memset(l, 0, sizeof l);
+  int got = 0;
+  for (int i = 0; i < n && got < 32; i++) {
+    if (!tables[i]) continue;
+    int k = GenFromTable(items_dataman(), tables[i], 0.f, l + got, (unsigned long)(32 - got), 0, 0.f, 1.f, 0, false, 1.f);
+    if (k > 0) got += k;
+  }
+  if (got > 0) makeItems(l, got, out);
 }
 
 bool rw_gen_item(int tid, int count, bool bind, int expire, ItemRec& out) {

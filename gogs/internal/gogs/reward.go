@@ -62,6 +62,7 @@ type matter struct {
 	deadline time.Time
 	seen     map[int64]bool
 	gone     bool
+	mine     *mineObj // mine.go: a mine (gather point)
 }
 
 type rewardState struct {
@@ -297,6 +298,10 @@ func (s *Server) addMatter(m *matter) {
 
 // matterInfo is S2C::INFO::matter_info.
 func matterInfo(w *pktW, m *matter) {
+	if m.mine != nil { // mine.go: state 0, nothing after it
+		w.i64(m.id).u32(m.mine.tid).f32bits(m.x).f32bits(m.y).f32bits(m.z).u8(m.dir).u8(0).f32bits(1).u8(1).u16(0)
+		return
+	}
 	tid, state := uint32(0), uint16(matterStateMony)
 	if m.item != nil {
 		tid, state = uint32(m.item.tid), matterStateItem

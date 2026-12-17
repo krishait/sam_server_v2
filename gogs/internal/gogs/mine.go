@@ -1,0 +1,354 @@
+package gogs
+
+// mine.go: mines (gather points) and gathering, quests stage 4 (2026-12-17).
+//
+// gs facts used here:
+//   - World::InitObjGen -> ObjGenMan::Load: a mine area of objgen.bytes is a
+//     64-byte header (i32 mine types, f32 pos x y z, f32 dir x y z, f32 ext x,
+//     ext z, ?, i32 auto revive, ?, i32 controller, i32 max num, i32 id, i32
+//     attach areas) and per mine type {i32 res type, i32 tid, u32 refresh
+//     seconds, u32 number, f32 height offset} (gamedata.Mine names them TID,
+//     Num, Refresh, Unk, F: here res type, tid, refresh, number, offset).
+//     MineSpawner::CreateMine puts number mines of a type at random places of
+//     the area box (on the terrain + the offset) if the area's controller is
+//     on (the same rules as NPC areas, npc.go).
+//   - A mine is a matter (MERGE_ID<Matter>): matter_info {id, tid, pos, dir,
+//     rad, scale 1, position type 1, state 0}.
+//   - C2S gather (32) {i64 mine, u32 task, u32 task2}: MineMatterImpl::
+//     MessageHandler checks, each with error_message: being gathered by
+//     another (50), level below MINE_CONFIG level_min (14) or above level_max
+//     (54), task ids not the template's (51), cooling down or born protection
+//     (10), further than gather_start_range (2). Then GatherSession: S2C
+//     player_gather_op_start (91) {pid, mine, seconds rand(time_min, time_max)}
+//     to the player and the players around; at the end the player must be
+//     within gather_end_range, else player_gather_op_stop (92).
+//   - Success (PlayerGatherMine): the 4 drop tables of MINE_CONFIG ->
+//     itemdataman::GenItemFromDroptable -> item matters around the mine owned
+//     by the player (skillhost op 0x14, answer 0x8E as a monster drop);
+//     player_gather_end (93) {pid, mine}; PlayerImpl gets OnTaskMining(tid).
+//     The mine goes away (object_disappear) unless MINE_CONFIG permenent, and
+//     comes back after the area's refresh time (MINE_CONFIG refresh_time when
+//     0) at a new place.
+//
+// Not done: team mining (OnTaskTeamMining, shared drop), need/exclusive buff,
+// tools, league and faction mines, mines that summon monsters or mines,
+// gather_success_task_id, mine packages and mines made by quests or AI.
+
+import (
+	"encoding/binary"
+	"log"
+	"math"
+	"math/rand"
+	"sync"
+	"time"
+
+	"samnet/internal/gamedata"
+)
+
+const (
+	c2sGatherSize   = 18 // u16 command + i64 mine + u32 task + u32 task2
+	s2cGatherStart  = 91
+	s2cGatherStop   = 92
+	s2cGatherEnd    = 93
+	errMineBusy     = 50
+	errMineLevelLow = 14
+	errMineLevelHi  = 54
+	errMineTask     = 51
+	errMineCooling  = 10
+	errMineFar      = 2
+	mineRefreshMin  = 5 * time.Second
+	tevMining       = 11 // tasks.h TEV_MINING: u32 mine tid -> OnTaskMining
+)
+
+// mineTmpl is what the line needs of a MINE_CONFIG (exptypes.h offsets).
+type mineTmpl struct {
+	ok                   bool
+	levelMin, levelMax   int32
+	startRange, endRange float32
+	refresh              int32
+	timeMin, timeMax     int32
+	drop                 [4]uint32
+	task, task2          uint32
+	permanent            bool
+	cooldown, protect    float32
+}
+
+func readMineTmpl(raw []byte) mineTmpl {
+	if len(raw) < 272 {
+		return mineTmpl{}
+	}
+	u := func(o int) uint32 { return binary.LittleEndian.Uint32(raw[o:]) }
+	f := func(o int) float32 { return math.Float32frombits(u(o)) }
+	t := mineTmpl{ok: true, levelMin: int32(u(12)), levelMax: int32(u(16)), startRange: f(20), endRange: f(24),
+		refresh: int32(u(28)), timeMin: int32(u(44)), timeMax: int32(u(48)), task: u(108), task2: u(112),
+		permanent: u(148) != 0, cooldown: f(264), protect: f(268)}
+	for i := range t.drop {
+		t.drop[i] = u(92 + 4*i)
+	}
+	return t
+}
+
+// mineObj is the mine part of a matter.
+type mineObj struct {
+	tid     uint32
+	area    *gamedata.MineArea
+	offset  float32
+	refresh time.Duration
+	t       mineTmpl
+	born    time.Time
+	coolTo  time.Time
+	busy    int64 // the player gathering it
+	serial  uint64
+}
+
+type mineState struct {
+	mu      sync.Mutex
+	spawned map[int32]bool
+	tmpls   map[uint32]mineTmpl
+	serial  uint64
+}
+
+func (s *Server) mineSt() *mineState {
+	s.mineOnce.Do(func() { s.mines = &mineState{spawned: map[int32]bool{}, tmpls: map[uint32]mineTmpl{}} })
+	return s.mines
+}
+
+func (s *Server) mineTmpl(tid uint32) mineTmpl {
+	st := s.mineSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if t, ok := st.tmpls[tid]; ok {
+		return t
+	}
+	var t mineTmpl
+	if s.npcs != nil && s.npcs.elems != nil {
+		if r, err := s.npcs.elems.GetByName("MINE_CONFIG", tid); err == nil {
+			t = readMineTmpl(r.Raw)
+		}
+	}
+	st.tmpls[tid] = t
+	return t
+}
+
+// mineAreas lists the mine areas of a world that spawn on this line.
+func (n *npcSystem) mineAreas(world int32) []gamedata.MineArea {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.world(world).mines
+}
+
+// ensureMines spawns a world's mines the first time a player is there.
+func (s *Server) ensureMines(world int32) {
+	if s.npcs == nil || world == 0 {
+		return
+	}
+	st := s.mineSt()
+	st.mu.Lock()
+	done := st.spawned[world]
+	st.spawned[world] = true
+	st.mu.Unlock()
+	if done {
+		return
+	}
+	areas := s.npcs.mineAreas(world)
+	n := 0
+	for i := range areas {
+		a := &areas[i]
+		for _, m := range a.Mines {
+			tid := uint32(m.Num) // gamedata.Mine.Num is the template id
+			t := s.mineTmpl(tid)
+			if !t.ok {
+				continue
+			}
+			refresh := time.Duration(m.Refresh) * time.Second
+			if refresh == 0 {
+				refresh = time.Duration(t.refresh) * time.Second
+			}
+			for k := uint32(0); k < max(m.Unk, 1); k++ { // Unk is the number
+				s.spawnMine(world, a, tid, m.F, refresh, t)
+				n++
+			}
+		}
+	}
+	if n > 0 {
+		log.Printf("gogs: world %d: %d mines in %d areas", world, n, len(areas))
+	}
+	s.count("mine.spawned")
+}
+
+// spawnMine is MineSpawner::CreateMine: a random place of the area box.
+func (s *Server) spawnMine(world int32, a *gamedata.MineArea, tid uint32, offset float32, refresh time.Duration, t mineTmpl) {
+	f := func(k int) float32 { return math.Float32frombits(uint32(a.Raw[k])) }
+	rnd := func(c, e float32) float32 {
+		if e <= 0 {
+			return c
+		}
+		return c - e/2 + e*rand.Float32()
+	}
+	ex, ez := f(7), f(8)
+	x, y, z := rnd(f(1), ex), f(2), rnd(f(3), ez)
+	if ex > 0 || ez > 0 {
+		if h, ok := s.npcs.groundY(world, x, z); ok {
+			y = h + offset
+		}
+	}
+	st := s.mineSt()
+	st.mu.Lock()
+	st.serial++
+	serial := st.serial
+	st.mu.Unlock()
+	m := &matter{world: world, x: x, y: y, z: z, dir: dirByte([3]float32{f(4), f(5), f(6)}),
+		mine: &mineObj{tid: tid, area: a, offset: offset, refresh: refresh, t: t, born: time.Now(), serial: serial}}
+	s.addMine(m)
+}
+
+// addMine puts a mine into the world (no life, no pick-up: addMatter without the timers).
+func (s *Server) addMine(m *matter) {
+	st := s.rewardSt()
+	st.mu.Lock()
+	st.serial++
+	m.id = int64(0x02)<<56 | int64(uint16(m.world))<<40 | int64(st.serial&0xffffff)
+	m.seen = map[int64]bool{}
+	st.matters[m.id] = m
+	st.mu.Unlock()
+	pkt := newPkt(s2cMatterEnter)
+	matterInfo(pkt, m)
+	for _, p := range s.playersNear(m.world, m.x, m.z) {
+		st.mu.Lock()
+		m.seen[p.RoleID] = true
+		if st.seen[p.RoleID] == nil {
+			st.seen[p.RoleID] = map[int64]bool{}
+		}
+		st.seen[p.RoleID][m.id] = true
+		st.mu.Unlock()
+		s.invSend(p, pkt)
+	}
+}
+
+// handleMineCmd: C2S gather.
+func (s *Server) handleMineCmd(p *Player, name string, data []byte) bool {
+	if name != "gather" {
+		return false
+	}
+	if len(data) != c2sGatherSize {
+		s.invError(p)
+		return true
+	}
+	mid := int64(binary.LittleEndian.Uint64(data[2:]))
+	task, task2 := binary.LittleEndian.Uint32(data[10:]), binary.LittleEndian.Uint32(data[14:])
+	s.gather(p, mid, task, task2)
+	return true
+}
+
+func (s *Server) gather(p *Player, mid int64, task, task2 uint32) {
+	s.count("mine.gather")
+	st := s.rewardSt()
+	st.mu.Lock()
+	m := st.matters[mid]
+	if m == nil || m.mine == nil || m.gone {
+		st.mu.Unlock()
+		s.count("mine.no_mine")
+		return
+	}
+	mo := m.mine
+	t := mo.t
+	v := s.world.snap(p)
+	now := time.Now()
+	dx, dy, dz := v.X-m.x, v.Y-m.y, v.Z-m.z
+	code := int32(0)
+	switch {
+	case mo.busy != 0 && mo.busy != p.RoleID:
+		code = errMineBusy
+	case int32(p.Level) < t.levelMin:
+		code = errMineLevelLow
+	case t.levelMax > 0 && int32(p.Level) > t.levelMax:
+		code = errMineLevelHi
+	case t.task != task || t.task2 != task2:
+		code = errMineTask
+	case now.Before(mo.coolTo) || now.Before(mo.born.Add(time.Duration(t.protect*float32(time.Second)))):
+		code = errMineCooling
+	case v.WorldTid != m.world || dx*dx+dy*dy+dz*dz > (t.startRange+1)*(t.startRange+1):
+		code = errMineFar
+	}
+	if code != 0 {
+		st.mu.Unlock()
+		s.errorMessage(p, code)
+		s.count("mine.refused")
+		return
+	}
+	mo.busy = p.RoleID
+	serial := mo.serial
+	st.mu.Unlock()
+	secs := t.timeMin
+	if t.timeMax > t.timeMin {
+		secs += rand.Int31n(t.timeMax - t.timeMin + 1)
+	}
+	if secs < 1 {
+		secs = 1
+	}
+	s.gatherSend(m, newPkt(s2cGatherStart).i64(p.RoleID).i64(m.id).u8(uint8(min(secs, 255))))
+	time.AfterFunc(time.Duration(secs)*time.Second, func() { s.gatherDone(p, m, serial) })
+}
+
+// gatherSend goes to the gatherer's watchers (the players around the mine).
+func (s *Server) gatherSend(m *matter, w *pktW) {
+	for _, o := range s.playersNear(m.world, m.x, m.z) {
+		s.invSend(o, w)
+	}
+}
+
+// gatherDone is the end of GatherSession and MineMatterImpl::PlayerGatherMine.
+func (s *Server) gatherDone(p *Player, m *matter, serial uint64) {
+	st := s.rewardSt()
+	st.mu.Lock()
+	mo := m.mine
+	if m.gone || mo.serial != serial || mo.busy != p.RoleID {
+		st.mu.Unlock()
+		return
+	}
+	mo.busy = 0
+	v := s.world.snap(p)
+	dx, dy, dz := v.X-m.x, v.Y-m.y, v.Z-m.z
+	r := mo.t.endRange + 1
+	dead := false
+	if s.combat != nil {
+		if a, ok := s.combat.actor(p.RoleID); ok && a.dead {
+			dead = true
+		}
+	}
+	if s.world.Get(p.RoleID) != p || v.WorldTid != m.world || dx*dx+dy*dy+dz*dz > r*r || dead {
+		st.mu.Unlock()
+		s.gatherSend(m, newPkt(s2cGatherStop).i64(p.RoleID))
+		s.count("mine.interrupted")
+		return
+	}
+	mo.coolTo = time.Now().Add(time.Duration(mo.t.cooldown * float32(time.Second)))
+	st.mu.Unlock()
+	s.gatherSend(m, newPkt(s2cGatherEnd).i64(p.RoleID).i64(m.id))
+	s.count("mine.gathered")
+	s.mineDrop(p, m)
+	s.taskEvent(p, tevMining, (&skillW{}).u32(mo.tid).b) // task.go: OnTaskMining
+	if mo.t.permanent {
+		return
+	}
+	if roles := s.removeMatter(m); roles != nil {
+		s.sendToRoles(roles, newPkt(s2cObjectDisappear).i64(m.id))
+	}
+	wait := max(mo.refresh, mineRefreshMin)
+	time.AfterFunc(wait, func() { s.spawnMine(m.world, mo.area, mo.tid, mo.offset, mo.refresh, mo.t) })
+}
+
+// mineDrop asks skillhost for the drop of the mine's tables (op 0x14); the
+// matters come back as a monster drop (0x8E, reward.go onDrop).
+func (s *Server) mineDrop(p *Player, m *matter) {
+	t := m.mine.t
+	if t.drop == [4]uint32{} || s.combat == nil || !s.combat.link.up() {
+		return
+	}
+	w := &skillW{}
+	w.i64(m.id).i64(p.RoleID).i32(m.world).f32(m.x).f32(m.y).f32(m.z).u8(4)
+	for _, d := range t.drop {
+		w.u32(d)
+	}
+	s.combat.link.send(0x14, w)
+}
