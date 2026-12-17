@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
+
+	"samnet/internal/uproto"
 )
 
 func TestParseDefaultLoginLinesConfig(t *testing.T) {
@@ -66,5 +69,63 @@ func TestPickLoginLine(t *testing.T) {
 	hub.byLine[3].curPlayers.Store(50)
 	if got := hub.PickLoginLine(0, pref); got != 1 {
 		t.Fatalf("PickLoginLine(0, pref) fallback = %d, want 1", got)
+	}
+}
+
+func TestHandlePlayerLoginPrefersDefaultLoginLines(t *testing.T) {
+	h := startSwitchHarness(t, 1, 2)
+	h.srv.cfg.DefaultLoginLines = []int32{2, 3, 4, 5}
+	h.srv.worlds.Register(&uproto.WorldRegister{LineID: 1, WorldTid: 2, MaxPlayerCount: 1000})
+
+	// Seed two cached roles: one in world 2 (hosted only on line 1) and one in world 9 (unregistered).
+	for _, r := range []struct {
+		id    int64
+		world int32
+	}{{131072, 9}, {131073, 2}} {
+		h.srv.roles.SetCached(r.id, uproto.NetRoleInfo{Id: r.id, WorldTid: r.world}, uproto.FriendList{}, uproto.MessageBoard{}, []byte("acc"))
+	}
+
+	// Role in unregistered world 9 with LineID 0 must go to line 2, not line 1.
+	_ = h.gate.SendProto(uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid:     131072,
+		GateID:     1,
+		UclientSid: 601,
+	})
+	var pl1 uproto.PlayerLogin
+	if err := decodeProto(waitFrame(t, h.frames[2], uproto.TypePlayerLogin, "world 9 login on line 2"), &pl1); err != nil {
+		t.Fatal(err)
+	}
+	if pl1.LineID != 2 || pl1.WorldTid != 9 {
+		t.Fatalf("world 9 login = %+v, want LineID=2 WorldTid=9", pl1)
+	}
+	noFrame(t, h.frames[1], uproto.TypePlayerLogin, 50*time.Millisecond, "world 9 login must not hit line 1")
+
+	// Role in world 2 (registered on line 1) with LineID 0 also prefers line 2 when DefaultLoginLines is configured.
+	_ = h.gate.SendProto(uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid:     131073,
+		GateID:     1,
+		UclientSid: 602,
+	})
+	var pl2 uproto.PlayerLogin
+	if err := decodeProto(waitFrame(t, h.frames[2], uproto.TypePlayerLogin, "world 2 login on line 2"), &pl2); err != nil {
+		t.Fatal(err)
+	}
+	if pl2.LineID != 2 {
+		t.Fatalf("world 2 login LineID = %d, want 2", pl2.LineID)
+	}
+
+	// Explicit LineID 1 still routes to line 1.
+	_ = h.gate.SendProto(uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid:     131073,
+		LineID:     1,
+		GateID:     1,
+		UclientSid: 603,
+	})
+	var pl3 uproto.PlayerLogin
+	if err := decodeProto(waitFrame(t, h.frames[1], uproto.TypePlayerLogin, "explicit line 1 login"), &pl3); err != nil {
+		t.Fatal(err)
+	}
+	if pl3.LineID != 1 {
+		t.Fatalf("explicit login LineID = %d, want 1", pl3.LineID)
 	}
 }

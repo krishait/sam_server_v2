@@ -1184,6 +1184,9 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 	}
 
 	lineID := msg.LineID
+	if lineID <= 0 && len(s.cfg.DefaultLoginLines) > 0 {
+		lineID = s.lines.PickLoginLine(0, s.cfg.DefaultLoginLines)
+	}
 	if lineID <= 0 && msg.WorldTid > 0 {
 		lineID = s.worlds.ChooseLine(s.lines, msg.WorldTid, 0, 0, false)
 	}
