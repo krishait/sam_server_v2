@@ -58,6 +58,8 @@ enum TaskEv {
   TEV_MINING = 11,        // u32 mine tid: OnTaskMining (a mine gathered)
   TEV_EXCHANGE = 12,      // u32 exchange id, u32 tid, u32 count, u8 bind: DeliverItem + OnTaskExchange
   TEV_USE_ITEM = 13,      // u8 where, u16 index, u32 tid, u32 chosen task, u8 n, n x u32 tasks: TaskDiceItem use
+  TEV_FINISH_INSTANCE = 14,  // u32 tid, u32 grade, u8 random, i64 exp, u8 n, n x {i32 repu id, i32 delta},
+                             // u8 m, m x {u32 item, u32 count}: InstancePlayerImpl::DoInstanceGradeAward
 };
 
 // Actions (skillhost -> gogs, in 0x90 {i64 role, u16 n, actions}).
@@ -83,6 +85,7 @@ int host_player_prof(int64_t role);
 bool host_player_dead(int64_t role);
 unsigned host_skill_level(int64_t role, unsigned skill);
 void host_task_exp(int64_t role, int64_t exp, unsigned task);  // ReceiveTaskExp (receive_exp reason 4)
+void host_inst_exp(int64_t role, int64_t exp, int tid);       // ReceiveInstExp (receive_exp reason 9)
 void host_send_self(int64_t role, const void* pkt, size_t n);  // S2C to the player (0x82 mode 1)
 void host_task_result(int64_t role, const std::vector<unsigned char>& actions, uint16_t count);  // 0x90
 void host_log(bool verbose, const char* fmt, ...);

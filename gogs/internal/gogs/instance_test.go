@@ -79,7 +79,8 @@ func TestInstanceCtrl(t *testing.T) {
 			team = int32(r.ID)
 		}
 		if item == 0 && typ == 0 && minT <= 1 && recInt(r, "premise_item.id") > 0 && recInt(r, "premise_item.count") > 0 &&
-			recInt(r, "min_player_level") <= 60 && recInt(r, "max_player_level") >= 60 {
+			recInt(r, "min_player_level") <= 60 && recInt(r, "max_player_level") >= 60 &&
+			s.instTemplOf(int32(r.ID)) != nil && s.instTemplOf(int32(r.ID)).premise[0][0] == 0 {
 			item, itemNeed = int32(r.ID), int32(recInt(r, "premise_item.count"))
 		}
 		return team == 0 || item == 0
@@ -89,6 +90,7 @@ func TestInstanceCtrl(t *testing.T) {
 	}
 
 	p := &Player{RoleID: 2020, Prof: 1, Level: 60, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
+	p.info.Detail.InstanceGradesData = (&instGrades{m: map[int32]int8{805: 1}}).bytes() // 63 needs 805 or 4138 done
 	p.info.Bag = uproto.RoleBag{NormalCapacity: 48, EquipCapacity: 48, ServantCapacity: 48}
 	s.world.add(p)
 	create := func(tid int32) {
@@ -302,6 +304,7 @@ func TestInstanceTaskSkillhost(t *testing.T) {
 
 	p := &Player{RoleID: 1012, Prof: 1, Level: 40, WorldTid: 2, X: 0, Z: 0, info: &roleData{}, visible: map[int64]bool{}}
 	p.info.Detail = uproto.RoleDetail{Prof: 1, Level: 40, WorldTid: 2, CampIndex: 255}
+	p.info.Detail.InstanceGradesData = (&instGrades{m: map[int32]int8{4138: 2}}).bytes()
 	p.info.Bag = uproto.RoleBag{NormalCapacity: 48, EquipCapacity: 48, ServantCapacity: 48}
 	p.info.CreateTime = int32(time.Now().Unix())
 	s.world.add(p)
@@ -318,6 +321,11 @@ func TestInstanceTaskSkillhost(t *testing.T) {
 	if en.TID != 63 || en.Roleid != 1012 || en.LineID != cfg.LineID || en.InstanceID < instIDBase {
 		t.Fatalf("enter %+v", en)
 	}
+	// the grade reward goes through skillhost (OnTaskFinishInstance, exp)
+	tm := s.instTemplOf(63)
+	s.instGradeAward(p, tm, instGradeIn{p: p, used: 30, total: 100, own: 100})
+	waitFor(t, "instance exp", func() bool { return s.Stats()["reward.exp"] > 0 })
+	time.Sleep(500 * time.Millisecond)
 	t.Logf("stats %v", s.Stats())
 }
 
@@ -378,6 +386,20 @@ func TestInstanceLocal(t *testing.T) {
 	p.info.Bag = uproto.RoleBag{NormalCapacity: 48, EquipCapacity: 48, ServantCapacity: 48}
 	s.world.add(p)
 	s.world.markReady(p)
+
+	// 63 needs instance 805 or 4138 done (grade >= 1)
+	b0 := make([]byte, 22)
+	b0[0] = 40
+	binary.LittleEndian.PutUint32(b0[2:], 63)
+	s.handleInstanceCmd(p, "create_instance", b0)
+	if r := pkt(s2cInstCreateResult, 3*time.Second); int32(binary.LittleEndian.Uint32(r[2:])) != errInstGrade {
+		t.Fatalf("no premise grade: % x", r)
+	}
+	st0 := s.instSt()
+	st0.mu.Lock()
+	delete(st0.grades, role)
+	st0.mu.Unlock()
+	p.info.Detail.InstanceGradesData = (&instGrades{m: map[int32]int8{805: 1}}).bytes()
 
 	b := make([]byte, 22)
 	b[0] = 40
@@ -447,6 +469,9 @@ func TestInstanceLocal(t *testing.T) {
 		t.Fatalf("world status %v", ws)
 	}
 	s.instAllData(p)
+	if all := pkt(s2cInstGradesAll, time.Second); binary.LittleEndian.Uint32(all[2:]) != 1 || binary.LittleEndian.Uint32(all[6:]) != 805 {
+		t.Fatalf("grades % x", all)
+	}
 	pkt(s2cInstTimesData, time.Second)
 	times := pkt(s2cInstTimesData, time.Second) // the changed ones: 63 (and its shared id) once
 	if binary.LittleEndian.Uint16(times[2:]) == 0 || binary.LittleEndian.Uint32(times[6:]) != 63 || binary.LittleEndian.Uint16(times[10:]) != 1 {
@@ -457,7 +482,25 @@ func TestInstanceLocal(t *testing.T) {
 	}
 
 	// the win monster dies: result 2, leave countdown
+	s.instPlayerHurt(role, inst.key, 500)
 	s.instNPCDied(inst.key, uint32(inst.t.winTid))
+	// grade: time <= 200 s and deaths < 8: 3 stars, the first time
+	gr := pkt(s2cInstGrade, 3*time.Second)
+	if binary.LittleEndian.Uint32(gr[2:]) != 63 || gr[6] != 3 || gr[7] != 1 ||
+		int64(binary.LittleEndian.Uint64(gr[8:])) != int64(inst.t.awards[2].exp) ||
+		int64(binary.LittleEndian.Uint64(gr[16:])) != int64(inst.t.awards[2].money) ||
+		len(gr) != 2+4+1+1+8+8+4+4+8+8+4+4+3*8 {
+		t.Fatalf("grade % x", gr)
+	}
+	if ch := pkt(s2cInstGradesAll, time.Second); binary.LittleEndian.Uint32(ch[2:]) != 2 ||
+		binary.LittleEndian.Uint32(ch[6:]) != 63 || ch[10] != 3 || binary.LittleEndian.Uint32(ch[11:]) != 4141 {
+		t.Fatalf("grades changed % x", ch)
+	}
+	dm := pkt(s2cDeliverMoney, time.Second)
+	if want := int64(inst.t.awards[2].money + inst.t.first.money); int64(binary.LittleEndian.Uint64(dm[2:])) != want ||
+		binary.LittleEndian.Uint32(dm[18:]) != moneyReasonInstance {
+		t.Fatalf("money % x, want %d", dm, want)
+	}
 	lt := pkt(s2cInstLeaveTime, 3*time.Second)
 	if c, r := int32(binary.LittleEndian.Uint32(lt[2:])), int32(binary.LittleEndian.Uint32(lt[6:])); c <= 0 || c > inst.t.finishSecs || r != instResultWin {
 		t.Fatalf("leave time %d reason %d", c, r)
@@ -475,8 +518,8 @@ func TestInstanceLocal(t *testing.T) {
 		t.Fatalf("login back %+v %v", lre, err)
 	}
 	p = s.world.Get(role)
-	if p == nil || p.WorldTid != 2 || s.instLimitOf(p).get(63) != 1 {
-		t.Fatalf("back: %+v, times %d", p, s.instLimitOf(p).get(63))
+	if p == nil || p.WorldTid != 2 || s.instLimitOf(p).get(63) != 1 || s.instGradeOf(p, 63) != 3 || s.instGradeOf(p, 4141) != 3 {
+		t.Fatalf("back: %+v, times %d, grade %d", p, s.instLimitOf(p).get(63), s.instGradeOf(p, 63))
 	}
 	waitFor(t, "instance closed", func() bool { return s.Stats()["instance.closed"] == 1 })
 	s.npcs.mu.Lock()

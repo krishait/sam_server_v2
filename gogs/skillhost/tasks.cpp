@@ -193,6 +193,7 @@ void OnTaskGiveUpOneTask(TaskInterface*, unsigned, bool);
 void OnTaskManualTrig(TaskInterface*, unsigned);
 void OnTaskMining(TaskInterface*, unsigned);
 void OnTaskExchange(TaskInterface*, unsigned);
+void OnTaskFinishInstance(TaskInterface*, unsigned, unsigned, unsigned);
 void OnTaskGetAchievementPoint(TaskInterface*);
 void OnTaskGetBuff(TaskInterface*, unsigned);
 namespace TaskLogic {
@@ -1234,6 +1235,27 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
       t->DeliverItem(tid, cnt, bind, 0, 0);
       OnTaskExchange(t, id);
       host_log(true, "skillhost task %lld: exchange %u: item %u x%u\n", (long long)role, id, tid, cnt);
+      break;
+    }
+    case TEV_FINISH_INSTANCE: {
+      // gs InstancePlayerImpl::DoInstanceGradeAward after the grade (gogs):
+      // OnTaskFinishInstance(tid, grade, random register), then the
+      // reputation (ChangeRegionReputation(id, delta, true)), the items
+      // (DeliverItem(tid, count, bind 1, 0, ...)) and ReceiveInstExp.
+      uint32_t tid = arg<uint32_t>(a, n), grade = arg<uint32_t>(a, n);
+      unsigned rnd = arg<uint8_t>(a, n);
+      int64_t exp = arg<int64_t>(a, n);
+      OnTaskFinishInstance(t, tid, grade, rnd);
+      for (unsigned i = 0, k = arg<uint8_t>(a, n); i < k; i++) {
+        int32_t id = arg<int32_t>(a, n), d = arg<int32_t>(a, n);
+        repuChange(c, id, d, true);
+      }
+      for (unsigned i = 0, k = arg<uint8_t>(a, n); i < k; i++) {
+        uint32_t it = arg<uint32_t>(a, n), cnt = arg<uint32_t>(a, n);
+        if (it && cnt) t->DeliverItem(it, cnt, true, 0, 0);
+      }
+      host_inst_exp(role, exp, (int)tid);
+      host_log(true, "skillhost task %lld: instance %u finished, grade %u, exp %lld\n", (long long)role, tid, grade, (long long)exp);
       break;
     }
     case TEV_USE_ITEM: {

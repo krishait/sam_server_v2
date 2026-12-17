@@ -1121,6 +1121,11 @@ void host_task_exp(int64_t role, int64_t exp, unsigned task) {
   ActiveImpl* a = findID(role);
   if (a && !a->npc) incExp(a, exp, a->pos, 4, (int)task);
 }
+// PlayerImpl::ReceiveInstExp -> ReceiveExp(change_reason 9, instance tid)
+void host_inst_exp(int64_t role, int64_t exp, int tid) {
+  ActiveImpl* a = findID(role);
+  if (a && !a->npc && exp > 0) incExp(a, exp, a->pos, 9, tid);
+}
 void host_send_self(int64_t role, const void* pkt, size_t n) {
   Out p;
   p.raw(pkt, n);

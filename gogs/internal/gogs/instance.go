@@ -73,6 +73,7 @@ const (
 	errInstNotUnique  = 0x17d
 	errInstNoTeam     = 0x17e
 	errInstNoInst     = 0x185
+	errInstGrade      = 0x18b // premise instance grade
 
 	instTypeTower = 12
 	instTypeMaze  = 14
@@ -114,6 +115,17 @@ type instTempl struct {
 	finishSecs                 int32
 	forceDeadLeave             bool
 	daily, shared              int32
+	premise                    [2][2]int32 // {instance tid, grade}: one of them done that well (0x18b)
+	conds                      [2][2]int32 // grade conditions {type, value} (instance_grade.go)
+	awards                     [3]instAward
+	first                      instAward // first grade 3
+}
+
+// instAward is one grade's reward (or the first grade 3 one).
+type instAward struct {
+	exp, money, bindCash int32
+	repuID, repu         int32
+	items                [3][2]int32
 }
 
 // instTemplOf reads DYNAMIC_INSTANCE_CONFIG tid the way InstanceTemplate's
@@ -125,7 +137,7 @@ func (s *Server) instTemplOf(tid int32) *instTempl {
 		return nil
 	}
 	r, err := e.Get(e.Schema.DataType("DYNAMIC_INSTANCE_CONFIG"), uint32(tid))
-	if err != nil || r == nil || len(r.Raw) < 0xb0 {
+	if err != nil || r == nil || len(r.Raw) < 0x164 {
 		return nil
 	}
 	g := func(off int) int32 { return int32(binary.LittleEndian.Uint32(r.Raw[off:])) }
@@ -138,6 +150,23 @@ func (s *Server) instTemplOf(tid int32) *instTempl {
 	if t.maxLvl == 0 {
 		t.maxLvl = 200
 	}
+	for i := 0; i < 2; i++ {
+		t.premise[i] = [2]int32{g(0x94 + 8*i), g(0x98 + 8*i)}
+		t.conds[i] = [2]int32{g(0xb0 + 8*i), g(0xb4 + 8*i)}
+	}
+	for k := 0; k < 3; k++ {
+		o := 0xc0 + 40*k
+		a := &t.awards[k]
+		a.exp, a.money, a.repuID, a.repu = g(o), g(o+4), g(o+8), g(o+12)
+		for i := 0; i < 3; i++ {
+			a.items[i] = [2]int32{g(o + 16 + 8*i), g(o + 20 + 8*i)}
+		}
+	}
+	f := &t.first
+	for i := 0; i < 3; i++ {
+		f.items[i] = [2]int32{g(0x138 + 8*i), g(0x13c + 8*i)}
+	}
+	f.bindCash, f.money, f.exp, f.repuID, f.repu = g(0x150), g(0x154), g(0x158), g(0x15c), g(0x160)
 	return t
 }
 
@@ -164,6 +193,8 @@ type instWorld struct {
 	pending map[int64]place       // switching in: role -> where to come back
 	players map[int64]*instPlayer // inside now
 	dying   map[int64]int         // deaths inside
+	damage  map[int64]int64       // battle_info: damage done to monsters while open
+	graded  bool                  // the grade of the finish was given (instance_grade.go)
 	stop    chan struct{}
 }
 
@@ -202,6 +233,7 @@ type instState struct {
 	limits  map[int64]*instLimit
 	notes   map[int64]instNote // instances_via_gs: role -> instance of a team member's creation
 	cleared map[int64]int64    // role -> daily begin when gogs cleared its limits (LastTimeDailyUpdate stays)
+	grades  map[int64]*instGrades
 }
 
 type instNote struct {
@@ -213,7 +245,8 @@ type instNote struct {
 func (s *Server) instSt() *instState {
 	s.instOnce.Do(func() {
 		s.inst = &instState{byID: map[uint32]*instWorld{}, byKey: map[int32]*instWorld{}, in: map[int64]*instWorld{},
-			handoff: map[int64]instHandoff{}, limits: map[int64]*instLimit{}, notes: map[int64]instNote{}, cleared: map[int64]int64{}}
+			handoff: map[int64]instHandoff{}, limits: map[int64]*instLimit{}, notes: map[int64]instNote{}, cleared: map[int64]int64{},
+			grades: map[int64]*instGrades{}}
 	})
 	return s.inst
 }
@@ -272,6 +305,7 @@ func (s *Server) instLeave(roleID int64) {
 		delete(st.in, roleID)
 	}
 	delete(st.limits, roleID)
+	delete(st.grades, roleID)
 	st.mu.Unlock()
 }
 
@@ -318,6 +352,28 @@ func (s *Server) instCheck(p *Player, t *instTempl) int32 {
 	}
 	if lvl := int32(p.Level); lvl < t.minLvl || lvl > t.maxLvl {
 		return errInstLevel
+	}
+	if t.premise[0][0] > 0 { // instance_grade.go
+		ok := false
+		for _, pr := range t.premise {
+			if pr[0] > 0 && int32(s.instGradeOf(p, pr[0])) >= pr[1] {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return errInstGrade
+		}
+	}
+	if t.daily > 0 {
+		lim := s.instLimitOf(p)
+		st := s.instSt()
+		st.mu.Lock()
+		used := lim.get(t.id)
+		st.mu.Unlock()
+		if used >= t.daily {
+			return errInstTimes
+		}
 	}
 	if t.itemID > 0 && t.itemNeed > 0 {
 		b := s.bagOf(p)
@@ -382,7 +438,7 @@ func (s *Server) hostInstance(p *Player, t *instTempl) {
 	inst := &instWorld{id: instIDBase + st.serial, key: key, t: t, owner: p.RoleID, status: instStatusOpen,
 		timeout: int(t.lastSecs), opened: time.Now(),
 		entered: map[int64]bool{}, pending: map[int64]place{}, players: map[int64]*instPlayer{},
-		dying: map[int64]int{}, stop: make(chan struct{})}
+		dying: map[int64]int{}, damage: map[int64]int64{}, stop: make(chan struct{})}
 	v := s.world.snap(p)
 	inst.pending[p.RoleID] = place{v.WorldTid, v.X, v.Y, v.Z, v.Dir}
 	st.byID[inst.id], st.byKey[key] = inst, inst
@@ -492,6 +548,9 @@ func (s *Server) instLogin(p *Player, instID uint32) bool {
 	pl := &instPlayer{back: back, kick: -1, first: !inst.entered[p.RoleID]}
 	inst.players[p.RoleID] = pl
 	inst.entered[p.RoleID] = true
+	if _, ok := inst.damage[p.RoleID]; !ok {
+		inst.damage[p.RoleID] = 0
+	}
 	st.in[p.RoleID] = inst
 	st.mu.Unlock()
 	p.WorldTid = inst.key
@@ -570,6 +629,7 @@ func (s *Server) instGiveTasks(p *Player, tasks ...int32) {
 // instAllData: with get_all_data, the instance packets of PlayerEnterWorld.
 func (s *Server) instAllData(p *Player) {
 	s.instSendTimes(p, nil)
+	s.instSendGrades(p, nil) // instance_grade.go
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.in[p.RoleID]
@@ -740,7 +800,14 @@ func (s *Server) instTick(inst *instWorld) {
 	if inst.status == instStatusClosing && inst.timeout <= -instLeaveRetry {
 		closeNow = true // ctrl did not take them out: close anyway
 	}
+	gradeNow := inst.status == instStatusFinish && !inst.graded
+	if gradeNow {
+		inst.graded = true
+	}
 	st.mu.Unlock()
+	if gradeNow {
+		s.instGrade(inst) // instance_grade.go: CalculateGrade at SetFinish
+	}
 	for _, o := range out {
 		if o.notify {
 			s.invSend(o.p, newPkt(s2cInstLeaveTime).i32(o.count).i32(o.reason))
@@ -756,6 +823,9 @@ func (s *Server) instTick(inst *instWorld) {
 
 // finish is InstanceWorldImpl::SetFinish (grade not done). Caller holds st.mu.
 func (inst *instWorld) finish() {
+	if inst.result != instResultWin {
+		inst.result = instResultFail // gs SetFinish: anything but a win is 3
+	}
 	inst.status = instStatusFinish
 	inst.timeout = 5
 	if inst.t.finishSecs > 0 {
@@ -1011,6 +1081,9 @@ func (s *Server) instSave(p *Player, v *roleData) {
 	defer st.mu.Unlock()
 	if l := st.limits[p.RoleID]; l != nil && l.mod {
 		v.Detail.InstanceLimitData = l.bytes()
+	}
+	if g := st.grades[p.RoleID]; g != nil && g.mod {
+		v.Detail.InstanceGradesData = g.bytes()
 	}
 }
 

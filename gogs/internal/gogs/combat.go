@@ -436,6 +436,11 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onHP(id)
 		if isNPCID(id) && attacker != 0 && !isNPCID(attacker) && hp < maxHP {
 			s.npcHurt(id, attacker, dmg) // npc_ai.go
+			if dmg > 0 {
+				if p := s.world.Get(attacker); p != nil {
+					s.instPlayerHurt(attacker, s.world.snap(p).WorldTid, dmg) // instance_grade.go
+				}
+			}
 		}
 	case 0x84:
 		id, killer := r.i64(), r.i64()
