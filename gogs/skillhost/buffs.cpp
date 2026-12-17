@@ -19,6 +19,7 @@
 #include <cstring>
 #include <ctime>
 #include <map>
+#include <unordered_set>
 #include <vector>
 
 class Substance;
@@ -471,8 +472,20 @@ static void notifierUpdate(ActiveImpl* a) {  // BuffNotifier::Update(imp, false)
 }
 
 // ------------------------------------------------------------------ host side
-ActiveImpl::ActiveImpl() { memset(prop, 0, sizeof prop); buffs_init(this); }
+// Our actors. libskill also gets ObjectInterfaces of gs ActiveImpls: the gs
+// item system (items.cpp) activates equipment on a gs ActiveImpl of its own
+// (EquipCtx), and libskill calls back ObjectInterface::RemoveBuff etc. with
+// it. Those calls must not touch our fields: they do what the stubs did
+// (nothing, 0), as before the buffs.
+static std::unordered_set<const ActiveImpl*>& ours_set() {
+  static auto* s = new std::unordered_set<const ActiveImpl*>();
+  return *s;
+}
+static inline bool ours(const ActiveImpl* a) { return a && ours_set().count(a) != 0; }
+
+ActiveImpl::ActiveImpl() { memset(prop, 0, sizeof prop); ours_set().insert(this); buffs_init(this); }
 ActiveImpl::~ActiveImpl() {
+  ours_set().erase(this);
   buffs_free(this);
   items_free(eq);
 }
@@ -521,28 +534,33 @@ void buffs_subscribe(ActiveImpl* who, ActiveImpl* target) {
   if (who && target && !who->npc && who != target) sendIconsTo(target, who->id);
 }
 void buffs_before_death(ActiveImpl* a) {
+  if (!ours(a)) return;
   if (!a->buffs) return;
   a->buffs->EF(P_BEFORE_DEATH, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_BEFORE_DEATH]); });
   a->buffs->ClearSpec(0x20000);
 }
 void buffs_translate_send(ActiveImpl* a, const XID& target, AttackMSG& m) {
+  if (!ours(a)) return;
   if (a->buffs) a->buffs->EF(P_SEND_ATTACK, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_SEND_ATTACK], &target, &m); });
 }
 void buffs_translate_recv(ActiveImpl* a, const XID& att, AttackMSG& m) {
+  if (!ours(a)) return;
   if (a->buffs) a->buffs->EF(P_RECV_ATTACK, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_RECV_ATTACK], &att, &m); });
 }
 void buffs_be_attacked(ActiveImpl* a, const XID& att, const attacker_info_t& ai, int dmg, bool crit, char mode, int flags) {
+  if (!ours(a)) return;
   if (a->buffs)
     a->buffs->EF(P_BE_ATTACKED, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_BE_ATTACKED], &att, &ai, dmg, crit, mode, flags); });
 }
 void buffs_cast_skill(ActiveImpl* a, unsigned short skill) {
+  if (!ours(a)) return;
   if (a->buffs) a->buffs->EF(P_CAST_SKILL, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_CAST_SKILL], skill); });
 }
 enum { SEAL_SILENT = 0, SEAL_DIET = 1, SEAL_IDLE = 2, SEAL_DRIFT = 3, SEAL_FALL = 4, SEAL_MELEE = 5, SEAL_ROOT = 6 };
-bool buffs_silent(ActiveImpl* a) { return a->seal[SEAL_SILENT] > 0; }
-bool buffs_idle(ActiveImpl* a) { return a->seal[SEAL_IDLE] > 0; }
+bool buffs_silent(ActiveImpl* a) { return ours(a) && a->seal[SEAL_SILENT] > 0; }
+bool buffs_idle(ActiveImpl* a) { return ours(a) && a->seal[SEAL_IDLE] > 0; }
 bool buffs_dizzy(ActiveImpl* a) {  // ActiveImpl::HaveDizzySealMode
-  return a->seal[SEAL_SILENT] > 0 || a->seal[SEAL_IDLE] > 0 || a->seal[SEAL_DRIFT] > 0 || a->seal[SEAL_FALL] > 0;
+  return ours(a) && (a->seal[SEAL_SILENT] > 0 || a->seal[SEAL_IDLE] > 0 || a->seal[SEAL_DRIFT] > 0 || a->seal[SEAL_FALL] > 0);
 }
 
 // task.cpp side (quest buffs): gs TaskInterface uses buff id + 0xfff
@@ -565,24 +583,42 @@ static inline void upd(ObjectInterface* oi, int flag) {
 }
 
 ObjectInterface::~ObjectInterface() {
-  if (_imp && (_update_flag & 0x1fff)) _imp->pendingUpd |= _update_flag;
+  if (ours(_imp) && (_update_flag & 0x1fff)) _imp->pendingUpd |= _update_flag;
 }
 
-bool ObjectInterface::AddBuff(Buff* b) { return A->buffs && A->buffs->Add(b); }
-bool ObjectInterface::RemoveBuff(int id) { return A->buffs && A->buffs->Remove(id); }
-void ObjectInterface::DispelBuff(int id, int num) { if (A->buffs) A->buffs->Dispel(id, num); }
-void ObjectInterface::DispelBuff(int typeMask) { if (A->buffs) A->buffs->DispelType(typeMask); }
-bool ObjectInterface::ModifyBuff(int id, int type, void* data, unsigned long size) { return A->buffs && A->buffs->Modify(id, type, data, size); }
-bool ObjectInterface::IsBuffExist(int id) { return A->buffs && A->buffs->Exist(id); }
+bool ObjectInterface::AddBuff(Buff* b) {
+  if (!ours(_imp)) return {};
+  return A->buffs && A->buffs->Add(b); }
+bool ObjectInterface::RemoveBuff(int id) {
+  if (!ours(_imp)) return {};
+  return A->buffs && A->buffs->Remove(id); }
+void ObjectInterface::DispelBuff(int id, int num) {
+  if (!ours(_imp)) return;
+  if (A->buffs) A->buffs->Dispel(id, num); }
+void ObjectInterface::DispelBuff(int typeMask) {
+  if (!ours(_imp)) return;
+  if (A->buffs) A->buffs->DispelType(typeMask); }
+bool ObjectInterface::ModifyBuff(int id, int type, void* data, unsigned long size) {
+  if (!ours(_imp)) return {};
+  return A->buffs && A->buffs->Modify(id, type, data, size); }
+bool ObjectInterface::IsBuffExist(int id) {
+  if (!ours(_imp)) return {};
+  return A->buffs && A->buffs->Exist(id); }
 void ObjectInterface::BuffAdjustDamage(float& dmg, const XID& att, const AttackMSG& m, int& flags) {
+  if (!ours(_imp)) return;
+ 
   if (A->buffs) A->buffs->EF(P_ADJUST_DAMAGE, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_ADJUST_DAMAGE], &dmg, &att, &m, &flags); });
 }
-void ObjectInterface::OnSkillCast(unsigned short skill, const XID&) { buffs_cast_skill(A, skill); }
+void ObjectInterface::OnSkillCast(unsigned short skill, const XID&) {
+  if (!ours(_imp)) return;
+  buffs_cast_skill(A, skill); }
 
 // gs ObjectInterface::SendAttackFeedBack -> MSG 0x28 to the attacker ->
 // ActiveImpl::MessageHandler: 1 attack (EF_AttackEnemy, attack HP/MP steal at
 // 5 %), 2 damage, 4 kill (target level? gs Object + 0xf0, NPC template id), 8 dodge
 void ObjectInterface::SendAttackFeedBack(const XID& to, int flags) {
+  if (!ours(_imp)) return;
+ 
   ActiveImpl* att = find(to);
   if (!att || !att->buffs || att->dead) return;
   BuffMan* m = att->buffs;
@@ -609,10 +645,14 @@ void ObjectInterface::SendAttackFeedBack(const XID& to, int flags) {
 
 // BuffNotifier icons
 void ObjectInterface::AddBuff(unsigned short id, short lvl, long sender, int time) {
+  if (!ours(_imp)) return;
+ 
   A->icons.push_back(BuffIcon{id, lvl, time, time > 0 ? nowSec() + time : 0, sender});
   A->iconsDirty = true;
 }
 void ObjectInterface::UpdateBuff(unsigned short id, short lvl, long sender, int time) {
+  if (!ours(_imp)) return;
+ 
   for (BuffIcon& ic : A->icons) {
     if (ic.id != id || ic.sender != sender) continue;
     ic.level = lvl;
@@ -622,6 +662,8 @@ void ObjectInterface::UpdateBuff(unsigned short id, short lvl, long sender, int 
   }
 }
 void ObjectInterface::RemoveBuff(unsigned short id, short lvl, long sender) {
+  if (!ours(_imp)) return;
+ 
   for (size_t i = 0; i < A->icons.size(); i++) {
     BuffIcon& ic = A->icons[i];
     if (ic.id == id && ic.sender == sender && ic.level == lvl) {
@@ -631,13 +673,19 @@ void ObjectInterface::RemoveBuff(unsigned short id, short lvl, long sender) {
     }
   }
 }
-void ObjectInterface::SyncBuffInfo() { notifierUpdate(A); }
+void ObjectInterface::SyncBuffInfo() {
+  if (!ours(_imp)) return;
+  notifierUpdate(A); }
 void ObjectInterface::IncVisualState(unsigned short v) {
+  if (!ours(_imp)) return;
+ 
   if (v > 127) return;
   if (++A->visual[v] == 1) A->visualDirty = true;
   if (A->visualDirty) sendVisual(A);
 }
 void ObjectInterface::DecVisualState(unsigned short v, unsigned short n) {
+  if (!ours(_imp)) return;
+ 
   if (v > 127) return;
   A->visual[v] -= n;
   if (A->visual[v] < 0) A->visual[v] = 0;
@@ -646,6 +694,8 @@ void ObjectInterface::DecVisualState(unsigned short v, unsigned short n) {
 }
 // ActiveImpl::SendBuffTakeEffect: object_buff_takeeffect to that player and to self
 void ObjectInterface::SendBuffTakeEffect(long who, unsigned short buff) {
+  if (!ours(_imp)) return;
+ 
   if (A->quiet) return;
   Out p;
   p.u16(51).i64(A->id.id).u16(buff);
@@ -655,23 +705,37 @@ void ObjectInterface::SendBuffTakeEffect(long who, unsigned short buff) {
 }
 
 // buff decay (ActiveImpl + 0x2518..0x2524)
-void ObjectInterface::EnableBuffDecay(float r, int t) { A->decayRatio = r; A->decayTime = t; }
-void ObjectInterface::DisableBuffDecay() { A->decayRatio = 0; A->decayTime = 0; }
+void ObjectInterface::EnableBuffDecay(float r, int t) {
+  if (!ours(_imp)) return;
+  A->decayRatio = r; A->decayTime = t; }
+void ObjectInterface::DisableBuffDecay() {
+  if (!ours(_imp)) return;
+  A->decayRatio = 0; A->decayTime = 0; }
 bool ObjectInterface::IsEnableBuffDecay(float& r, int& t) {
+  if (!ours(_imp)) return {};
+ 
   r = A->decayRatio;
   t = A->decayTime;
   return A->decayRatio > 0 && A->decayTime > 0;
 }
-int ObjectInterface::GetBuffDecayTimes() { return A->decayTimes; }
+int ObjectInterface::GetBuffDecayTimes() {
+  if (!ours(_imp)) return {};
+  return A->decayTimes; }
 void ObjectInterface::IncreaseBuffDecayTimes() {
+  if (!ours(_imp)) return;
+ 
   A->decayTimes++;
   if (A->decayTimeout <= 0) A->decayTimeout = 6;
 }
 void ObjectInterface::DecreaseBuffDecayTimeout() {
+  if (!ours(_imp)) return;
+ 
   if (A->decayTimeout <= 0) return;
   if (--A->decayTimeout == 0) A->decayTimes = 0;
 }
 float ObjectInterface::GetBuffDurationFadeRatio(unsigned long i) {
+  if (!ours(_imp)) return {};
+ 
   if (i > 0x1f) return 0;
   float f = A->gsf<float>(0x137c + 4 * (int)i);
   if (f > 2.f) f = 2.f;
@@ -679,23 +743,35 @@ float ObjectInterface::GetBuffDurationFadeRatio(unsigned long i) {
   return f;
 }
 void ObjectInterface::EnhanceBuffDurationFadeRatio(unsigned long i, float v) {
+  if (!ours(_imp)) return;
+ 
   if (i <= 0x1f) A->gsf<float>(0x137c + 4 * (int)i) += v;
 }
-int ObjectInterface::GetBuffEvade() { return A->gsf<int>(0x13fc); }
-int ObjectInterface::GetImmuneMask() { return A->gsf<int>(0x135c) | A->gsf<int>(0x1360); }
-void ObjectInterface::UpdateImmuneMask(int m) { A->objImmune = m; }
-int ObjectInterface::GetEvade() { return A->gsf<int>(0x3c4); }
-int ObjectInterface::GetHPGen(unsigned long i) { return i <= 1 ? A->gsf<int>(0x2ec + 4 * (int)i) : 0; }
+int ObjectInterface::GetBuffEvade() {
+  if (!ours(_imp)) return {};
+  return A->gsf<int>(0x13fc); }
+int ObjectInterface::GetImmuneMask() {
+  if (!ours(_imp)) return {};
+  return A->gsf<int>(0x135c) | A->gsf<int>(0x1360); }
+void ObjectInterface::UpdateImmuneMask(int m) {
+  if (!ours(_imp)) return;
+  A->objImmune = m; }
+int ObjectInterface::GetEvade() {
+  if (!ours(_imp)) return {};
+  return A->gsf<int>(0x3c4); }
+int ObjectInterface::GetHPGen(unsigned long i) {
+  if (!ours(_imp)) return {};
+  return i <= 1 ? A->gsf<int>(0x2ec + 4 * (int)i) : 0; }
 
 // Enhance*: field (gs ActiveImpl offset) += v, property_policy update bits
 #define ENH_I(name, off, flag) \
-  void ObjectInterface::name(int v) { A->gsf<int>(off) += v; upd(this, flag); LOGV("skillhost: %lld " #name " %d\n", (long long)A->id.id, v); }
+  void ObjectInterface::name(int v) { if (!ours(_imp)) return; A->gsf<int>(off) += v; upd(this, flag); LOGV("skillhost: %lld " #name " %d\n", (long long)A->id.id, v); }
 #define ENH_I2(name, off1, off2, flag) \
-  void ObjectInterface::name(int v) { A->gsf<int>(off1) += v; A->gsf<int>(off2) += v; upd(this, flag); LOGV("skillhost: %lld " #name " %d\n", (long long)A->id.id, v); }
+  void ObjectInterface::name(int v) { if (!ours(_imp)) return; A->gsf<int>(off1) += v; A->gsf<int>(off2) += v; upd(this, flag); LOGV("skillhost: %lld " #name " %d\n", (long long)A->id.id, v); }
 #define ENH_F(name, off, flag) \
-  void ObjectInterface::name(float v) { A->gsf<float>(off) += v; upd(this, flag); LOGV("skillhost: %lld " #name " %g\n", (long long)A->id.id, v); }
+  void ObjectInterface::name(float v) { if (!ours(_imp)) return; A->gsf<float>(off) += v; upd(this, flag); LOGV("skillhost: %lld " #name " %g\n", (long long)A->id.id, v); }
 #define ENH_A(name, off, maxIdx, flag) \
-  void ObjectInterface::name(unsigned long i, int v) { if (i > maxIdx) return; A->gsf<int>(off + 4 * (int)i) += v; upd(this, flag); }
+  void ObjectInterface::name(unsigned long i, int v) { if (!ours(_imp) || i > maxIdx) return; A->gsf<int>(off + 4 * (int)i) += v; upd(this, flag); }
 
 ENH_I(EnhanceHit, 0x530, 0x10)
 ENH_I(EnhanceRout, 0x594, 0x800)
@@ -731,6 +807,8 @@ ENH_A(EnhancePropDef, 0x490, 0xeul, 0x100)
 
 // element damage; 11 = the element of the profession and branch (gs table 0xb13980)
 void ObjectInterface::EnhancePropDmg(unsigned long i, int v) {
+  if (!ours(_imp)) return;
+ 
   if (i == 11) {
     static const int tab[6][2] = {{2, 3}, {4, 1}, {1, 0}, {3, 4}, {0, 2}, {2, 1}};
     int prof = A->prof(), branch = GetBranch();
@@ -743,6 +821,8 @@ void ObjectInterface::EnhancePropDmg(unsigned long i, int v) {
   upd(this, 0x100);
 }
 void ObjectInterface::EnhanceHealAddonRatio(float v, char both) {
+  if (!ours(_imp)) return;
+ 
   A->gsf<float>(0x1404) += v;
   if (both) {
     A->gsf<float>(0x1414) += v;
@@ -752,18 +832,26 @@ void ObjectInterface::EnhanceHealAddonRatio(float v, char both) {
   if (A->gsf<float>(0x1414) < -1.f) A->gsf<float>(0x1414) = -1.f;
 }
 void ObjectInterface::EnhanceBreakAddonRatio(float v) {
+  if (!ours(_imp)) return;
+ 
   A->gsf<float>(0x1378) += v;
   if (A->gsf<float>(0x1378) < 0.f) A->gsf<float>(0x1378) = 0.f;
 }
-void ObjectInterface::EnhanceFinalDamageFadeRatio(int v) {  // active_prop::IncFinalDamageFadeRatio
+void ObjectInterface::EnhanceFinalDamageFadeRatio(int v) {
+  if (!ours(_imp)) return;
+   // active_prop::IncFinalDamageFadeRatio
   int& f = *(int*)(A->prop + 0x12c0);
   f += v;
   if (f > 1000) f = 1000;
 }
-void ObjectInterface::EnhanceExpIncRatio(float) {}  // exp ratios are 1 on this line
+void ObjectInterface::EnhanceExpIncRatio(float) {
+  if (!ours(_imp)) return;
+ }  // exp ratios are 1 on this line
 // max / min run speed (active_prop + 0x12c4 / 0x12c8); gs puts 15 back as the
 // max, skillhost keeps its default 20 (opAddPlayer)
 void ObjectInterface::SetSpeedLimit(bool isMax, bool on, float v) {
+  if (!ours(_imp)) return;
+ 
   LOGV("skillhost: %lld SetSpeedLimit %d %d %g\n", (long long)A->id.id, isMax, on, v);
   if (isMax) A->gsf<float>(0x140c) = on ? v : 20.f;
   else A->gsf<float>(0x1410) = on ? v : 0.f;
@@ -773,6 +861,8 @@ void ObjectInterface::SetSpeedLimit(bool isMax, bool on, float v) {
 // ActiveImpl::Heal through ObjectInterface::Heal: + heal addon, * (1 + heal
 // addon ratio); player_be_healed to the healed, notify_healer to the healer
 void ObjectInterface::Heal(const XID& healer, unsigned long amount, bool notify) {
+  if (!ours(_imp)) return;
+ 
   int64_t x = (int64_t)amount + A->gsf<int>(0x3fc);
   float f = (float)x + (float)x * A->gsf<float>(0x1404);
   int amt = f <= 0 ? 0 : f >= 2.0e9f ? 2000000000 : (int)f;
@@ -818,6 +908,12 @@ static void setSeal(ActiveImpl* a, int idx, bool on, uint64_t bit) {
   o.i64(a->id.id).u64(a->sealState).u64(bit).u8(now ? 1 : 0);
   sendFrame(0x92, o);
 }
-void ObjectInterface::SetSilentSeal(bool on) { setSeal(A, SEAL_SILENT, on, 0x20000000ull); }
-void ObjectInterface::SetRootSeal(bool on) { setSeal(A, SEAL_ROOT, on, 0x10000000ull); }
-void ObjectInterface::SetIdleSeal(bool on) { setSeal(A, SEAL_IDLE, on, 0x80000000ull); }
+void ObjectInterface::SetSilentSeal(bool on) {
+  if (!ours(_imp)) return;
+  setSeal(A, SEAL_SILENT, on, 0x20000000ull); }
+void ObjectInterface::SetRootSeal(bool on) {
+  if (!ours(_imp)) return;
+  setSeal(A, SEAL_ROOT, on, 0x10000000ull); }
+void ObjectInterface::SetIdleSeal(bool on) {
+  if (!ours(_imp)) return;
+  setSeal(A, SEAL_IDLE, on, 0x80000000ull); }
