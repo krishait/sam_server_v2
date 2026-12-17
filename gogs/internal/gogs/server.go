@@ -362,6 +362,7 @@ func (s *Server) putRole(p *Player) error {
 	s.invSave(p, &v)                                        // inventory.go: bag only when it changed
 	s.rewardSave(p, &v)                                     // reward.go: level, exp, stored exp
 	s.taskSave(p, &v)                                       // task.go: quest data (save_tasks only)
+	s.taskRewardSave(p, &v)                                 // task.go: achievement points, reputation
 	res, err := s.db.call(uproto.TypePutRole, &uproto.PutRoleReq{Key: uproto.RoleId{Id: p.RoleID}, LineId: s.cfg.LineID, Value: v}, s.cfg.RPCTimeout)
 	if err != nil {
 		return err

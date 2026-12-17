@@ -1,6 +1,7 @@
 package gogs
 
 import (
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"sync"
@@ -234,4 +235,106 @@ func TestTaskSkillhost(t *testing.T) {
 		t.Fatalf("services: %v", s.Stats())
 	}
 	t.Logf("after NPC services: %v", s.Stats())
+}
+
+// TestTaskRewardsSkillhost (stage 3): a level 20 role hands in the automatic
+// level quest 224 (bind cash + 10 achievement points) and quest 10 from an NPC
+// (reputation 51 +1000); the rewards come back as actions, the role values
+// change, the client gets 137 / 139 and PutRole carries them.
+func TestTaskRewardsSkillhost(t *testing.T) {
+	bin, gs := os.Getenv("GOGS_SKILLHOST"), os.Getenv("GOGS_GS_BIN")
+	conf, data := os.Getenv("GOGS_GS_CONF"), os.Getenv("GOGS_GS_DATA")
+	if bin == "" || gs == "" || conf == "" || data == "" {
+		t.Skip("GOGS_SKILLHOST / GOGS_GS_BIN / GOGS_GS_CONF / GOGS_GS_DATA not set")
+	}
+	addr := freeAddr(t)
+	args := []string{"-listen", addr, "-gs", gs}
+	if os.Getenv("GOGS_SKILLHOST_V") != "" {
+		args = append(args, "-v")
+	}
+	cmd := exec.Command(bin, args...)
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+
+	cfg := DefaultConfig()
+	cfg.GSConf, cfg.GSDataRoot, cfg.GSExtConf, cfg.SkillHost = conf, data, os.Getenv("GOGS_GS_EXT"), addr
+	s := New(cfg)
+	if s.combat == nil {
+		t.Fatal("combat off")
+	}
+	var l pktLog
+	l.hook(s)
+	time.Sleep(3 * time.Second)
+	s.combat.start()
+	defer s.combat.close()
+	defer s.stopTaskBeat()
+	waitFor(t, "skillhost link", s.combat.link.up)
+
+	p := &Player{RoleID: 1006, Prof: 1, Level: 20, WorldTid: 1, info: &roleData{}, visible: map[int64]bool{}}
+	p.info.Detail = uproto.RoleDetail{Prof: 1, Level: 20, AchievementPoint: 5, FightValue: 1234, CampIndex: 255}
+	p.info.Bag = uproto.RoleBag{NormalCapacity: 48, EquipCapacity: 48, ServantCapacity: 48}
+	p.info.CreateTime = int32(time.Now().Unix())
+	s.world.add(p)
+	s.world.markReady(p)
+	s.combatEnter(p)
+	waitFor(t, "quests loaded", func() bool { return s.Stats()["task.loaded"] > 0 })
+	time.Sleep(2 * time.Second) // the automatic quests arrive
+	// quest 10 (reputation 51 +1000) is given by an NPC
+	s.taskEventNPC(p, tevCheckDeliver, (&skillW{}).u32(10).i64(0).b, 0, 0, 0, 0, 0, 0)
+	time.Sleep(time.Second)
+	// task_notify {u16 55, u8 reason, u32 task}: 5 CheckAwardDirect, then 1 GetAward
+	for _, reason := range []byte{5, 1} {
+		for _, task := range []uint32{224, 10} {
+			m := []byte{55, 0, reason, 0, 0, 0, 0}
+			binary.LittleEndian.PutUint32(m[3:], task)
+			s.handleTaskCmd(p, "task_notify", m)
+		}
+		time.Sleep(time.Second)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) && (s.Stats()["task.achievement"] == 0 || s.Stats()["task.reputation"] == 0) {
+		time.Sleep(200 * time.Millisecond)
+	}
+	st := s.Stats()
+	t.Logf("stats %v", st)
+	if st["task.achievement"] == 0 {
+		t.Fatal("no achievement points from quests")
+	}
+	if st["task.reputation"] == 0 {
+		t.Fatal("no reputation from quests")
+	}
+	ts := s.taskSt()
+	ts.mu.Lock()
+	r := ts.roles[1006]
+	ach, repu := r.achieve, append([]byte(nil), r.repu...)
+	ts.mu.Unlock()
+	if ach < 15 {
+		t.Fatalf("achievement points %d, want 5 + at least 10", ach)
+	}
+	if len(repu) != 264 {
+		t.Fatalf("reputation_data %d bytes", len(repu))
+	}
+	r51 := int32(binary.LittleEndian.Uint32(repu[51*4:]))
+	t.Logf("achievement %d, reputation 51 = %d", ach, r51)
+	if r51 < 1 {
+		t.Fatalf("reputation 51 = %d", r51)
+	}
+	var v roleData
+	v = *p.info
+	s.taskRewardSave(p, &v)
+	if v.Detail.AchievementPoint != ach || len(v.Detail.ReputationData) != 264 {
+		t.Fatalf("not in PutRole: %d %d", v.Detail.AchievementPoint, len(v.Detail.ReputationData))
+	}
+	a, _, ok := l.find("player_achievement_point")
+	if !ok {
+		t.Fatal("no player_achievement_point")
+	}
+	c, _, ok := l.find("player_change_reputation")
+	if !ok {
+		t.Fatal("no player_change_reputation")
+	}
+	t.Logf("S2C 137 %v, 139 %v", a, c)
 }

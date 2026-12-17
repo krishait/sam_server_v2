@@ -292,3 +292,21 @@ skill_host: 127.0.0.1:29900   # порожньо = бою немає
 - Інші послуги (крамниці, телепорти тощо) і `service_get_content` (6) поки лише рахуються в статистиці.
 
 Тест: `TestTaskSkillhost` вітає сервісного NPC світу 2 (з іншого світу відмова), потім просить і здає квест через нього; події доходять до libtask.
+
+### Квести, етап 3: нагороди (2026-12-17)
+
+Що реально є в `tasks.bytes` (3549 квестів, порахував skillhost по шаблонах libtask): нагороди найчастіше дають предмети, досвід, гроші, бафи (492), очки досягнень (538), репутацію (339), титули; цілі здебільшого вбивства (2560), час в інстансі (810), дійти до зони (737), чекати (669), видобуток (463).
+
+Зроблено в skillhost (`tasks.cpp`) за gs:
+- `DeliverAchievementPoint` / `GetAchievementPoint`: як `PlayerImpl::ModifyAchievementPoint` (межа 200000000), потім `OnTaskGetAchievementPoint`. gogs зберігає `RoleDetail.achievement_point` і шле `player_achievement_point` (137).
+- Репутація типу 0 (`DeliverRegionReputation`, `SetRegionReputation`, `GetRegionReputation`): `PlayerReputation` з образу gs (`SetReputationList`, `SetReputation` з межами таблиці репутацій, яку заповнює `ItemManager::InitFromDataMan`). Як `PlayerImpl::ChangeRegionReputation`: 60/61 не ростуть поза гільдією, 49 не зменшується, приріст 54 іде й у 52, приріст 53 у 51. gogs зберігає `RoleDetail.reputation_data` (264 байти) і шле `player_change_reputation` (139). Не зроблено: побічні дії id 63 (VIP), 60/61 (`SendSyncRoleData`), 57; репутація гільдії (тип 1) і приростові типи (лише в лог, 0).
+- `GetFightValue` = `RoleDetail.fight_value`, `GetFaction` = `camp_index` (255 → -1).
+- Квестові бафи (`DeliverBuff`, `HasBuff`, `GetBuffLev`, `GetBuffRemainTime`, `TakeAwayBuff`): лише запис у skillhost для перевірок квестів, бо бафів у skillhost ще нема. Баф не діє, клієнт його не бачить, після перезаходу його нема. `DeliverBuff` викликає `OnTaskGetBuff`.
+
+Знімок (op 0x10 / 0x11) після NPC тепер має `u32 achievement, u32 fight value, i32 faction, u16 n, reputation_data`; дії 10 (`i32 id, i32 нове значення, u8 notify, u16 n, reputation_data`) і 11 (`u32 очки`). Старий skillhost з новим gogs (і навпаки) не працює: ставити разом.
+
+Збереження: очки досягнень і репутація пишуться в PutRole, щойно квест їх змінив (як гроші й предмети, також без `save_tasks`).
+
+Ще не зроблено (наступні кроки): видобуток (463 цілі, у gogs нема копалин), інстанси (810), виклик монстрів і юнітів квестами (62), бафи по-справжньому, рахунки PK, вітальність, «інтеграл» повернення, репутація гільдії.
+
+Тест: `TestTaskRewardsSkillhost`: гравець 20 рівня здає квест 224 (+10 очок досягнень) і квест 10 від NPC (репутація 51 = 1000), клієнт отримує 137 і 139, PutRole їх несе.

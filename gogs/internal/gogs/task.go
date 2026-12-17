@@ -61,10 +61,14 @@ const (
 	tactCash      = 7
 	tactMail      = 8
 	tactSkill     = 9
+	tactRepu      = 10
+	tactAchieve   = 11
 
 	s2cObtainItem   = 77
 	s2cSpendMoney   = 84
 	s2cDeliverMoney = 118
+	s2cAchievement  = 137 // player_achievement_point {i64 role, i32 points}
+	s2cChangeRepu   = 139 // player_change_reputation {i32 id, i32 value, u8 notify}
 	dropTypeTask    = 2
 	moneyReasonTask = 4 // change_reason 4
 	taskNotifySize  = 7 // u16 command + task_notify_base (5)
@@ -77,6 +81,13 @@ type roleTasks struct {
 	changed bool   // data changed since GetRole
 	entered bool   // GS_OnPlayerEnterWorld sent
 	tick    uint32
+
+	// stage 3: RoleDetail values the quests read and change
+	achieve   uint32
+	fight     uint32
+	faction   int32
+	repu      []byte // reputation_data (264 bytes, empty for a new role)
+	rewardMod bool   // achieve or repu changed: PutRole writes them
 }
 
 type taskState struct {
@@ -98,8 +109,15 @@ func (s *Server) taskRole(p *Player) *roleTasks {
 	t := st.roles[p.RoleID]
 	if t == nil {
 		t = &roleTasks{}
+		t.faction = -1
 		if p.info != nil {
 			t.data = append([]byte(nil), p.info.Task.TaskData...)
+			d := &p.info.Detail
+			t.achieve, t.fight = d.AchievementPoint, d.FightValue
+			t.repu = append([]byte(nil), d.ReputationData...)
+			if d.CampIndex != 255 {
+				t.faction = int32(d.CampIndex)
+			}
 		}
 		st.roles[p.RoleID] = t
 	}
@@ -153,6 +171,11 @@ func (s *Server) taskSnap(p *Player, w *skillW, npc int64, npcTid uint32, npcWor
 	b.mu.Unlock()
 	w.u16(0) // titles: not on this line yet
 	w.i64(npc).u32(npcTid).i32(npcWorld).f32(nx).f32(ny).f32(nz)
+	t := s.taskRole(p)
+	st := s.taskSt()
+	st.mu.Lock()
+	w.u32(t.achieve).u32(t.fight).i32(t.faction).u16(uint16(len(t.repu))).raw(t.repu)
+	st.mu.Unlock()
 }
 
 // taskLoad is op 0x10, after ADD_PLAYER (also again after a skillhost reconnect).
@@ -236,6 +259,46 @@ func (s *Server) taskSave(p *Player, v *roleData) {
 	}
 	v.Task.TaskData = append([]byte(nil), t.data...)
 	v.DataMask |= 0x02
+}
+
+// taskRewardSave puts achievement points and reputation into the PutRole value
+// when quests changed them (like money and items, also without save_tasks).
+func (s *Server) taskRewardSave(p *Player, v *roleData) {
+	st := s.taskSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	t := st.roles[p.RoleID]
+	if t == nil || !t.rewardMod {
+		return
+	}
+	v.Detail.AchievementPoint = t.achieve
+	v.Detail.ReputationData = append([]byte(nil), t.repu...)
+}
+
+// taskRepu: PlayerImpl::ChangeRegionReputation done in skillhost; keep the
+// new reputation_data, player_change_reputation (139).
+func (s *Server) taskRepu(p *Player, id, v int32, notify uint8, data []byte) {
+	t := s.taskRole(p)
+	st := s.taskSt()
+	st.mu.Lock()
+	if len(data) == 264 {
+		t.repu = data
+	}
+	t.rewardMod = true
+	st.mu.Unlock()
+	s.invSend(p, newPkt(s2cChangeRepu).i32(id).i32(v).u8(notify))
+	s.count("task.reputation")
+}
+
+// taskAchieve: PlayerImpl::SetAchievementPoint, player_achievement_point (137).
+func (s *Server) taskAchieve(p *Player, v uint32) {
+	t := s.taskRole(p)
+	st := s.taskSt()
+	st.mu.Lock()
+	t.achieve, t.rewardMod = v, true
+	st.mu.Unlock()
+	s.invSend(p, newPkt(s2cAchievement).i64(p.RoleID).i32(int32(v)))
+	s.count("task.achievement")
 }
 
 func (s *Server) taskLeave(roleID int64) {
@@ -408,6 +471,17 @@ func (s *Server) onTaskActions(r *skillR) {
 			id, lvl := r.u32(), r.u32()
 			log.Printf("gogs: role %d quest skill %d level %d not done on this line", role, id, lvl)
 			s.count("task.skill_skipped")
+		case tactRepu:
+			id, v, notify := r.i32(), r.i32(), r.u8()
+			data := append([]byte(nil), r.bytes(int(r.u16()))...)
+			if p != nil && !r.bad {
+				s.taskRepu(p, id, v, notify, data)
+			}
+		case tactAchieve:
+			v := r.u32()
+			if p != nil && !r.bad {
+				s.taskAchieve(p, v)
+			}
 		default:
 			log.Printf("gogs: role %d unknown quest action %d", role, op)
 			return

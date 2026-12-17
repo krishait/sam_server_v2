@@ -34,6 +34,13 @@ struct TaskSnap {
   uint32_t npcTid = 0;
   int npcWorld = 0;
   float npcX = 0, npcY = 0, npcZ = 0;
+  // stage 3: RoleDetail achievement_point, fight_value, camp_index (255: none)
+  // and reputation_data (PlayerReputation: i32[64] + 8 flag bytes; empty for
+  // a new role)
+  uint32_t achievement = 0;
+  uint32_t fightValue = 0;
+  int faction = -1;
+  std::vector<unsigned char> repu;
 };
 
 // Task events (gogs -> skillhost op 0x11).
@@ -61,6 +68,8 @@ enum TaskAct {
   TACT_CASH = 7,        // i32 cash delta, i32 bind cash delta, u32 task
   TACT_MAIL = 8,        // u32 mail id (SendSystemMail)
   TACT_SKILL = 9,       // u32 skill, u32 level (DeliverSkill)
+  TACT_REPU = 10,       // i32 id, i32 new value, u8 notify, u16 n, reputation_data after it
+  TACT_ACHIEVE = 11,    // u32 achievement points now (DeliverAchievementPoint)
 };
 
 // Calls into host.cpp (the player actor there).

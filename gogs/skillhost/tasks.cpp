@@ -51,6 +51,8 @@ struct MapPos { int map; float v[3]; };
 enum TaskEvent : int { TASK_EVENT_ACCEPT, TASK_EVENT_SUCCESS, TASK_EVENT_FAILED, TASK_EVENT_GIVEUP };
 enum EGameXIDType : int { XID_PLAYER, XID_NPC_MONSTER, XID_MATTER };
 enum FTaskFinishMethod : int {};
+enum ReputationType : int { REPU_REGION = 0, REPU_LEAGUE = 1 };
+enum ReputationIncrementalType : int {};
 
 // gs TaskInterface (DWARF of gs): 24 bytes, _imp at 8. Only the methods we
 // define are declared; their names must match the gs ones exactly.
@@ -141,6 +143,19 @@ struct TaskInterface {
   void ModifyStageValue(int, int);
   void InsertWaitTimer(unsigned, unsigned, size_t);
   void TaskCountUpdate(int, int, int, int);
+  // stage 3
+  unsigned GetAchievementPoint();
+  void DeliverAchievementPoint(unsigned, int64_t);
+  int GetRegionReputation(ReputationType, int, ReputationIncrementalType);
+  void DeliverRegionReputation(ReputationType, int, int, bool, int64_t);
+  void SetRegionReputation(ReputationType, int, int, bool, int64_t);
+  unsigned GetFightValue();
+  int GetFaction() const;
+  bool HasBuff(unsigned);
+  unsigned GetBuffLev(unsigned);
+  int GetBuffRemainTime(unsigned);
+  void TakeAwayBuff(unsigned);
+  void DeliverBuff(unsigned, unsigned);
 };
 
 struct World {
@@ -159,6 +174,8 @@ void OnTaskPlayerLevelUp(TaskInterface*);
 bool OnTaskCheckAward(TaskInterface*, unsigned, long);
 void OnTaskGiveUpOneTask(TaskInterface*, unsigned, bool);
 void OnTaskManualTrig(TaskInterface*, unsigned);
+void OnTaskGetAchievementPoint(TaskInterface*);
+void OnTaskGetBuff(TaskInterface*, unsigned);
 namespace TaskLogic {
 enum EEventType : int {};
 struct TaskEntryEvent {
@@ -183,6 +200,13 @@ struct TaskCtx {
   std::vector<unsigned char> lastSaved;
   struct Timer { unsigned task; uint64_t due; };
   std::vector<Timer> timers;
+  // gs PlayerReputation (264 bytes), filled from the snapshot before each event
+  alignas(16) unsigned char repu[272];
+  bool repuOK = false;
+  // quest buffs: DeliverBuff -> buff id -> level. Only a record for the quest
+  // checks (HasBuff, GetBuffLev): skillhost has no buffs yet (no effect, not
+  // shown, gone on relog).
+  std::map<unsigned, unsigned> buffs;
 };
 
 namespace {
@@ -212,6 +236,11 @@ void (*TI_Heartbeat)(TaskInterface*, size_t);
 void (*TI_BeforeSave)(TaskInterface*);
 unsigned (*TI_FinishMask)(TaskInterface*);
 ATaskTempl* (*TI_GetTempl)(unsigned);
+void (*PR_ctor)(void*);
+void (*PR_setList)(void*, const void*, size_t);
+int (*PR_set)(void*, int, int);
+int (*PR_get)(const void*, int);
+void* (*PR_policy)();
 void* g_tiVtbl = nullptr;
 
 // ---- actions
@@ -524,6 +553,114 @@ void TaskInterface::InsertWaitTimer(unsigned task, unsigned sec, size_t) {
 }
 void TaskInterface::TaskCountUpdate(int, int, int, int) {}
 
+// ---- stage 3: achievement points, reputation, fight value, faction, quest buffs
+
+// PlayerImpl::ModifyAchievementPoint: SetAchievementPoint (cap 200000000),
+// player_achievement_point (137), then OnTaskGetAchievementPoint. Another
+// target (team share) is not done.
+unsigned TaskInterface::GetAchievementPoint() { return CTX->snap.achievement; }
+void TaskInterface::DeliverAchievementPoint(unsigned n, int64_t target) {
+  TaskCtx* c = CTX;
+  if (target && target != c->role) return;
+  uint32_t old = c->snap.achievement;
+  uint64_t v = (uint64_t)old + n;
+  if (v > 200000000) v = 200000000;
+  if ((uint32_t)v == old) return;
+  c->snap.achievement = (uint32_t)v;
+  act(c, TACT_ACHIEVE);
+  put<uint32_t>(c->out, c->snap.achievement);
+  OnTaskGetAchievementPoint(this);
+}
+
+// gs PlayerReputation from the snapshot's reputation_data (empty: the
+// policy's start values, as PlayerReputation::SetReputationList with size 0).
+// Needs the reputation table (PlayerReputation::policy, filled by
+// ItemManager::InitFromDataMan): without the gs item system it is off.
+static bool repuOn() {
+  void* pol = PR_policy ? PR_policy() : nullptr;
+  return pol && *(void**)pol;
+}
+static void repuFromSnap(TaskCtx* c) {
+  c->repuOK = repuOn();
+  if (!c->repuOK) return;
+  memset(c->repu, 0, sizeof c->repu);
+  PR_ctor(c->repu);
+  if (c->snap.repu.size() == 264) PR_setList(c->repu, c->snap.repu.data(), 264);
+  else PR_setList(c->repu, nullptr, 0);
+}
+static void repuChanged(TaskCtx* c, int id, int v, bool notify) {
+  act(c, TACT_REPU);
+  put<int32_t>(c->out, id); put<int32_t>(c->out, v); put<uint8_t>(c->out, notify ? 1 : 0);
+  put<uint16_t>(c->out, 264);
+  put(c->out, c->repu, 264);
+  c->snap.repu.assign(c->repu, c->repu + 264);
+}
+// PlayerImpl::ChangeRegionReputation(id, delta, notify) without the side
+// effects of ids 63 (VIP level), 60/61 (SendSyncRoleData) and 57.
+static void repuChange(TaskCtx* c, int id, int delta, bool notify) {
+  if (!c->repuOK || id < 0 || id > 63 || delta == 0) return;
+  if (delta > 0 && c->snap.league == 0 && (id == 60 || id == 61)) return;  // !OI_IsLeagueMember
+  if (delta < 0 && id == 49) return;
+  int old = PR_get(c->repu, id);
+  int v = PR_set(c->repu, id, old + delta);
+  repuChanged(c, id, v, notify);
+  if (id == 63 || id == 60 || id == 61 || id == 57)
+    host_log(true, "skillhost task %lld: reputation %d side effect not done\n", (long long)c->role, id);
+  int gained = v - old;
+  int also = id == 54 ? 52 : id == 53 ? 51 : -1;  // gains of 54 / 53 also go to 52 / 51
+  if (also >= 0 && delta > 0 && gained) {
+    int o2 = PR_get(c->repu, also);
+    repuChanged(c, also, PR_set(c->repu, also, o2 + gained), notify);
+  }
+}
+int TaskInterface::GetRegionReputation(ReputationType t, int id, ReputationIncrementalType) {
+  TaskCtx* c = CTX;
+  if (t != REPU_REGION) {
+    host_log(true, "skillhost task %lld: reputation type %d not done (0)\n", (long long)c->role, (int)t);
+    return 0;
+  }
+  return c->repuOK && id >= 0 && id <= 63 ? PR_get(c->repu, id) : 0;
+}
+void TaskInterface::DeliverRegionReputation(ReputationType t, int id, int v, bool notify, int64_t target) {
+  TaskCtx* c = CTX;
+  if (target && target != c->role) return;
+  if (t != REPU_REGION) {
+    host_log(true, "skillhost task %lld: reputation type %d id %d +%d not done\n", (long long)c->role, (int)t, id, v);
+    return;
+  }
+  repuChange(c, id, v, notify);
+}
+void TaskInterface::SetRegionReputation(ReputationType t, int id, int v, bool notify, int64_t target) {
+  TaskCtx* c = CTX;
+  if (target && target != c->role) return;
+  if (t != REPU_REGION || !c->repuOK || id < 0 || id > 63) {
+    host_log(true, "skillhost task %lld: set reputation type %d id %d not done\n", (long long)c->role, (int)t, id);
+    return;
+  }
+  repuChange(c, id, v - PR_get(c->repu, id), notify);
+}
+
+// gs: PlayerFightValue::GetValue (the fight value gogs has: RoleDetail fight_value)
+unsigned TaskInterface::GetFightValue() { return CTX->snap.fightValue; }
+// gs: Player camp (base_info camp_index, 255 -> -1)
+int TaskInterface::GetFaction() const { return ((TaskCtx*)_imp)->snap.faction; }
+
+bool TaskInterface::HasBuff(unsigned id) { return CTX->buffs.count(id) != 0; }
+unsigned TaskInterface::GetBuffLev(unsigned id) {
+  auto it = CTX->buffs.find(id);
+  return it == CTX->buffs.end() ? 0 : it->second;
+}
+int TaskInterface::GetBuffRemainTime(unsigned id) { return HasBuff(id) ? 3600 : 0; }
+void TaskInterface::TakeAwayBuff(unsigned id) { CTX->buffs.erase(id); }
+// gs: SkillInterface::AddSkillBuff(player, id); BuffMan then calls OnTaskGetBuff.
+void TaskInterface::DeliverBuff(unsigned id, unsigned lvl) {
+  TaskCtx* c = CTX;
+  if (!id) return;
+  c->buffs[id] = lvl ? lvl : 1;
+  host_log(true, "skillhost task %lld: quest buff %u (recorded only)\n", (long long)c->role, id);
+  OnTaskGetBuff(this, id);
+}
+
 // gs PlayerImpl::IsDeliverLegal, called by the gs TaskInterface logic with _imp.
 static bool ourIsDeliverLegal(PlayerImpl* imp) {
   TaskCtx* c = (TaskCtx*)imp;
@@ -769,6 +906,11 @@ bool resolve() {
   R(TI_BeforeSave, "_ZN13TaskInterface17GS_BeforeSaveDataEv");
   R(TI_FinishMask, "_ZN13TaskInterface19GetFinishMethodMaskEv");
   R(TI_GetTempl, "_ZN13TaskInterface12GetTaskTemplEj");
+  R(PR_ctor, "_ZN16PlayerReputationC1Ev");
+  R(PR_setList, "_ZN16PlayerReputation17SetReputationListEPKvm");
+  R(PR_set, "_ZN16PlayerReputation13SetReputationEii");
+  R(PR_get, "_ZNK16PlayerReputation13GetReputationEi");
+  R(PR_policy, "_ZN16PlayerReputation6policy11GetInstanceEv");
   g_tiVtbl = gsimage_sym("_ZTV13TaskInterface");
   return true;
 }
@@ -880,6 +1022,7 @@ bool tasks_load(int64_t role, const unsigned char* data, size_t n, const TaskSna
   tasks_drop(role);
   TaskCtx* c = newCtx(role);
   c->snap = snap;
+  repuFromSnap(c);
   g_ctx[role] = c;
   // player_task::InitTaskData: LoadBin; a role without data starts empty
   static const unsigned char none[1] = {0};
@@ -922,7 +1065,8 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
   auto itc = g_ctx.find(role);
   if (itc == g_ctx.end()) return;
   TaskCtx* c = itc->second;
-  c->snap = snap;
+  if (&c->snap != &snap) c->snap = snap;
+  repuFromSnap(c);
   TaskInterface* t = &c->ti;
   if (ev != TEV_HEARTBEAT || g_traceBeats) host_log(true, "skillhost task %lld: event %d (%zu bytes)\n", (long long)role, ev, n);
   switch (ev) {

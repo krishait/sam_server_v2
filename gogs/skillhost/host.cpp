@@ -1117,7 +1117,8 @@ uint64_t host_now_ms() { return g_now; }
 // i64 money, i32 cash, i32 bind cash, i32 vip, i32 create time, i32 rename time,
 // i64 spouse, i32 marry status, i64 league, i32 league caste, u16 n, n x {u32 tid,
 // u32 count, u8 location}, 10 x u32 equipment tid, u16 n, n x i32 title,
-// i64 npc, u32 npc tid, i32 npc world, f32 npc x, y, z.
+// i64 npc, u32 npc tid, i32 npc world, f32 npc x, y, z, u32 achievement points,
+// u32 fight value, i32 faction, u16 n, reputation_data.
 static TaskSnap getSnap(In& in) {
   TaskSnap s;
   s.female = in.get<uint8_t>() != 0;
@@ -1144,6 +1145,11 @@ static TaskSnap getSnap(In& in) {
   s.npcTid = in.get<uint32_t>();
   s.npcWorld = in.get<int32_t>();
   s.npcX = in.get<float>(); s.npcY = in.get<float>(); s.npcZ = in.get<float>();
+  s.achievement = in.get<uint32_t>();
+  s.fightValue = in.get<uint32_t>();
+  s.faction = in.get<int32_t>();
+  n = in.get<uint16_t>();
+  if (const unsigned char* r = in.bytes(n)) s.repu.assign(r, r + n);
   return s;
 }
 
