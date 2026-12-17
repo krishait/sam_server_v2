@@ -1226,6 +1226,27 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
       host_log(true, "skillhost task %lld: exchange %u: item %u x%u\n", (long long)role, id, tid, cnt);
       break;
     }
+    case TEV_USE_ITEM: {
+      // gs TaskDiceItem::IsItemCanUse + OnUse (the cooldown and the random
+      // pick are done by gogs): every quest of the item must pass
+      // CheckCanDeliverTask(task, true), else error 0x11; then
+      // OnTaskCheckAndDeliver(chosen, 0), else 0x11.
+      uint8_t where = arg<uint8_t>(a, n);
+      uint16_t idx = arg<uint16_t>(a, n);
+      uint32_t tid = arg<uint32_t>(a, n), chosen = arg<uint32_t>(a, n);
+      unsigned cnt = arg<uint8_t>(a, n);
+      static auto check = (int (*)(TaskInterface*, unsigned, bool))gsimage_sym("_ZN13TaskInterface19CheckCanDeliverTaskEjb");
+      int32_t res = 0;
+      for (unsigned i = 0; i < cnt; i++) {
+        uint32_t task = arg<uint32_t>(a, n);
+        if (task && (!check || check(t, task, true) != 0)) res = 0x11;
+      }
+      if (!res && !OnTaskCheckAndDeliver(t, chosen, 0)) res = 0x11;
+      host_log(true, "skillhost task %lld: use item %u (quest %u): %d\n", (long long)role, tid, chosen, res);
+      act(c, TACT_USE_ITEM);
+      put<uint8_t>(c->out, where); put<uint16_t>(c->out, idx); put<uint32_t>(c->out, tid); put<int32_t>(c->out, res);
+      break;
+    }
     default: host_log(false, "skillhost tasks: unknown event %d\n", ev);
   }
   flush(c);

@@ -482,6 +482,11 @@ func (s *Server) onTaskActions(r *skillR) {
 			if p != nil && !r.bad {
 				s.taskAchieve(p, v)
 			}
+		case tactUseItem: // useitem.go
+			where, idx, tid, res := r.u8(), r.u16(), r.i32(), r.i32()
+			if p != nil && !r.bad {
+				s.onUseItem(p, where, idx, tid, res)
+			}
 		default:
 			log.Printf("gogs: role %d unknown quest action %d", role, op)
 			return

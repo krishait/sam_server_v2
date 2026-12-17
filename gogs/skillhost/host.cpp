@@ -771,7 +771,9 @@ static bool levelUp(ActiveImpl* a) {
 // PlayerImpl::IncExp(exp, reason 2 = kill): exp ratios are 1 here (no exp
 // items, server stage or double exp on this line).
 static void incExp(ActiveImpl* a, int64_t exp, const Vector3& pos, int reason = 2, int param = 0) {
-  if (exp <= 0) return;
+  // reward_ready() resolves the gs level tables on first use: a quest exp
+  // award before the first kill came here with them unresolved (crash)
+  if (exp <= 0 || !reward_ready()) return;
   int lvl = a->level();
   int64_t need = rw_lvlup_exp(lvl);
   int maxOpen = rw_max_open_level();

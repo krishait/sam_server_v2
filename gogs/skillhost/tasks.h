@@ -57,6 +57,7 @@ enum TaskEv {
   TEV_MANUAL_TRIG = 10,   // u32 task: OnTaskManualTrig
   TEV_MINING = 11,        // u32 mine tid: OnTaskMining (a mine gathered)
   TEV_EXCHANGE = 12,      // u32 exchange id, u32 tid, u32 count, u8 bind: DeliverItem + OnTaskExchange
+  TEV_USE_ITEM = 13,      // u8 where, u16 index, u32 tid, u32 chosen task, u8 n, n x u32 tasks: TaskDiceItem use
 };
 
 // Actions (skillhost -> gogs, in 0x90 {i64 role, u16 n, actions}).
@@ -72,6 +73,7 @@ enum TaskAct {
   TACT_SKILL = 9,       // u32 skill, u32 level (DeliverSkill)
   TACT_REPU = 10,       // i32 id, i32 new value, u8 notify, u16 n, reputation_data after it
   TACT_ACHIEVE = 11,    // u32 achievement points now (DeliverAchievementPoint)
+  TACT_USE_ITEM = 12,   // u8 where, u16 index, u32 tid, i32 result (0 used, else error_message code)
 };
 
 // Calls into host.cpp (the player actor there).
