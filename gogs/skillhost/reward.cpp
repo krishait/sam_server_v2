@@ -117,3 +117,19 @@ void rw_drop(int monsterTid, int ownerLevel, int ownerProf, Drop& out) {
   out.moneyDelay = (unsigned char)g_cfg[0x4c / 4];  // MoneyMatterImpl _pickup_delay_sec
   if (out.moneyDelay == 0) out.moneyDelay = 1;
 }
+
+bool rw_gen_item(int tid, int count, bool bind, int expire, ItemRec& out) {
+  if (!reward_ready() || tid <= 0) return false;
+  int quality = 0;
+  void* d = GenerateItem(items_dataman(), tid, &quality, nullptr, 0);
+  if (!d) return false;
+  ItemDataHead* h = (ItemDataHead*)d;
+  unsigned long n = count > 0 ? (unsigned long)count : 1;
+  h->total = h->pile < n ? h->pile : n;
+  h->mall = 0;
+  if (bind) h->proc |= 0x10;  // bound (as gs PlayerImpl::DeliverItem binds task items)
+  out = items_from_data(d, 0);
+  FreeItem(d);
+  if (expire > 0) out.expire = expire;
+  return out.tid != 0;
+}

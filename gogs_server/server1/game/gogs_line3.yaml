@@ -24,3 +24,4 @@ gs_conf: gs.conf
 gs_ext_conf: ext3.conf
 gs_data_root: ../../config
 skill_host: 127.0.0.1:29903
+save_tasks: false  # task.go: quest data to the DB only when true (check quests first)

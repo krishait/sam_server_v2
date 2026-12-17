@@ -14,6 +14,7 @@
 #include "gsimage.h"
 #include "items.h"
 #include "reward.h"
+#include "tasks.h"
 #include "wrapper.h"
 
 #include <arpa/inet.h>
@@ -27,6 +28,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdarg>
 #include <cstdlib>
 #include <cerrno>
 #include <algorithm>
@@ -726,18 +728,22 @@ static void sendFullProps(ActiveImpl* a) {
 // 0x8D: {i64 role, i32 gained, u8 exp type (0 exp, 1 stored exp), f32 x, f32 z,
 // i64 exp, i64 stored exp, u8 level, u8 levelled up}. gogs sends receive_exp,
 // then player_exp, or level_up; after a level up 0x85 and 0x8C follow.
-static void sendExp(ActiveImpl* a, int64_t gained, int type, const Vector3& pos, bool up) {
+// Tail (optional for gogs): u8 receive_exp reason (2 kill, 4 task), i32 param (task id).
+static std::set<int64_t> g_taskLevelUps;  // OnTaskPlayerLevelUp after the current call
+static void sendExp(ActiveImpl* a, int64_t gained, int type, const Vector3& pos, bool up, int reason = 2, int param = 0) {
   Out o;
   o.i64(a->id.id).i32((int32_t)gained).u8((uint8_t)type).f32(pos.x).f32(pos.z);
   o.i64(a->exp()).i64(a->exp2()).u8(a->level()).u8(up ? 1 : 0);
+  o.u8((uint8_t)reason).i32(param);
   sendFrame(0x8D, o);
+  if (up) g_taskLevelUps.insert(a->id.id);
 }
 
 // PlayerImpl::IncExp2: stored experience
-static void incExp2(ActiveImpl* a, int64_t n, const Vector3& pos) {
+static void incExp2(ActiveImpl* a, int64_t n, const Vector3& pos, int reason = 2, int param = 0) {
   if (n <= 0) return;
   a->exp2() += n;
-  sendExp(a, n, 1, pos, false);
+  sendExp(a, n, 1, pos, false, reason, param);
 }
 
 // PlayerImpl::LevelUp(false): one level when the experience is there.
@@ -764,13 +770,13 @@ static bool levelUp(ActiveImpl* a) {
 
 // PlayerImpl::IncExp(exp, reason 2 = kill): exp ratios are 1 here (no exp
 // items, server stage or double exp on this line).
-static void incExp(ActiveImpl* a, int64_t exp, const Vector3& pos) {
+static void incExp(ActiveImpl* a, int64_t exp, const Vector3& pos, int reason = 2, int param = 0) {
   if (exp <= 0) return;
   int lvl = a->level();
   int64_t need = rw_lvlup_exp(lvl);
   int maxOpen = rw_max_open_level();
   if (lvl >= maxOpen && a->exp() >= need) {
-    incExp2(a, (int64_t)((float)exp * 1.0f), pos);  // * _exp2_inc_ratio (1.0)
+    incExp2(a, (int64_t)((float)exp * 1.0f), pos, reason, param);  // * _exp2_inc_ratio (1.0)
     return;
   }
   int64_t over = 0;
@@ -780,12 +786,12 @@ static void incExp(ActiveImpl* a, int64_t exp, const Vector3& pos) {
   }
   a->exp() += exp;
   bool up = a->exp() >= need && levelUp(a);
-  sendExp(a, exp, 0, pos, up);
+  sendExp(a, exp, 0, pos, up, reason, param);
   if (up) {
     sendProps(a);
     sendFullProps(a);
   }
-  if (over > 0) incExp2(a, (int64_t)((float)over * 1.0f), pos);
+  if (over > 0) incExp2(a, (int64_t)((float)over * 1.0f), pos, reason, param);
 }
 
 // 0x8E: {i64 npc, i64 owner, i32 world, f32 x, y, z, f32 body, u16 n, n x {u32
@@ -833,6 +839,11 @@ static void onKilled(ActiveImpl* npc) {
     LOGV("skillhost: player %lld gets %lld exp for %lld (dmg %lld of %lld)\n", (long long)p->id.id, (long long)e,
          (long long)npc->id.id, (long long)kv.second.dmg, (long long)total);
     incExp(p, e, npc->pos);
+  }
+  // PlayerImpl MSG handler -> OnTaskKillMonster(tid, level) for the owner of the kill
+  if (owner && npc->monster && tasks_has(owner->id.id)) {
+    uint32_t args[2] = {(uint32_t)npc->tid, (uint32_t)npc->level()};
+    tasks_event_last(owner->id.id, TEV_KILL, (const unsigned char*)args, sizeof args);
   }
   // NPCImpl::DropReward -> DropMananger::GenerateRewardForPlayer
   if (!owner || !npc->monster) return;
@@ -1068,12 +1079,116 @@ static void heartbeat() {
   }
 }
 
+// ------------------------------------------------------------------ quests (tasks.cpp)
+int host_player_level(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc ? a->level() : -1; }
+int host_player_prof(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc ? a->prof() : -1; }
+bool host_player_dead(int64_t role) { ActiveImpl* a = findID(role); return a && a->dead; }
+unsigned host_skill_level(int64_t role, unsigned skill) {
+  ActiveImpl* a = findID(role);
+  return a && skill <= 0xffff ? (unsigned)std::max(0, (int)a->skill.GetSkillLevel((uint16_t)skill)) : 0;
+}
+// PlayerImpl::ReceiveTaskExp -> ReceiveExp(change_reason 4, task id)
+void host_task_exp(int64_t role, int64_t exp, unsigned task) {
+  ActiveImpl* a = findID(role);
+  if (a && !a->npc) incExp(a, exp, a->pos, 4, (int)task);
+}
+void host_send_self(int64_t role, const void* pkt, size_t n) {
+  Out p;
+  p.raw(pkt, n);
+  ActiveImpl* a = findID(role);
+  if (a) sendS2C(S2C_SELF, a->id, p);
+}
+// 0x90 {i64 role, u16 n, actions (tasks.h TaskAct)}
+void host_task_result(int64_t role, const std::vector<unsigned char>& actions, uint16_t count) {
+  Out o;
+  o.i64(role).u16(count).raw(actions.data(), actions.size());
+  sendFrame(0x90, o);
+}
+void host_log(bool verbose, const char* fmt, ...) {
+  if (verbose && !g_verbose) return;
+  va_list ap;
+  va_start(ap, fmt);
+  vfprintf(stderr, fmt, ap);
+  va_end(ap);
+}
+uint64_t host_now_ms() { return g_now; }
+
+// snapshot on the wire: u8 female, u8 dead, i32 world, f32 x, y, z, i32 line,
+// i64 money, i32 cash, i32 bind cash, i32 vip, i32 create time, i32 rename time,
+// i64 spouse, i32 marry status, i64 league, i32 league caste, u16 n, n x {u32 tid,
+// u32 count, u8 location}, 10 x u32 equipment tid, u16 n, n x i32 title,
+// i64 npc, u32 npc tid, i32 npc world, f32 npc x, y, z.
+static TaskSnap getSnap(In& in) {
+  TaskSnap s;
+  s.female = in.get<uint8_t>() != 0;
+  s.dead = in.get<uint8_t>() != 0;
+  s.world = in.get<int32_t>();
+  s.x = in.get<float>(); s.y = in.get<float>(); s.z = in.get<float>();
+  s.line = in.get<int32_t>();
+  s.money = in.get<int64_t>();
+  s.cash = in.get<int32_t>(); s.bindCash = in.get<int32_t>();
+  s.vip = in.get<int32_t>();
+  s.createTime = in.get<int32_t>(); s.renameTime = in.get<int32_t>();
+  s.spouse = in.get<int64_t>(); s.marryStatus = in.get<int32_t>();
+  s.league = in.get<int64_t>(); s.leagueCaste = in.get<int32_t>();
+  uint16_t n = in.get<uint16_t>();
+  for (uint16_t i = 0; i < n && !in.bad; i++) {
+    TaskSnap::Item it;
+    it.tid = in.get<uint32_t>(); it.count = in.get<uint32_t>(); it.loc = in.get<uint8_t>();
+    s.items.push_back(it);
+  }
+  for (int i = 0; i < 10; i++) s.equip[i] = in.get<uint32_t>();
+  n = in.get<uint16_t>();
+  for (uint16_t i = 0; i < n && !in.bad; i++) s.titles.push_back(in.get<int32_t>());
+  s.npc = in.get<int64_t>();
+  s.npcTid = in.get<uint32_t>();
+  s.npcWorld = in.get<int32_t>();
+  s.npcX = in.get<float>(); s.npcY = in.get<float>(); s.npcZ = in.get<float>();
+  return s;
+}
+
+static void taskLevelUps() {
+  while (!g_taskLevelUps.empty()) {
+    int64_t r = *g_taskLevelUps.begin();
+    g_taskLevelUps.erase(g_taskLevelUps.begin());
+    if (tasks_has(r)) tasks_level_up(r);
+  }
+}
+
+// 0x10 {i64 role, u32 n, task data, snap} -> 0x91 {i64 role, u8 0 no quests / 1 loaded /
+// 2 data did not load (gogs must not save it)}; then 0x90 with the data if it changed.
+static void opTaskLoad(In& in) {
+  int64_t role = in.get<int64_t>();
+  uint32_t n = in.get<uint32_t>();
+  const unsigned char* d = in.bytes(n);
+  TaskSnap snap = getSnap(in);
+  if (in.bad) { LOGI("skillhost: bad task load\n"); return; }
+  uint8_t st = 0;
+  if (tasks_ready()) st = tasks_load(role, d, n, snap) ? 1 : 2;
+  Out o;
+  o.i64(role).u8(st);
+  sendFrame(0x91, o);
+}
+
+// 0x11 {i64 role, snap, u8 event, u32 n, args}
+static void opTaskEvent(In& in) {
+  int64_t role = in.get<int64_t>();
+  TaskSnap snap = getSnap(in);
+  int ev = in.get<uint8_t>();
+  uint32_t n = in.get<uint32_t>();
+  const unsigned char* a = in.bytes(n);
+  if (in.bad) { LOGI("skillhost: bad task event\n"); return; }
+  if (!tasks_has(role)) return;
+  tasks_event(role, snap, ev, a, n);
+  taskLevelUps();
+}
+
 static void handle(uint8_t op, In& in) {
   switch (op) {
     case 0x01: opHello(in); break;
     case 0x02: opAddPlayer(in); break;
     case 0x03: opAddNPC(in); break;
-    case 0x04: delActor(in.get<int64_t>()); break;
+    case 0x04: { int64_t id = in.get<int64_t>(); tasks_drop(id); delActor(id); break; }
     case 0x05: {
       int64_t id = in.get<int64_t>();
       int world = in.get<int32_t>();
@@ -1133,6 +1248,15 @@ static void handle(uint8_t op, In& in) {
       break;
     }
     case 0x0C: opEquip(in); break;
+    case 0x10: opTaskLoad(in); break;
+    case 0x11: opTaskEvent(in); break;
+    case 0x12: {  // S2C task_data (115) for get_task_data
+      int64_t role = in.get<int64_t>();
+      std::vector<unsigned char> pkt;
+      if (!in.bad && tasks_client_data(role, pkt)) host_send_self(role, pkt.data(), pkt.size());
+      break;
+    }
+    case 0x13: tasks_drop(in.get<int64_t>()); break;
     case 0x0D: {  // properties for self_get_property
       ActiveImpl* a = findID(in.get<int64_t>());
       if (!in.bad && a && !a->npc) sendFullProps(a);
@@ -1193,7 +1317,7 @@ static void dropClient() {
   if (g_client >= 0) close(g_client);
   g_client = -1;
   g_wbuf.clear();
-  for (auto& kv : g_actors) delete kv.second;
+  for (auto& kv : g_actors) { tasks_drop(kv.first); delete kv.second; }
   g_actors.clear();
   g_pending.clear();
   LOGI("skillhost: gogs disconnected, actors cleared\n");
@@ -1202,7 +1326,7 @@ static void dropClient() {
 int main(int argc, char** argv) {
   const char* listen = "127.0.0.1:29900";
   const char* gs = "./gs";
-  bool skdebug = false, noItems = false;
+  bool skdebug = false, noItems = false, noTasks = false;
   for (int i = 1; i < argc; i++) {
     std::string a = argv[i];
     if (a == "-listen" && i + 1 < argc) listen = argv[++i];
@@ -1210,7 +1334,8 @@ int main(int argc, char** argv) {
     else if (a == "-v") g_verbose = 1;
     else if (a == "-skdebug") skdebug = true;
     else if (a == "-noitems") noItems = true;
-    else { fprintf(stderr, "usage: skillhost [-listen 127.0.0.1:29900] [-gs path/to/gs] [-v] [-skdebug] [-noitems]\n"); return 2; }
+    else if (a == "-notasks") noTasks = true;
+    else { fprintf(stderr, "usage: skillhost [-listen 127.0.0.1:29900] [-gs path/to/gs] [-v] [-skdebug] [-noitems] [-notasks]\n"); return 2; }
   }
   signal(SIGPIPE, SIG_IGN);
   if (!loadGsCode(gs)) return 1;
@@ -1220,6 +1345,7 @@ int main(int argc, char** argv) {
     size_t sl = dir.rfind('/');
     dir = sl == std::string::npos ? "." : dir.substr(0, sl ? sl : 1);
     if (!items_init(dir)) LOGI("skillhost: no gs item system, equipment gives no properties\n");
+    else if (!noTasks && !tasks_init(dir)) LOGI("skillhost: no quests\n");
   }
   __ENABLE_SKPRINTF(skdebug);  // PlayerTemplate::Load sets it from gs.conf
   std::string hp = listen;
@@ -1278,6 +1404,8 @@ int main(int argc, char** argv) {
     if (g_now - lastTick >= 50) {
       lastTick = g_now;
       tickCasts();
+      tasks_tick();
+      taskLevelUps();
     }
     if (g_now - lastBeat >= 1000) {
       lastBeat = g_now;

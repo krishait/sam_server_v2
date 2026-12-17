@@ -139,6 +139,10 @@ func (s *Server) onExp(r *skillR) {
 	if r.bad {
 		return
 	}
+	reason, param := uint8(expReasonKill), int32(0)
+	if len(r.b)-r.off >= 5 { // newer skillhost: receive_exp reason and param (task.go: 4, task id)
+		reason, param = r.u8(), r.i32()
+	}
 	p := s.world.Get(role)
 	if p == nil {
 		return
@@ -148,7 +152,11 @@ func (s *Server) onExp(r *skillR) {
 	st.exp2[role] = exp2
 	st.mu.Unlock()
 	s.world.setLevelExp(p, level, exp)
-	s.invSend(p, newPkt(s2cReceiveExp).i32(gained).u8(typ).u8(expReasonKill).i32(0).f32bits(x).f32bits(z))
+	rx := newPkt(s2cReceiveExp).i32(gained).u8(typ).u8(reason).i32(param)
+	if reason == expReasonKill {
+		rx.f32bits(x).f32bits(z)
+	}
+	s.invSend(p, rx)
 	s.invSend(p, newPkt(s2cPlayerExp).i64(exp).i64(exp2))
 	s.count("reward.exp")
 	if !up {
@@ -406,6 +414,7 @@ func (s *Server) matterPickup(m *matter) {
 		s.invSend(p, newPkt(s2cPickupItem).i32(it.tid).i32(it.expire).u16(uint16(picked)).u16(uint16(slot.count)).
 			u8(m.loc).u16(uint16(idx)).u8(bind))
 		s.count("reward.item_picked")
+		s.taskGotItem(p, it.tid) // task.go: OnTaskGetItem
 	}
 	if picked >= m.item.count {
 		if roles := s.removeMatter(m); roles != nil {

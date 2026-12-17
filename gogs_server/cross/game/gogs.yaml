@@ -28,3 +28,4 @@ gs_ext_conf: ext1.conf
 gs_data_root: ../../config
 # Combat via skillhost (remove to disable combat):
 skill_host: 127.0.0.1:19900
+save_tasks: false  # task.go: quest data to the DB only when true (check quests first)

@@ -1,0 +1,97 @@
+#pragma once
+// tasks: the quests of the original gs. libtask.so (the gs quest library,
+// loaded as it is) does the quest logic; gs gives it the player through
+// TaskInterface. Here TaskInterface is ours: the methods that read or change
+// the player use the state gogs sends with every event (TaskSnap) and return
+// what changed as actions; the methods that only work on the quest data run
+// from the gs image. See ../docs/GOGS.md, section "Квести (libtask)".
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// What gogs knows about the player, sent with every task event.
+struct TaskSnap {
+  bool female = false;
+  bool dead = false;
+  int world = 0;  // world tid
+  float x = 0, y = 0, z = 0;
+  int line = 0;
+  int64_t money = 0;
+  int cash = 0, bindCash = 0;
+  int vip = 0;
+  int createTime = 0;
+  int renameTime = 0;
+  int64_t spouse = 0;
+  int marryStatus = 0;
+  int64_t league = 0;
+  int leagueCaste = 0;
+  struct Item { uint32_t tid; uint32_t count; uint8_t loc; };
+  std::vector<Item> items;       // backpacks (location 0, 1, 2)
+  uint32_t equip[10] = {};       // equipment tids by slot (0: empty)
+  std::vector<int> titles;
+  // the NPC the event is about (service talk), for GetUnitTemplID / GetUnitPos
+  int64_t npc = 0;
+  uint32_t npcTid = 0;
+  int npcWorld = 0;
+  float npcX = 0, npcY = 0, npcZ = 0;
+};
+
+// Task events (gogs -> skillhost op 0x11).
+enum TaskEv {
+  TEV_HEARTBEAT = 1,      // u32 tick: TaskInterface::OnHeartbeat (once a second)
+  TEV_CLIENT = 2,         // u32 n, buf: C2S task_notify -> OnClientNotify
+  TEV_KILL = 3,           // u32 tid, u32 level: OnTaskKillMonster
+  TEV_GET_ITEM = 4,       // u32 tid: OnTaskGetItem
+  TEV_LEVEL_UP = 5,       // OnTaskPlayerLevelUp
+  TEV_ENTER_WORLD = 6,    // GS_OnPlayerEnterWorld
+  TEV_CHECK_DELIVER = 7,  // u32 task, i64 npc: OnTaskCheckAndDeliver (NPC gives a task)
+  TEV_CHECK_AWARD = 8,    // u32 task, i64 npc: OnTaskCheckAward (NPC takes a task back)
+  TEV_GIVE_UP = 9,        // u32 task: OnTaskGiveUpOneTask
+  TEV_MANUAL_TRIG = 10,   // u32 task: OnTaskManualTrig
+};
+
+// Actions (skillhost -> gogs, in 0x90 {i64 role, u16 n, actions}).
+enum TaskAct {
+  TACT_GIVE_ITEM = 1,   // u32 task, item (host.cpp wire format)
+  TACT_TAKE_ITEM = 2,   // u32 tid, u32 count, u32 task
+  TACT_MONEY = 3,       // i64 delta (+ gain, - spend), u32 task
+  TACT_TRANSPORT = 4,   // i32 world, f32 x, y, z, u8 dir
+  TACT_DATA = 5,        // u32 n, task data (RoleTask.TaskData, save it)
+  TACT_TITLE = 6,       // i32 title, u8 1 give / 0 take away
+  TACT_CASH = 7,        // i32 cash delta, i32 bind cash delta, u32 task
+  TACT_MAIL = 8,        // u32 mail id (SendSystemMail)
+  TACT_SKILL = 9,       // u32 skill, u32 level (DeliverSkill)
+};
+
+// Calls into host.cpp (the player actor there).
+int host_player_level(int64_t role);   // -1: no such player
+int host_player_prof(int64_t role);
+bool host_player_dead(int64_t role);
+unsigned host_skill_level(int64_t role, unsigned skill);
+void host_task_exp(int64_t role, int64_t exp, unsigned task);  // ReceiveTaskExp (receive_exp reason 4)
+void host_send_self(int64_t role, const void* pkt, size_t n);  // S2C to the player (0x82 mode 1)
+void host_task_result(int64_t role, const std::vector<unsigned char>& actions, uint16_t count);  // 0x90
+void host_log(bool verbose, const char* fmt, ...);
+uint64_t host_now_ms();
+
+// Loads libtask's quest templates (gs.conf [Data] task_data) and wires
+// TaskInterface. Needs the gs item system (items_init) first. false: no quests.
+bool tasks_init(const std::string& gsDir);
+bool tasks_ready();
+
+// The player's quest data (RoleTask.TaskData; empty for a new role) ->
+// player_task::InitTaskData + GS_AfterLoadData. false: data did not load (the
+// role keeps it, nothing is saved back).
+bool tasks_load(int64_t role, const unsigned char* data, size_t n, const TaskSnap& snap);
+void tasks_drop(int64_t role);
+bool tasks_has(int64_t role);
+// S2C task_data (115) for C2S get_task_data: PlayerTaskData::SaveForClient.
+bool tasks_client_data(int64_t role, std::vector<unsigned char>& pkt);
+// One event; the actions go to gogs (host_task_result) when there are any.
+void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char* args, size_t n);
+// The same with the last snapshot gogs sent (events skillhost finds itself: kills).
+void tasks_event_last(int64_t role, int ev, const unsigned char* a, size_t n);
+// From skillhost itself (level up after task or kill exp): uses the last snapshot.
+void tasks_level_up(int64_t role);
+// Wait timers (InsertWaitTimer), called from the main loop.
+void tasks_tick();

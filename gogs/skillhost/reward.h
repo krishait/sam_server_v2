@@ -31,3 +31,7 @@ struct Drop {
 // no fatigue or anti-wallow, not an instance): PlayerItemMatter (monster drop
 // tables, then ItemMatterFromConfig) and PlayerMoneyMatter.
 void rw_drop(int monsterTid, int ownerLevel, int ownerProf, Drop& out);
+
+// ItemManager::GenerateItem for a quest reward: count clamped to the pile
+// size, bind sets the bound flag, expire (unix time, 0: none) as given.
+bool rw_gen_item(int tid, int count, bool bind, int expire, ItemRec& out);

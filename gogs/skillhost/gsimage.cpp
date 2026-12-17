@@ -131,3 +131,5 @@ void* gsimage_sym(const char* mangled) {
   auto it = g_syms.find(mangled);
   return it == g_syms.end() ? nullptr : (void*)it->second;
 }
+
+const std::map<std::string, uintptr_t>& gsimage_all_syms() { return g_syms; }

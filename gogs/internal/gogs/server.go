@@ -63,6 +63,7 @@ type Config struct {
 	GSDataRoot string `yaml:"gs_data_root"` // folder with data_base.bytes and the map folders (default: from gs.conf)
 
 	SkillHost string `yaml:"skill_host"` // combat.go: skillhost host:port (empty = no combat)
+	SaveTasks bool   `yaml:"save_tasks"` // task.go: write the quest data back (PutRole mask 0x02); off: quests are forgotten at logout
 }
 
 // DefaultConfig is line 6 with the server 2 versions left to the config file.
@@ -101,6 +102,9 @@ type Server struct {
 
 	reward     *rewardState // reward.go
 	rewardOnce sync.Once
+
+	tasks    *taskState // task.go
+	taskOnce sync.Once
 }
 
 // New makes a line; Start connects it.
@@ -147,6 +151,7 @@ func (s *Server) Start() {
 // Close drops all links.
 func (s *Server) Close() {
 	s.stopNPCMoves()
+	s.stopTaskBeat() // task.go
 	s.combat.close()
 	for _, g := range s.gates {
 		g.close()
@@ -317,6 +322,7 @@ func (s *Server) leave(roleID int64) {
 	s.invLeave(roleID)
 	s.equipLeave(roleID)
 	s.rewardLeave(roleID)
+	s.taskLeave(roleID)
 	log.Printf("gogs: role %d left", roleID)
 }
 
@@ -328,7 +334,7 @@ func (s *Server) getRole(roleID int64) (*roleData, error) {
 	if s.db == nil {
 		return nil, fmt.Errorf("no db configured")
 	}
-	res, err := s.db.call(uproto.TypeGetRole, &uproto.GetRoleReq{Key: uproto.RoleId{Id: roleID}, DataMask: 0x09, LineId: s.cfg.LineID}, s.cfg.RPCTimeout)
+	res, err := s.db.call(uproto.TypeGetRole, &uproto.GetRoleReq{Key: uproto.RoleId{Id: roleID}, DataMask: 0x0B, LineId: s.cfg.LineID}, s.cfg.RPCTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -355,6 +361,7 @@ func (s *Server) putRole(p *Player) error {
 	v.Detail.MountData = s.mountSave(p, v.Detail.MountData) // mount.go
 	s.invSave(p, &v)                                        // inventory.go: bag only when it changed
 	s.rewardSave(p, &v)                                     // reward.go: level, exp, stored exp
+	s.taskSave(p, &v)                                       // task.go: quest data (save_tasks only)
 	res, err := s.db.call(uproto.TypePutRole, &uproto.PutRoleReq{Key: uproto.RoleId{Id: p.RoleID}, LineId: s.cfg.LineID, Value: v}, s.cfg.RPCTimeout)
 	if err != nil {
 		return err
@@ -522,8 +529,9 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 			"flags": flags, "use_time": useTime, "speed": speed, "face_dir": dir})
 		s.refreshNPCs(p)
 	case "get_all_data":
-		s.invAllData(p, m.Data) // inventory.go
-		s.sendSkins(p)          // entry.go: last, the client takes it as "all data is here"
+		s.invAllData(p, m.Data)  // inventory.go
+		s.taskAllData(p, m.Data) // task.go: task_data
+		s.sendSkins(p)           // entry.go: last, the client takes it as "all data is here"
 	case "transport":
 		s.handleTransport(p, msg.Fields) // transport.go
 	case "get_others_equipment":
@@ -531,7 +539,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

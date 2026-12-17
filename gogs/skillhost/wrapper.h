@@ -7,7 +7,9 @@
 #include <vector>
 #include "abi.h"
 
-class base_wrapper {
+// hidden: libtask has its own base_wrapper and raw_wrapper (weak); exported, ours
+// would replace its destructors and vtable (double free in ATaskTempl::NotifyClient)
+class __attribute__((visibility("hidden"))) base_wrapper {
  public:
   virtual ~base_wrapper() {}
   virtual base_wrapper& operator<<(int v) { return put(&v, 4); }

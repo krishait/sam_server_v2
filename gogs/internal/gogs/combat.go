@@ -178,6 +178,7 @@ func (c *combatSys) addPlayer(p *Player) {
 	c.s.equipTail(p, w)  // equip.go
 	c.s.rewardTail(p, w) // reward.go
 	c.link.send(0x02, w)
+	c.s.taskLoad(p) // task.go: the quests after the actor
 }
 
 func (c *combatSys) remove(id int64) {
@@ -482,6 +483,10 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onExp(r)
 	case 0x8E: // reward.go: drop
 		s.onDrop(r)
+	case 0x90: // task.go: what the quests changed
+		s.onTaskActions(r)
+	case 0x91: // task.go: quest data loaded
+		s.onTaskLoaded(r)
 	case 0x8A: // npc_policy.go: policy skill answer
 		id, skill, ret, rng := r.i64(), r.i32(), r.i32(), r.f32()
 		if !r.bad {
