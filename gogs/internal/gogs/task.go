@@ -80,9 +80,10 @@ type roleTasks struct {
 }
 
 type taskState struct {
-	mu    sync.Mutex
-	roles map[int64]*roleTasks
-	stop  chan struct{}
+	mu        sync.Mutex
+	roles     map[int64]*roleTasks
+	providers map[int64]npcProvider // npc_service.go: the NPC each role greeted
+	stop      chan struct{}
 }
 
 func (s *Server) taskSt() *taskState {
@@ -241,6 +242,7 @@ func (s *Server) taskLeave(roleID int64) {
 	st := s.taskSt()
 	st.mu.Lock()
 	delete(st.roles, roleID)
+	delete(st.providers, roleID)
 	st.mu.Unlock()
 	if s.combat != nil {
 		s.combat.link.send(0x13, (&skillW{}).i64(roleID))

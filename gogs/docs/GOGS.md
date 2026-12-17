@@ -281,3 +281,14 @@ skill_host: 127.0.0.1:29900   # порожньо = бою немає
 Дві пастки при збиранні skillhost з libtask: заглушки для імпортів zlib перехоплювали `uncompress` самого gs (`data_base.bytes` не розпаковувався, падіння в `addon_data_man`), тому build.sh не робить заглушок для того, що дає libz; наш `base_wrapper` (wrapper.h) був експортований і підміняв деструктори й vtable `base_wrapper` libtask (подвійне звільнення в `ATaskTempl::NotifyClient`), тепер він `visibility("hidden")`.
 
 Тести: `TestTaskNotifySize`, `TestTaskActions`, `TestTaskSkillhost`: нова роль 1 рівня після входу отримує 272 активні квести (здебільшого приховані лічильники, наприклад 3286..3314) і кілька нагород, `task_data` близько 18 КБ. Чи збігається це з тим, що видає gs, треба звірити на справжній ролі. Етап 2: розмова з NPC (`service_hello`, `service_serve`: взяти і здати квест).
+
+### Квести, етап 2: розмова з NPC (2026-12-17, `internal/gogs/npc_service.go`)
+
+Як у gs (`PlayerImpl::SayHelloToNPC`, `ServiceNPC::MessageHandler`, `task_in/task_out_executor`):
+
+- `service_hello` (5) `{i64 npc}`: сервісний NPC (не монстр, живий, той самий світ, тут до 20 м) відповідає `npc_greeting` (single data 1016) `{i64 npc}`. Гравець запам'ятовує цього NPC і місце.
+- `service_serve` (7) `{i32 тип, u32 len, вміст}`: як `CanUseService`, тобто той NPC, до якого звертались, не далі 10 м від місця привітання, той самий світ. Тип 7 (`task_out`, 13 байт: u8 прапор, u32 квест, ...) → `OnTaskCheckAndDeliver(квест, npc)`. Тип 6 (`task_in`, 8 байт: u32 квест, ...) → `OnTaskCheckAward(квест, npc)`. Неправильна довжина або прапор не 0 дає `error_message` 0x182. Для `GetUnitTemplID` і `GetUnitPos` libtask бачить цього NPC у знімку.
+- Список квестів самого NPC (дані `task_out/task_in provider`) тут не перевіряється. У цьому data_base послуги квестів є лише в 5 записах `NPC_CONFIG`, а умови квесту перевіряє libtask. Більшість квестів клієнт бере і здає через `task_notify` (етап 1: `ManualTrig`, `AutoDelv`, `CheckAwardDirect`, `GetAward`).
+- Інші послуги (крамниці, телепорти тощо) і `service_get_content` (6) поки лише рахуються в статистиці.
+
+Тест: `TestTaskSkillhost` вітає сервісного NPC світу 2 (з іншого світу відмова), потім просить і здає квест через нього; події доходять до libtask.

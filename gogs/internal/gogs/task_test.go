@@ -191,4 +191,47 @@ func TestTaskSkillhost(t *testing.T) {
 	if s.Stats()["task.data"] == 0 {
 		t.Fatal("no quest data came back")
 	}
+
+	// npc_service.go: greet a service NPC of world 2, then ask it for a quest
+	// and hand one in (the events reach libtask; whether the quest is given
+	// depends on its conditions)
+	ns := s.npcs
+	ns.mu.Lock()
+	var npc *NPC
+	for _, o := range ns.world(2).npcs {
+		if o.Service {
+			npc = o
+			break
+		}
+	}
+	var nid int64
+	var nx, ny, nz float32
+	if npc != nil {
+		nid, nx, ny, nz = npc.ID, npc.X, npc.Y, npc.Z
+	}
+	ns.mu.Unlock()
+	if npc == nil {
+		t.Fatal("no service NPC in world 2")
+	}
+	hello := newPkt(5).i64(nid).b
+	s.handleServiceCmd(p, "service_hello", hello)
+	if s.Stats()["service.hello"] != 0 {
+		t.Fatalf("greeted from another world")
+	}
+	s.world.mu.Lock()
+	p.WorldTid, p.X, p.Y, p.Z = 2, nx+2, ny, nz
+	s.world.mu.Unlock()
+	s.handleServiceCmd(p, "service_hello", hello)
+	if s.Stats()["service.hello"] != 1 {
+		t.Fatalf("no greeting: %v", s.Stats())
+	}
+	out := newPkt(7).i32(serviceTaskOut).u32(13).u8(0).u32(253).i32(0).i32(0).b
+	s.handleServiceCmd(p, "service_serve", out)
+	in := newPkt(7).i32(serviceTaskIn).u32(8).u32(253).i32(0).b
+	s.handleServiceCmd(p, "service_serve", in)
+	time.Sleep(time.Second)
+	if s.Stats()["service.task_out"] != 1 || s.Stats()["service.task_in"] != 1 {
+		t.Fatalf("services: %v", s.Stats())
+	}
+	t.Logf("after NPC services: %v", s.Stats())
 }
