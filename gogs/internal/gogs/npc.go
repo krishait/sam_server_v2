@@ -80,6 +80,8 @@ type npcTmpl struct {
 	patrol      bool    // patroll_mode != 0: wanders around its spawn point
 	patrolRange float32 // patroll_range (4 when not above 0.1)
 	walkSpeed   float32 // walk_speed, m/s
+
+	roleInWar int32 // role_in_war: instance markers (instance.go)
 }
 
 type npcWorld struct {
@@ -89,6 +91,23 @@ type npcWorld struct {
 	cells   map[cellKey][]*NPC
 	skipped map[string]int      // why areas were not spawned (for the log)
 	mines   []gamedata.MineArea // mine.go: the mine areas that spawn on this line
+
+	inst *npcInstWorld // instance.go: set for an instance copy (tid is then its key)
+}
+
+// npcInstWorld is what an instance copy of a map needs from its objgen:
+// InstanceWorldImpl::RecordBattleNPC keeps the born place (role_in_war 9,
+// born_place_monster_id) and the revive places (6) and spawns no marker
+// (5, 6, 8, 9); OnCreate turns create_control_id on.
+type npcInstWorld struct {
+	mapTid    int32
+	ctrl      int32 // create_control_id (controller cid)
+	bornTid   int32
+	rebornTid int32
+	entry     [3]float32
+	entryDir  uint8
+	hasEntry  bool
+	reborn    [][3]float32
 }
 
 // npcSystem holds the map data and the NPCs of the loaded worlds.
@@ -103,6 +122,7 @@ type npcSystem struct {
 	disabled map[int32]bool // controller cids switched off for this line
 	tmpls    map[uint32]npcTmpl
 	worlds   map[int32]*npcWorld
+	insts    map[int32]*npcInstWorld  // instance.go: instance key -> its map
 	seen     map[int64]map[int64]bool // role -> NPC ids the client has
 	rnd      *rand.Rand
 	stop     chan struct{} // npc_move.go heartbeat
@@ -142,7 +162,7 @@ func loadNPCSystem(cfg Config) (*npcSystem, error) {
 	}
 	n := &npcSystem{radius: cfg.ViewRadius, root: root, paths: map[int32]string{},
 		objName: conf.Get("WorldConfig", "object_gen_data"), hmName: "heightmap.bytes",
-		disabled: map[int32]bool{}, tmpls: map[uint32]npcTmpl{}, worlds: map[int32]*npcWorld{},
+		disabled: map[int32]bool{}, tmpls: map[uint32]npcTmpl{}, worlds: map[int32]*npcWorld{}, insts: map[int32]*npcInstWorld{},
 		seen: map[int64]map[int64]bool{}, rnd: rand.New(rand.NewSource(rand.Int63()))}
 	if n.radius <= 0 {
 		n.radius = 60
@@ -227,6 +247,7 @@ func (n *npcSystem) tmpl(tid uint32, service bool) npcTmpl {
 			t.strongMin, t.strongMax = a, b
 		}
 		t.setMove(i("patroll_mode"), f("patroll_range"), f("walk_speed")) // npc_move.go
+		t.roleInWar = int32(i("role_in_war"))
 	}
 	n.tmpls[key] = t
 	return t
@@ -239,7 +260,11 @@ func (n *npcSystem) world(tid int32) *npcWorld {
 	}
 	w := &npcWorld{tid: tid, npcs: map[int64]*NPC{}, cells: map[cellKey][]*NPC{}, skipped: map[string]int{}}
 	n.worlds[tid] = w
-	p, ok := n.paths[tid]
+	mapTid := tid
+	if iw := n.insts[tid]; iw != nil { // instance.go: a copy of map iw.mapTid
+		w.inst, mapTid = iw, iw.mapTid
+	}
+	p, ok := n.paths[mapTid]
 	if !ok {
 		log.Printf("gogs: world %d is not in gs.conf, no NPCs", tid)
 		return w
@@ -296,7 +321,7 @@ func (n *npcSystem) spawnAll(w *npcWorld, g *gamedata.ObjGen) {
 			case n.disabled[c.CID]:
 				w.skipped["controller off in ext conf"]++
 				continue
-			case c.Actived == 0:
+			case c.Actived == 0 && (w.inst == nil || w.inst.ctrl == 0 || c.CID != w.inst.ctrl):
 				w.skipped["controller not on at start"]++
 				continue
 			}
@@ -311,6 +336,10 @@ func (n *npcSystem) spawnAll(w *npcWorld, g *gamedata.ObjGen) {
 			t := n.tmpl(gen.TID, kind == 2)
 			if !t.ok {
 				w.skipped["no template"]++
+				continue
+			}
+			if w.inst != nil && n.instMarker(w, &a, gen.TID, t, dir) { // instance.go
+				w.skipped["instance marker"]++
 				continue
 			}
 			for i := uint32(0); i < gen.Num; i++ {

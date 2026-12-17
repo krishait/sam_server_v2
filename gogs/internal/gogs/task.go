@@ -145,7 +145,7 @@ func (s *Server) taskSnap(p *Player, w *skillW, npc int64, npcTid uint32, npcWor
 	}
 	b := s.bagOf(p)
 	b.mu.Lock()
-	w.u8(female).u8(dead).i32(v.WorldTid).f32(v.X).f32(v.Y).f32(v.Z).i32(s.cfg.LineID)
+	w.u8(female).u8(dead).i32(s.mapTid(v.WorldTid)).f32(v.X).f32(v.Y).f32(v.Z).i32(s.cfg.LineID)
 	w.i64(b.money).i32(b.cash).i32(b.bindCash).i32(0) // vip: not on this line yet
 	w.i32(create).i32(rename).i64(spouse).i32(marry).i64(league).i32(caste)
 	n := 0
@@ -259,6 +259,17 @@ func (s *Server) taskSave(p *Player, v *roleData) {
 	}
 	v.Task.TaskData = append([]byte(nil), t.data...)
 	v.DataMask |= 0x02
+}
+
+// taskKeep: the quest data for a line switch into this line (instance.go),
+// with or without save_tasks.
+func (s *Server) taskKeep(p *Player, v *roleData) {
+	st := s.taskSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if t := st.roles[p.RoleID]; t != nil && t.status == 1 && len(t.data) > 0 {
+		v.Task.TaskData = append([]byte(nil), t.data...)
+	}
 }
 
 // taskRewardSave puts achievement points and reputation into the PutRole value
@@ -487,6 +498,11 @@ func (s *Server) onTaskActions(r *skillR) {
 			if p != nil && !r.bad {
 				s.onUseItem(p, where, idx, tid, res)
 			}
+		case tactCreateInstance: // instance.go
+			tid := r.i32()
+			if p != nil && !r.bad {
+				go s.requestCreateInstance(p, tid)
+			}
 		default:
 			log.Printf("gogs: role %d unknown quest action %d", role, op)
 			return
@@ -600,10 +616,18 @@ func (s *Server) taskMoney(p *Player, delta int64) {
 // taskTransport is TaskInterface::TransportTo (a teleport, as transport.go).
 func (s *Server) taskTransport(p *Player, world int32, x, y, z float32, dir uint8) {
 	old := s.world.snap(p)
+	if inst := s.instOfKey(old.WorldTid); inst != nil { // instance.go
+		if inst.t.mapTid != world {
+			log.Printf("gogs: role %d quest teleport to world %d refused inside instance %d", p.RoleID, world, inst.id)
+			s.count("task.transport_refused")
+			return
+		}
+		world = old.WorldTid
+	}
 	d := s.world.move(p, world, x, y, z, dir)
 	log.Printf("gogs: role %d quest teleport world %d -> %d (%.1f, %.1f, %.1f)", p.RoleID, old.WorldTid, world, x, y, z)
 	s.sendCmd(p, "object_notify_pos", map[string]any{"x": x, "y": y, "z": z, "dir": dir,
-		"inst_id": world, "reason": notifyTeleport})
+		"inst_id": s.mapTid(world), "reason": notifyTeleport})
 	s.applyDiff(p, d, nil)
 	if old.WorldTid != world {
 		s.npcs.forget(p.RoleID)

@@ -62,8 +62,9 @@ type Config struct {
 	GSExtConf  string `yaml:"gs_ext_conf"`  // extN.conf of this line ([SpawnController] disable)
 	GSDataRoot string `yaml:"gs_data_root"` // folder with data_base.bytes and the map folders (default: from gs.conf)
 
-	SkillHost string `yaml:"skill_host"` // combat.go: skillhost host:port (empty = no combat)
-	SaveTasks bool   `yaml:"save_tasks"` // task.go: write the quest data back (PutRole mask 0x02); off: quests are forgotten at logout
+	SkillHost      string `yaml:"skill_host"`       // combat.go: skillhost host:port (empty = no combat)
+	InstancesViaGS bool   `yaml:"instances_via_gs"` // instance.go: let the C++ gs lines host instances (default: gogs hosts them)
+	SaveTasks      bool   `yaml:"save_tasks"`       // task.go: write the quest data back (PutRole mask 0x02); off: quests are forgotten at logout
 }
 
 // DefaultConfig is line 6 with the server 2 versions left to the config file.
@@ -109,6 +110,8 @@ type Server struct {
 	mineOnce sync.Once
 	exch     *exchState // exchange.go
 	exchOnce sync.Once
+	inst     *instState // instance.go
+	instOnce sync.Once
 }
 
 // New makes a line; Start connects it.
@@ -260,7 +263,9 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		}
 	case uproto.TypeKeepAlive:
 	default:
-		s.count(fmt.Sprintf("ctrl.%d", typeID))
+		if !s.onInstanceCtrl(typeID, payload) { // instance.go
+			s.count(fmt.Sprintf("ctrl.%d", typeID))
+		}
 	}
 }
 
@@ -269,7 +274,11 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	if s.world.Get(m.Roleid) != nil {
 		s.leave(m.Roleid) // relogin: drop (and save) the old copy before the role is read
 	}
-	info, err := s.getRole(m.Roleid)
+	info := s.instTakeHandoff(m.Roleid) // instance.go: a switch into this line keeps the role
+	var err error
+	if info == nil {
+		info, err = s.getRole(m.Roleid)
+	}
 	if err != nil {
 		log.Printf("gogs: login role=%d: %v", m.Roleid, err)
 		re.Result = 1
@@ -287,6 +296,13 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 		WorldTid: d.WorldTid, X: d.Posx, Y: d.Posy, Z: d.Posz, Dir: d.Dir}
 	var from string // changeline.go: DB place for login type 0, ctrl's otherwise
 	p.WorldTid, p.X, p.Y, p.Z, from = loginPlace(d, m)
+	if m.LoginType == instLoginType { // instance.go: the world is an instance id
+		if s.instLogin(p, uint32(m.WorldTid)) {
+			from = "instance"
+		} else {
+			p.WorldTid, p.X, p.Y, p.Z, from = d.WorldTid, d.Posx, d.Posy, d.Posz, "db, instance gone"
+		}
+	}
 	if p.WorldTid == 0 {
 		p.WorldTid, p.X, p.Y, p.Z = s.cfg.DefaultWorld, s.cfg.DefaultX, s.cfg.DefaultY, s.cfg.DefaultZ
 	}
@@ -301,7 +317,7 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	s.world.add(p)
 	re.Gender, re.Prof, re.Branch, re.Level = p.Gender, p.Prof, d.Branch, p.Level
 	re.LeagueID, re.LeagueJoinTime = info.LeagueId, info.LeagueJoinTime
-	re.WorldTid, re.X, re.Y, re.Z = p.WorldTid, p.X, p.Y, p.Z
+	re.WorldTid, re.X, re.Y, re.Z = s.mapTid(p.WorldTid), p.X, p.Y, p.Z
 	log.Printf("gogs: role %d logged in at world %d (%.1f %.1f %.1f) type %d from %s", p.RoleID, p.WorldTid, p.X, p.Y, p.Z, m.LoginType, from)
 	_ = s.ctrl.send(uproto.TypePlayerLoginRe, re)
 }
@@ -327,6 +343,7 @@ func (s *Server) leave(roleID int64) {
 	s.equipLeave(roleID)
 	s.rewardLeave(roleID)
 	s.exchLeave(roleID)
+	s.instLeave(roleID)
 	s.taskLeave(roleID)
 	log.Printf("gogs: role %d left", roleID)
 }
@@ -360,15 +377,7 @@ func (s *Server) putRole(p *Player) error {
 	if s.db == nil || p.info == nil {
 		return nil
 	}
-	v := *p.info
-	v.DataMask = 0
-	v.Detail.WorldTid, v.Detail.Posx, v.Detail.Posy, v.Detail.Posz, v.Detail.Dir = p.WorldTid, p.X, p.Y, p.Z, p.Dir
-	v.Detail.MountData = s.mountSave(p, v.Detail.MountData) // mount.go
-	s.invSave(p, &v)                                        // inventory.go: bag only when it changed
-	s.rewardSave(p, &v)                                     // reward.go: level, exp, stored exp
-	s.taskSave(p, &v)                                       // task.go: quest data (save_tasks only)
-	s.taskRewardSave(p, &v)                                 // task.go: achievement points, reputation
-	s.exchSave(p, &v)                                       // exchange.go: long cooldowns (exchange limits)
+	v := s.roleValue(p, false)
 	res, err := s.db.call(uproto.TypePutRole, &uproto.PutRoleReq{Key: uproto.RoleId{Id: p.RoleID}, LineId: s.cfg.LineID, Value: v}, s.cfg.RPCTimeout)
 	if err != nil {
 		return err
@@ -381,6 +390,28 @@ func (s *Server) putRole(p *Player) error {
 		return fmt.Errorf("PutRole retcode %d", r.Retcode)
 	}
 	return nil
+}
+
+// roleValue is the role as the line has it now. all: also what PutRole
+// leaves out (quest data without save_tasks, HP), for a line switch into this
+// same line (instance.go).
+func (s *Server) roleValue(p *Player, all bool) roleData {
+	v := *p.info
+	v.DataMask = 0
+	at := s.savePlace(p) // instance.go: outside of an instance
+	v.Detail.WorldTid, v.Detail.Posx, v.Detail.Posy, v.Detail.Posz, v.Detail.Dir = at.world, at.x, at.y, at.z, at.dir
+	v.Detail.MountData = s.mountSave(p, v.Detail.MountData) // mount.go
+	s.invSave(p, &v)                                        // inventory.go: bag only when it changed
+	s.rewardSave(p, &v)                                     // reward.go: level, exp, stored exp
+	s.taskSave(p, &v)                                       // task.go: quest data (save_tasks only)
+	s.taskRewardSave(p, &v)                                 // task.go: achievement points, reputation
+	s.exchSave(p, &v)                                       // exchange.go: long cooldowns (exchange limits)
+	s.instSave(p, &v)                                       // instance.go: instance_limit_data
+	if all {
+		s.taskKeep(p, &v)   // task.go
+		s.combatKeep(p, &v) // combat.go
+	}
+	return v
 }
 
 // ---- gate ----
@@ -531,7 +562,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		useTime, _ := f.Int("use_time")
 		speed, _ := f.Int("speed")
 		dir, _ := f.Int("face_dir")
-		d := s.world.move(p, int32(world), x, y, z, uint8(dir))
+		d := s.world.move(p, s.clientWorld(p, int32(world)), x, y, z, uint8(dir)) // instance.go: map tid -> key
 		s.applyDiff(p, d, map[string]any{"id": p.RoleID, "x": x, "y": y, "z": z,
 			"flags": flags, "use_time": useTime, "speed": speed, "face_dir": dir})
 		s.refreshNPCs(p)
@@ -539,6 +570,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.invAllData(p, m.Data)  // inventory.go
 		s.taskAllData(p, m.Data) // task.go: task_data
 		s.exchAllData(p)         // exchange.go: long_cooldown_data
+		s.instAllData(p)         // instance.go: instance times, first enter
 		s.sendSkins(p)           // entry.go: last, the client takes it as "all data is here"
 	case "transport":
 		s.handleTransport(p, msg.Fields) // transport.go
@@ -547,7 +579,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

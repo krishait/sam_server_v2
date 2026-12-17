@@ -174,7 +174,7 @@ func (s *Server) onExp(r *skillR) {
 	es.mu.Lock()
 	es.diff[role] = true
 	es.mu.Unlock()
-	m := &uproto.SyncRoleData{Roleid: role, Prof: p.Prof, Level: level, WorldTid: s.world.snap(p).WorldTid, WorldType: 1,
+	m := &uproto.SyncRoleData{Roleid: role, Prof: p.Prof, Level: level, WorldTid: s.mapTid(s.world.snap(p).WorldTid), WorldType: 1,
 		ExtraInfo: []byte{p.Gender}}
 	if p.info != nil {
 		d := &p.info.Detail

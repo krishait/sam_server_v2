@@ -32,14 +32,22 @@ var changeLineAuxReasons = map[int32]bool{2: true, 5: true, 8: true, 10: true, 1
 
 // changeLineReply builds PlayerChangeLine_Re for a player leaving this line.
 func changeLineReply(m *uproto.PlayerChangeLine, p *Player) *uproto.PlayerChangeLineRe {
+	if p == nil {
+		return changeLineReplyAt(m, nil)
+	}
+	return changeLineReplyAt(m, &place{p.WorldTid, p.X, p.Y, p.Z, p.Dir})
+}
+
+// changeLineReplyAt: the same with the place to write (outside of an instance).
+func changeLineReplyAt(m *uproto.PlayerChangeLine, at *place) *uproto.PlayerChangeLineRe {
 	re := &uproto.PlayerChangeLineRe{Roleid: m.Roleid, UclientSid: m.UclientSid, LineID: m.LineID,
 		WorldPos: m.WorldPos, WorldTid: m.WorldTid, Reason: m.Reason}
-	if p != nil && changeLineAuxReasons[m.Reason] {
+	if at != nil && changeLineAuxReasons[m.Reason] {
 		w := gnet.NewWriter(16)
-		w.I32(p.WorldTid)
-		w.F32(p.X)
-		w.F32(p.Y)
-		w.F32(p.Z)
+		w.I32(at.world)
+		w.F32(at.x)
+		w.F32(at.y)
+		w.F32(at.z)
 		re.AuxData = w.Bytes()
 	}
 	return re
@@ -49,12 +57,20 @@ func changeLineReply(m *uproto.PlayerChangeLine, p *Player) *uproto.PlayerChange
 // save_roles is on), then PlayerChangeLine_Re.
 func (s *Server) handleChangeLine(m *uproto.PlayerChangeLine) {
 	p := s.world.Get(m.Roleid)
-	re := changeLineReply(m, p)
+	var at *place
+	if p != nil {
+		sp := s.savePlace(p) // instance.go: from an instance the way back is written
+		at = &sp
+	}
+	re := changeLineReplyAt(m, at)
 	if p == nil {
 		log.Printf("gogs: change line role=%d: not on this line", m.Roleid)
 	} else {
 		if m.UclientSid == 0 {
 			re.UclientSid = p.UclientSid
+		}
+		if m.LineID == s.cfg.LineID { // instance.go: in or out of an instance on this line
+			s.instStashHandoff(p)
 		}
 		s.leave(m.Roleid)
 	}

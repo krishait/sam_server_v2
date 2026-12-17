@@ -27,14 +27,15 @@ import (
 )
 
 const (
-	dtTaskDice       = 59 // TASKDICE_ESSENCE
-	tevUseItem       = 13
-	tactUseItem      = 12
-	cdTaskDice       = 27 // cooldown id, 1000 ms
-	s2cSetCooldown   = 54
-	s2cPlayerUseItem = 1025
-	dropTypeUse      = 6
-	errUseCooling    = 0xa
+	dtTaskDice         = 59 // TASKDICE_ESSENCE
+	tevUseItem         = 13
+	tactUseItem        = 12
+	tactCreateInstance = 13 // instance.go
+	cdTaskDice         = 27 // cooldown id, 1000 ms
+	s2cSetCooldown     = 54
+	s2cPlayerUseItem   = 1025
+	dropTypeUse        = 6
+	errUseCooling      = 0xa
 )
 
 type taskDice struct {

@@ -133,6 +133,9 @@ func (s *Server) handleTransport(p *Player, f gsproto.Obj) {
 	world, _ := f.Int("target_world_tid")
 	id, _ := f.Int("transpoint_id")
 	x, y, z, ok := s.trans.target(int32(world), int32(id))
+	if s.instOfKey(s.world.snap(p).WorldTid) != nil { // instance.go: InstancePlayerImpl::LongJump
+		ok = false
+	}
 	if !ok {
 		log.Printf("gogs: role %d transport to world %d point %d refused", p.RoleID, world, id)
 		s.count("transport.refused")

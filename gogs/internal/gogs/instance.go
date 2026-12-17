@@ -1,0 +1,1123 @@
+package gogs
+
+// instance.go: instances (dungeons) hosted by gogs itself (2026-12-17).
+//
+// Creating (C2S create_instance 40 {i32 tid, i64, i64}, or a quest through
+// TaskInterface::CreateInstance) checks like gs
+// InstanceManager::RequestCreateInstance:
+//   - already in an instance (world not unique): 0x17d
+//   - no DYNAMIC_INSTANCE_CONFIG: 0x176
+//   - personal: type 0/2/3/12/14, or type 1 with min_team_members 1;
+//     otherwise the team path, no team on gogs: 0x17e
+//   - CheckPersonal: dead 0x177, level 0x178, premise item count 0x17b
+//   - every answer: instance_create_result (100) {i32 code, u32 tid, i64 role}
+// Not checked (no data on gogs): open times, premise grades, vitality, tower.
+// Type 14 (apocalypse maze) needs its monster and drops from
+// PlayerApocalypseMaze: refused with 0x176.
+//
+// gogs then makes a copy of the instance map (world tid id_instance) under its
+// own world key (instKeyBase + slot: NPCs, mines, drops and players of the
+// copy stay apart) and moves the player in the way the original does it:
+// InstanceEnter (654) to ctrl with this line as the host -> ctrl
+// PlayerChangeLine reason 10 to this line (changeline.go answers with the old
+// place, ctrl keeps it) -> PlayerLogin type 10 with the instance id as world.
+// The role does not go through the DB on this switch: the line keeps its
+// current state (handoff), so quests, bag and money are as they were.
+// Leaving: InstanceLeave (657) -> ctrl sends the player back to the kept
+// place (reason 11, again a login on this line).
+//
+// InstanceWorldImpl as far as gogs goes (gs RunTick, once a second):
+//   - status 3 (open): last_seconds run down -> result 1 (time out), finish
+//   - killing win_kill_monster_id while open -> result 2 (won), finish
+//   - death with force_dead_leave_inst -> result 3, finish
+//   - finish: count_down_on_finish + 5 s (or 5 s), then closing (20 s, the
+//     players still inside are sent out at 10 s), then closed
+//   - a personal instance closes as soon as everybody who entered left
+//   - per player (single_ig_player_imp::OnHeartbeat): after the result
+//     instance_leave_time_notify (104) {countdown, reason}, at 0 out
+// First enter (InstancePlayerImpl::OnEnterFirstTime): daily limit
+// (instance_limit_data, also shared_copy_tid), the premise item cost is taken,
+// player_instance_times_data (110); task_on_first_enter and auto_task are
+// given; instance_first_enter (106). The born place is the position of the
+// role_in_war 9 marker (born_place_monster_id), revive at the nearest role 6
+// marker; markers (5, 6, 8, 9) are not spawned. world_status gives the
+// instance type, template, time left, time used.
+// Not done yet: grade and its rewards (instance_grade 108), commander AI
+// messages, controllers turned on later by AI, teams, vitality.
+
+import (
+	"encoding/binary"
+	"log"
+	"math"
+	"sync"
+	"time"
+
+	"samnet/internal/gamedata"
+	"samnet/internal/gnet"
+	"samnet/internal/uproto"
+)
+
+const (
+	s2cInstCreateResult = 100
+	s2cInstCreateNotify = 102
+	s2cInstEnterResult  = 103
+	s2cInstLeaveTime    = 104
+	s2cInstFirstEnter   = 106
+	s2cInstTimesData    = 110
+
+	errInstNoTemplate = 0x176
+	errInstState      = 0x177
+	errInstLevel      = 0x178
+	errInstTimes      = 0x179
+	errInstItem       = 0x17b
+	errInstNotUnique  = 0x17d
+	errInstNoTeam     = 0x17e
+	errInstNoInst     = 0x185
+
+	instTypeTower = 12
+	instTypeMaze  = 14
+
+	instKeyBase  = 30000 // world keys of instance copies (NPC ids keep 16 bits of the world)
+	instKeySlots = 30000
+	instIDBase   = 0x60000000 // instance ids given to ctrl and the client
+
+	instStatusOpen    = 3
+	instStatusFinish  = 4
+	instStatusClosing = 5
+	instStatusClosed  = 6
+
+	instResultTimeout = 1
+	instResultWin     = 2
+	instResultFail    = 3
+	instResultEmpty   = 4
+
+	instClosingSecs = 20
+	instNoEntrySecs = 60 // no one came in (the line switch failed): close
+	instLeaveRetry  = 10 // InstanceLeave sent again when ctrl did not move the player
+	instHandoffTTL  = 2 * time.Minute
+
+	instLoginType = 10 // PlayerLogin type of an instance enter (ctrl: change line reason 10)
+
+	roleBornPlace   = 9 // role_in_war of the markers
+	roleRebornPlace = 6
+)
+
+type instTempl struct {
+	id, typ                    int32
+	mapTid                     int32 // id_instance: the world (scene) of the instance
+	minTeam                    int32
+	minLvl, maxLvl             int32
+	itemID, itemNeed, itemCost int32
+	lastSecs, winTid, ctrl     int32
+	bornTid, rebornTid         int32
+	autoTask, firstTask        int32
+	finishSecs                 int32
+	forceDeadLeave             bool
+	daily, shared              int32
+}
+
+// instTemplOf reads DYNAMIC_INSTANCE_CONFIG tid the way InstanceTemplate's
+// constructor does (record offsets; the schema names of the first fields are
+// shifted).
+func (s *Server) instTemplOf(tid int32) *instTempl {
+	e := s.elements()
+	if e == nil {
+		return nil
+	}
+	r, err := e.Get(e.Schema.DataType("DYNAMIC_INSTANCE_CONFIG"), uint32(tid))
+	if err != nil || r == nil || len(r.Raw) < 0xb0 {
+		return nil
+	}
+	g := func(off int) int32 { return int32(binary.LittleEndian.Uint32(r.Raw[off:])) }
+	t := &instTempl{id: tid, mapTid: g(0x14), typ: g(0x8),
+		forceDeadLeave: g(0x40) != 0, lastSecs: g(0x44), winTid: g(0x48), ctrl: g(0x4c),
+		bornTid: g(0x50), rebornTid: g(0x54), autoTask: g(0x5c), firstTask: g(0x60), finishSecs: g(0x64),
+		minTeam: g(0x6c), daily: g(0x74), shared: g(0x78),
+		minLvl: int32(uint8(g(0x84))), maxLvl: int32(uint8(g(0x88))),
+		itemID: g(0xa4), itemNeed: g(0xa8), itemCost: g(0xac)}
+	if t.maxLvl == 0 {
+		t.maxLvl = 200
+	}
+	return t
+}
+
+// ---- state ----
+
+type place struct {
+	world   int32
+	x, y, z float32
+	dir     uint8
+}
+
+type instWorld struct {
+	id      uint32
+	key     int32
+	t       *instTempl
+	owner   int64
+	status  int
+	result  int
+	timeout int // seconds left in this status
+	opened  time.Time
+	noEntry int
+
+	entered map[int64]bool        // gs 0x510: who has been inside
+	pending map[int64]place       // switching in: role -> where to come back
+	players map[int64]*instPlayer // inside now
+	dying   map[int64]int         // deaths inside
+	stop    chan struct{}
+}
+
+type instPlayer struct {
+	back     place
+	kick     int   // seconds to the kick (-1 none)
+	reason   int32 // instance_leave_time_notify reason
+	resultOK bool  // the result was told
+	closeOK  bool  // the closing was told
+	leaving  int   // seconds since InstanceLeave went out (0 = not sent)
+	first    bool  // first enter of the role (instance_first_enter)
+	enterErr int32 // CheckFirstEnterCondition failed: told at get_all_data, then out
+	told     bool
+}
+
+type instHandoff struct {
+	v  *roleData
+	at time.Time
+}
+
+type instLimit struct {
+	times  map[int32]int32
+	order  []int32
+	resets []int32 // {tid, count} pairs kept as read
+	mod    bool
+}
+
+type instState struct {
+	mu      sync.Mutex
+	byID    map[uint32]*instWorld
+	byKey   map[int32]*instWorld
+	in      map[int64]*instWorld // role -> instance it is in
+	slot    int32
+	serial  uint32
+	handoff map[int64]instHandoff
+	limits  map[int64]*instLimit
+	notes   map[int64]instNote // instances_via_gs: role -> instance of a team member's creation
+	cleared map[int64]int64    // role -> daily begin when gogs cleared its limits (LastTimeDailyUpdate stays)
+}
+
+type instNote struct {
+	inst uint32
+	tid  int32
+	line int32
+}
+
+func (s *Server) instSt() *instState {
+	s.instOnce.Do(func() {
+		s.inst = &instState{byID: map[uint32]*instWorld{}, byKey: map[int32]*instWorld{}, in: map[int64]*instWorld{},
+			handoff: map[int64]instHandoff{}, limits: map[int64]*instLimit{}, notes: map[int64]instNote{}, cleared: map[int64]int64{}}
+	})
+	return s.inst
+}
+
+// instOfKey is the instance whose copy has world key w (nil for a normal world).
+func (s *Server) instOfKey(w int32) *instWorld {
+	if w < instKeyBase {
+		return nil
+	}
+	st := s.instSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.byKey[w]
+}
+
+// mapTid is the world tid of a world key: the client, quests and gs.conf
+// know the instance maps by their tid.
+func (s *Server) mapTid(w int32) int32 {
+	if inst := s.instOfKey(w); inst != nil {
+		return inst.t.mapTid
+	}
+	return w
+}
+
+// clientWorld turns the world tid a client sends into the world key.
+func (s *Server) clientWorld(p *Player, w int32) int32 {
+	cur := s.world.snap(p).WorldTid
+	if inst := s.instOfKey(cur); inst != nil && inst.t.mapTid == w {
+		return cur
+	}
+	return w
+}
+
+// savePlace is where the role is written to the DB: outside of an instance.
+func (s *Server) savePlace(p *Player) place {
+	v := s.world.snap(p)
+	if s.instOfKey(v.WorldTid) != nil {
+		st := s.instSt()
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		if inst := st.in[p.RoleID]; inst != nil {
+			if pl := inst.players[p.RoleID]; pl != nil {
+				return pl.back
+			}
+		}
+	}
+	return place{v.WorldTid, v.X, v.Y, v.Z, v.Dir}
+}
+
+func (s *Server) instLeave(roleID int64) {
+	st := s.instSt()
+	st.mu.Lock()
+	delete(st.notes, roleID)
+	if inst := st.in[roleID]; inst != nil {
+		delete(inst.players, roleID)
+		delete(st.in, roleID)
+	}
+	delete(st.limits, roleID)
+	st.mu.Unlock()
+}
+
+// ---- C2S ----
+
+func (s *Server) handleInstanceCmd(p *Player, name string, data []byte) bool {
+	switch name {
+	case "create_instance":
+		if len(data) != 22 {
+			s.invError(p)
+			return true
+		}
+		s.requestCreateInstance(p, int32(binary.LittleEndian.Uint32(data[2:])))
+	case "instance_enter_req":
+		if len(data) != 6 {
+			s.invError(p)
+			return true
+		}
+		s.enterInstance(p, int32(binary.LittleEndian.Uint32(data[2:])))
+	case "leave_instance":
+		s.leaveInstance(p)
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *Server) instCreateResult(p *Player, code int32, tid int32) {
+	s.invSend(p, newPkt(s2cInstCreateResult).i32(code).u32(uint32(tid)).i64(p.RoleID))
+}
+
+// instCheck is the personal part of RequestCreateInstance (0 = may create).
+func (s *Server) instCheck(p *Player, t *instTempl) int32 {
+	personal := t.typ == 0 || t.typ == 2 || t.typ == 3 || t.typ == instTypeTower || t.typ == instTypeMaze ||
+		(t.typ == 1 && t.minTeam == 1)
+	if !personal {
+		return errInstNoTeam
+	}
+	if t.typ == instTypeMaze {
+		return errInstNoTemplate
+	}
+	if s.isDead(p) {
+		return errInstState
+	}
+	if lvl := int32(p.Level); lvl < t.minLvl || lvl > t.maxLvl {
+		return errInstLevel
+	}
+	if t.itemID > 0 && t.itemNeed > 0 {
+		b := s.bagOf(p)
+		b.mu.Lock()
+		n := b.itemCount(t.itemID)
+		b.mu.Unlock()
+		if n < int64(t.itemNeed) {
+			return errInstItem
+		}
+	}
+	return 0
+}
+
+// requestCreateInstance: C2S create_instance and TaskInterface::CreateInstance.
+func (s *Server) requestCreateInstance(p *Player, tid int32) {
+	if s.instOfKey(s.world.snap(p).WorldTid) != nil {
+		s.count("instance.refused")
+		s.instCreateResult(p, errInstNotUnique, tid)
+		return
+	}
+	t := s.instTemplOf(tid)
+	code := int32(errInstNoTemplate)
+	if t != nil {
+		code = s.instCheck(p, t)
+	}
+	if code != 0 {
+		s.count("instance.refused")
+		s.instCreateResult(p, code, tid)
+		return
+	}
+	if s.cfg.InstancesViaGS {
+		s.requestCreateViaGS(p, tid)
+		return
+	}
+	s.hostInstance(p, t)
+}
+
+// ---- hosting ----
+
+// hostInstance makes the copy and asks ctrl to move the player in.
+func (s *Server) hostInstance(p *Player, t *instTempl) {
+	if s.npcs == nil || s.ctrl == nil {
+		s.instCreateResult(p, -1, t.id)
+		return
+	}
+	st := s.instSt()
+	st.mu.Lock()
+	key := int32(0)
+	for i := int32(0); i < instKeySlots; i++ {
+		k := instKeyBase + (st.slot+i)%instKeySlots
+		if st.byKey[k] == nil {
+			key, st.slot = k, (st.slot+i+1)%instKeySlots
+			break
+		}
+	}
+	if key == 0 {
+		st.mu.Unlock()
+		s.instCreateResult(p, -1, t.id)
+		return
+	}
+	st.serial++
+	inst := &instWorld{id: instIDBase + st.serial, key: key, t: t, owner: p.RoleID, status: instStatusOpen,
+		timeout: int(t.lastSecs), opened: time.Now(),
+		entered: map[int64]bool{}, pending: map[int64]place{}, players: map[int64]*instPlayer{},
+		dying: map[int64]int{}, stop: make(chan struct{})}
+	v := s.world.snap(p)
+	inst.pending[p.RoleID] = place{v.WorldTid, v.X, v.Y, v.Z, v.Dir}
+	st.byID[inst.id], st.byKey[key] = inst, inst
+	st.mu.Unlock()
+
+	n := s.npcs
+	n.mu.Lock()
+	n.insts[key] = &npcInstWorld{mapTid: t.mapTid, ctrl: t.ctrl, bornTid: t.bornTid, rebornTid: t.rebornTid}
+	w := n.world(key) // InitWorld: spawn now, the born place comes from the markers
+	entry := w.inst != nil && w.inst.hasEntry
+	n.mu.Unlock()
+	if !entry {
+		log.Printf("gogs: instance %d (map %d): no born place marker %d", t.id, t.mapTid, t.bornTid)
+	}
+	go s.instRun(inst)
+	log.Printf("gogs: role %d created instance %d (tid %d, map %d, key %d)", p.RoleID, inst.id, t.id, t.mapTid, key)
+	s.count("instance.created")
+	s.instCreateResult(p, 0, t.id)
+	if err := s.ctrl.send(uproto.TypeInstanceEnter, &uproto.InstanceEnter{Roleid: p.RoleID, LineID: s.cfg.LineID,
+		InstanceID: inst.id, TID: t.id}); err != nil {
+		log.Printf("gogs: instance %d: InstanceEnter: %v", inst.id, err)
+		s.instClose(inst)
+	}
+}
+
+// instMarker is InstanceWorldImpl::RecordBattleNPC for a spawn of an
+// instance copy: true = a marker, not spawned. Caller holds n.mu.
+func (n *npcSystem) instMarker(w *npcWorld, a *gamedata.NPCArea, tid uint32, t npcTmpl, dir uint8) bool {
+	switch t.roleInWar {
+	case roleBornPlace:
+		if int32(tid) == w.inst.bornTid {
+			w.inst.entry, w.inst.entryDir, w.inst.hasEntry = a.Pos, dir, true
+		}
+		return true
+	case roleRebornPlace:
+		if int32(tid) == w.inst.rebornTid {
+			w.inst.reborn = append(w.inst.reborn, a.Pos)
+		}
+		return true
+	case 5, 8:
+		return true
+	}
+	return false
+}
+
+// instEntry is the born place of an instance copy.
+func (s *Server) instEntry(inst *instWorld) (float32, float32, float32, uint8) {
+	n := s.npcs
+	n.mu.Lock()
+	iw := n.insts[inst.key]
+	n.mu.Unlock()
+	if iw != nil && iw.hasEntry {
+		return iw.entry[0], iw.entry[1], iw.entry[2], iw.entryDir
+	}
+	if s.trans != nil {
+		if tp, ok := gamedata.FindTransPoint(s.trans.points, inst.t.mapTid, 0); ok {
+			return tp.X, tp.Y, tp.Z, 0
+		}
+	}
+	return 0, 0, 0, 0
+}
+
+// instRebornPos is InstanceWorldImpl::GetRebornPos: the nearest revive marker.
+func (s *Server) instRebornPos(key int32, x, z float32) (float32, float32, float32, bool) {
+	n := s.npcs
+	if n == nil {
+		return 0, 0, 0, false
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	iw := n.insts[key]
+	if iw == nil {
+		return 0, 0, 0, false
+	}
+	best, bd := -1, float32(math.MaxFloat32)
+	for i, r := range iw.reborn {
+		if d := (r[0]-x)*(r[0]-x) + (r[2]-z)*(r[2]-z); d < bd {
+			best, bd = i, d
+		}
+	}
+	if best >= 0 {
+		r := iw.reborn[best]
+		return r[0], r[1], r[2], true
+	}
+	if iw.hasEntry {
+		return iw.entry[0], iw.entry[1], iw.entry[2], true
+	}
+	return 0, 0, 0, false
+}
+
+// instLogin places a role logging in with an instance as its world (login
+// type 10). ok false: no such instance any more, the caller uses the DB place.
+func (s *Server) instLogin(p *Player, instID uint32) bool {
+	st := s.instSt()
+	st.mu.Lock()
+	inst := st.byID[instID]
+	if inst == nil || inst.status >= instStatusClosing {
+		st.mu.Unlock()
+		return false
+	}
+	back, ok := inst.pending[p.RoleID]
+	delete(inst.pending, p.RoleID)
+	if !ok {
+		d := &p.info.Detail
+		back = place{d.WorldTid, d.Posx, d.Posy, d.Posz, d.Dir}
+	}
+	pl := &instPlayer{back: back, kick: -1, first: !inst.entered[p.RoleID]}
+	inst.players[p.RoleID] = pl
+	inst.entered[p.RoleID] = true
+	st.in[p.RoleID] = inst
+	st.mu.Unlock()
+	p.WorldTid = inst.key
+	p.X, p.Y, p.Z, p.Dir = s.instEntry(inst)
+	if pl.first {
+		code := s.instFirstEnter(p, inst)
+		st.mu.Lock()
+		pl.enterErr = code
+		st.mu.Unlock()
+	}
+	return true
+}
+
+// instFirstEnter is InstancePlayerImpl::OnEnterFirstTime (without vitality).
+func (s *Server) instFirstEnter(p *Player, inst *instWorld) int32 {
+	t := inst.t
+	lim := s.instLimitOf(p)
+	st := s.instSt()
+	st.mu.Lock()
+	used := lim.get(t.id)
+	st.mu.Unlock()
+	if t.daily > 0 && used >= t.daily {
+		return errInstTimes
+	}
+	if t.itemID > 0 && t.itemNeed > 0 {
+		b := s.bagOf(p)
+		b.mu.Lock()
+		n := b.itemCount(t.itemID)
+		b.mu.Unlock()
+		if n < int64(t.itemNeed) {
+			return errInstItem
+		}
+	}
+	if t.daily > 0 {
+		st.mu.Lock()
+		lim.inc(t.id)
+		if t.shared > 0 {
+			lim.inc(t.shared)
+		}
+		st.mu.Unlock()
+	}
+	if t.itemID > 0 && t.itemCost > 0 {
+		s.takeItem(p, t.itemID, int64(t.itemCost), dropTypeUse, int64(t.id))
+	}
+	if t.firstTask != 0 || t.autoTask != 0 {
+		go s.instGiveTasks(p, t.firstTask, t.autoTask)
+	}
+	s.count("instance.first_enter")
+	return 0
+}
+
+// instGiveTasks: task_on_first_enter and auto_task (OnTaskCheckAndDeliver)
+// once the quests of the role are loaded.
+func (s *Server) instGiveTasks(p *Player, tasks ...int32) {
+	for i := 0; i < 200; i++ {
+		ts := s.taskSt()
+		ts.mu.Lock()
+		tr := ts.roles[p.RoleID]
+		loaded := tr != nil && tr.status == 1
+		ts.mu.Unlock()
+		if loaded {
+			break
+		}
+		if i > 0 && s.world.Get(p.RoleID) != p {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	for _, t := range tasks {
+		if t != 0 {
+			s.taskEventNPC(p, tevCheckDeliver, (&skillW{}).u32(uint32(t)).i64(0).b, 0, 0, 0, 0, 0, 0)
+		}
+	}
+}
+
+// instAllData: with get_all_data, the instance packets of PlayerEnterWorld.
+func (s *Server) instAllData(p *Player) {
+	s.instSendTimes(p, nil)
+	st := s.instSt()
+	st.mu.Lock()
+	inst := st.in[p.RoleID]
+	var pl *instPlayer
+	var tell, first bool
+	var code int32
+	if inst != nil {
+		pl = inst.players[p.RoleID]
+		tell = pl != nil && !pl.told
+		if tell {
+			pl.told = true
+			first, code = pl.first, pl.enterErr
+			if code != 0 {
+				pl.kick = 1 // gs: out on the next heartbeat
+			}
+		}
+	}
+	st.mu.Unlock()
+	if !tell {
+		return
+	}
+	if code != 0 {
+		s.invSend(p, newPkt(s2cInstEnterResult).i32(code).u32(uint32(inst.t.id)))
+		return
+	}
+	if first && inst.t.daily > 0 {
+		ids := []int32{inst.t.id}
+		if inst.t.shared > 0 {
+			ids = append(ids, inst.t.shared)
+		}
+		s.instSendTimes(p, ids)
+	}
+	s.invSend(p, newPkt(s2cInstFirstEnter).u32(inst.id).u8(uint8(b2i(first))))
+}
+
+// instWorldStatus is world_status for an instance world: gs.conf type of the
+// instance map, template, seconds left, seconds used, deaths.
+func (s *Server) instWorldStatus(p *Player, key int32) (map[string]any, bool) {
+	st := s.instSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	inst := st.byKey[key]
+	if inst == nil {
+		return nil, false
+	}
+	typ := worldTypeGeneral
+	if s.trans != nil {
+		if t := s.trans.types[inst.t.mapTid]; t != 0 {
+			typ = t
+		}
+	}
+	left := 0
+	if inst.status == instStatusOpen {
+		left = inst.timeout
+	}
+	return map[string]any{"worldType": typ, "param1": inst.t.id, "param2": left,
+		"param3": int64(time.Since(inst.opened) / time.Second), "param4": int64(inst.dying[p.RoleID])}, true
+}
+
+// ---- the instance heartbeat ----
+
+func (s *Server) instRun(inst *instWorld) {
+	tk := time.NewTicker(time.Second)
+	defer tk.Stop()
+	for {
+		select {
+		case <-inst.stop:
+			return
+		case <-tk.C:
+			s.instTick(inst)
+		}
+	}
+}
+
+type instOut struct {
+	p      *Player
+	kick   bool
+	notify bool
+	count  int32
+	reason int32
+}
+
+// instTick is InstanceWorldImpl::RunTick and the players' instance heartbeat.
+func (s *Server) instTick(inst *instWorld) {
+	st := s.instSt()
+	st.mu.Lock()
+	switch inst.status {
+	case instStatusOpen:
+		if inst.t.lastSecs > 0 {
+			inst.timeout--
+			if inst.timeout <= 0 {
+				inst.result = instResultTimeout
+				inst.finish()
+			}
+		}
+	case instStatusFinish:
+		inst.timeout--
+		if inst.timeout <= 0 {
+			inst.readyClose()
+		}
+	case instStatusClosing:
+		inst.timeout--
+	}
+	// empty: a personal instance closes once those who entered are gone
+	if inst.status <= instStatusFinish && len(inst.players) == 0 {
+		switch {
+		case len(inst.entered) > 0 && len(inst.pending) == 0:
+			if inst.status == instStatusOpen {
+				inst.result = instResultEmpty
+			}
+			inst.readyClose()
+			inst.timeout = 0
+		case len(inst.entered) == 0:
+			inst.noEntry++
+			if inst.noEntry >= instNoEntrySecs {
+				inst.readyClose()
+				inst.timeout = 0
+			}
+		}
+	}
+	var out []instOut
+	for role, pl := range inst.players {
+		o := instOut{reason: pl.reason}
+		switch {
+		case pl.leaving > 0:
+			pl.leaving++
+			if pl.leaving > instLeaveRetry {
+				pl.leaving = 0
+				o.kick = true
+			}
+		case (inst.result == instResultWin || inst.result == instResultFail) && !pl.resultOK:
+			pl.resultOK = true
+			pl.reason = int32(inst.result)
+			pl.kick = int(inst.t.finishSecs)
+			if inst.timeout-5 < pl.kick {
+				pl.kick = inst.timeout - 5
+			}
+			if pl.kick > 0 {
+				o.notify, o.count = true, int32(pl.kick)
+			} else {
+				o.kick, pl.kick = true, -1
+			}
+			o.reason = pl.reason
+		case inst.status == instStatusClosing && !pl.closeOK:
+			pl.closeOK = true
+			pl.kick, pl.reason = 5, instResultEmpty
+			o.notify, o.count, o.reason = true, 5, pl.reason
+		case pl.kick > 0:
+			pl.kick--
+			if pl.kick == 0 {
+				o.kick, pl.kick = true, -1
+			}
+		}
+		if inst.status == instStatusClosing && inst.timeout <= 10 && pl.leaving == 0 {
+			o.kick = true // gs: MSG 0x61 to everybody left inside
+		}
+		if o.kick {
+			pl.leaving = 1
+		}
+		if o.kick || o.notify {
+			if p := s.world.Get(role); p != nil {
+				o.p = p
+				out = append(out, o)
+			}
+		}
+	}
+	closeNow := inst.status == instStatusClosing && inst.timeout <= 0 && len(inst.players) == 0
+	if inst.status == instStatusClosing && inst.timeout <= -instLeaveRetry {
+		closeNow = true // ctrl did not take them out: close anyway
+	}
+	st.mu.Unlock()
+	for _, o := range out {
+		if o.notify {
+			s.invSend(o.p, newPkt(s2cInstLeaveTime).i32(o.count).i32(o.reason))
+		}
+		if o.kick {
+			s.instKickout(o.p, inst, o.reason)
+		}
+	}
+	if closeNow {
+		s.instClose(inst)
+	}
+}
+
+// finish is InstanceWorldImpl::SetFinish (grade not done). Caller holds st.mu.
+func (inst *instWorld) finish() {
+	inst.status = instStatusFinish
+	inst.timeout = 5
+	if inst.t.finishSecs > 0 {
+		inst.timeout = int(inst.t.finishSecs) + 5
+	}
+	log.Printf("gogs: instance %d (tid %d) finished, result %d", inst.id, inst.t.id, inst.result)
+}
+
+// readyClose is SetReadyClose. Caller holds st.mu.
+func (inst *instWorld) readyClose() {
+	if inst.status >= instStatusClosing {
+		return
+	}
+	inst.status, inst.timeout = instStatusClosing, instClosingSecs
+}
+
+// instKickout is InstancePlayerImpl::KickoutInstance.
+func (s *Server) instKickout(p *Player, inst *instWorld, reason int32) {
+	s.invSend(p, newPkt(s2cInstLeaveTime).i32(0).i32(reason))
+	if s.ctrl != nil {
+		_ = s.ctrl.send(uproto.TypeInstanceLeave, &uproto.InstanceLeave{Roleid: p.RoleID, LineID: s.cfg.LineID,
+			InstanceID: inst.id})
+	}
+	s.count("instance.leave")
+}
+
+// leaveInstance: C2S leave_instance (InstancePlayerImpl::PlayerLeaveInstance).
+func (s *Server) leaveInstance(p *Player) {
+	st := s.instSt()
+	st.mu.Lock()
+	inst := st.in[p.RoleID]
+	var reason int32
+	if inst != nil {
+		if pl := inst.players[p.RoleID]; pl != nil {
+			pl.leaving, reason = 1, pl.reason
+		}
+	}
+	st.mu.Unlock()
+	if inst != nil {
+		s.instKickout(p, inst, reason)
+	}
+}
+
+// instClose is SetClose / FreeInstance: the copy and its NPCs go away.
+func (s *Server) instClose(inst *instWorld) {
+	st := s.instSt()
+	st.mu.Lock()
+	if inst.status == instStatusClosed {
+		st.mu.Unlock()
+		return
+	}
+	inst.status = instStatusClosed
+	close(inst.stop)
+	delete(st.byID, inst.id)
+	delete(st.byKey, inst.key)
+	for role, in := range st.in {
+		if in == inst {
+			delete(st.in, role)
+		}
+	}
+	st.mu.Unlock()
+	var ids []int64
+	if n := s.npcs; n != nil {
+		n.mu.Lock()
+		if w := n.worlds[inst.key]; w != nil {
+			for id := range w.npcs {
+				ids = append(ids, id)
+			}
+			for _, seen := range n.seen {
+				for _, id := range ids {
+					delete(seen, id)
+				}
+			}
+		}
+		delete(n.worlds, inst.key)
+		delete(n.insts, inst.key)
+		n.mu.Unlock()
+	}
+	if s.combat != nil {
+		for _, id := range ids {
+			s.combat.remove(id)
+		}
+	}
+	log.Printf("gogs: instance %d (tid %d) closed, result %d", inst.id, inst.t.id, inst.result)
+	s.count("instance.closed")
+}
+
+// instNPCDied: an NPC of an instance copy died (InstanceWorldImpl::OnNPCDeath,
+// MSG 0x2f: the win monster while open wins).
+func (s *Server) instNPCDied(world int32, tid uint32) {
+	if world < instKeyBase {
+		return
+	}
+	st := s.instSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	inst := st.byKey[world]
+	if inst == nil || inst.status != instStatusOpen || inst.t.winTid == 0 || uint32(inst.t.winTid) != tid {
+		return
+	}
+	inst.result = instResultWin
+	inst.finish()
+}
+
+// instPlayerDied is InstanceWorldImpl::OnPlayerDeath.
+func (s *Server) instPlayerDied(p *Player) {
+	st := s.instSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	inst := st.in[p.RoleID]
+	if inst == nil {
+		return
+	}
+	inst.dying[p.RoleID]++
+	if inst.t.forceDeadLeave && inst.status == instStatusOpen {
+		inst.result = instResultFail
+		inst.finish()
+	}
+}
+
+// ---- line switch into the same line ----
+
+// instStashHandoff keeps the current role for the login that follows a line
+// switch to this line (instance in and out): no DB round trip.
+func (s *Server) instStashHandoff(p *Player) {
+	v := s.roleValue(p, true)
+	st := s.instSt()
+	st.mu.Lock()
+	st.handoff[p.RoleID] = instHandoff{v: &v, at: time.Now()}
+	st.mu.Unlock()
+}
+
+func (s *Server) instTakeHandoff(roleID int64) *roleData {
+	st := s.instSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	h, ok := st.handoff[roleID]
+	delete(st.handoff, roleID)
+	if !ok || time.Since(h.at) > instHandoffTTL {
+		return nil
+	}
+	return h.v
+}
+
+// ---- instance_limit_data ----
+
+// parseInstLimit is instance_limit_data::Init: i32 1, i32 n, n x {tid, times},
+// i32 m, m x {tid, times}.
+func parseInstLimit(b []byte) *instLimit {
+	l := &instLimit{times: map[int32]int32{}}
+	r := gnet.NewReader(b)
+	if len(b) < 12 || r.I32() != 1 {
+		return l
+	}
+	n := r.I32()
+	for i := int32(0); i < n && r.Err() == nil; i++ {
+		tid, c := r.I32(), r.I32()
+		if r.Err() == nil {
+			l.times[tid] = c
+			l.order = append(l.order, tid)
+		}
+	}
+	m := r.I32()
+	for i := int32(0); i < m && r.Err() == nil; i++ {
+		tid, c := r.I32(), r.I32()
+		if r.Err() == nil {
+			l.resets = append(l.resets, tid, c)
+		}
+	}
+	return l
+}
+
+func (l *instLimit) bytes() []byte {
+	w := gnet.NewWriter(16 + 8*len(l.order) + 4*len(l.resets))
+	w.I32(1)
+	w.I32(int32(len(l.order)))
+	for _, tid := range l.order {
+		w.I32(tid)
+		w.I32(l.times[tid])
+	}
+	w.I32(int32(len(l.resets) / 2))
+	for _, v := range l.resets {
+		w.I32(v)
+	}
+	return w.Bytes()
+}
+
+func (l *instLimit) get(tid int32) int32 { return l.times[tid] }
+
+func (l *instLimit) inc(tid int32) {
+	if _, ok := l.times[tid]; !ok {
+		l.order = append(l.order, tid)
+	}
+	l.times[tid]++
+	l.mod = true
+}
+
+// instLimitOf: the role's instance_limit_data; a new day (05:00, the
+// gs daily update by LastTimeDailyUpdate) starts it empty.
+func (s *Server) instLimitOf(p *Player) *instLimit {
+	st := s.instSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if l := st.limits[p.RoleID]; l != nil {
+		return l
+	}
+	l := &instLimit{times: map[int32]int32{}}
+	if p.info != nil {
+		// gogs does not move LastTimeDailyUpdate (the C++ gs runs its whole
+		// daily update by it), so a clearing is remembered here: the saved
+		// data is today's after that.
+		d := &p.info.Detail
+		today := dailyBegin(time.Now())
+		if dailyBegin(time.Unix(int64(d.LastTimeDailyUpdate), 0)).Equal(today) || st.cleared[p.RoleID] == today.Unix() {
+			l = parseInstLimit(d.InstanceLimitData)
+		} else {
+			st.cleared[p.RoleID] = today.Unix()
+			l.mod = len(d.InstanceLimitData) > 0 // cleared as OnDailyUpdate does
+		}
+	}
+	st.limits[p.RoleID] = l
+	return l
+}
+
+// instSendTimes is instance_limit_data::SendClientData: all (tids nil) or the changed ones.
+func (s *Server) instSendTimes(p *Player, tids []int32) {
+	l := s.instLimitOf(p)
+	st := s.instSt()
+	st.mu.Lock()
+	all := tids == nil
+	if all {
+		tids = append([]int32(nil), l.order...)
+	}
+	resets := 0
+	if all {
+		resets = len(l.resets) / 2
+	}
+	w := newPkt(s2cInstTimesData).u16(uint16(len(tids))).u16(uint16(resets))
+	for _, tid := range tids {
+		w.u32(uint32(tid)).u16(uint16(l.times[tid]))
+	}
+	for i := 0; i < resets; i++ {
+		w.u8(uint8(l.resets[2*i])).u16(uint16(l.resets[2*i+1]))
+	}
+	st.mu.Unlock()
+	s.invSend(p, w)
+}
+
+// instSave puts the changed instance_limit_data into the PutRole value.
+func (s *Server) instSave(p *Player, v *roleData) {
+	st := s.instSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if l := st.limits[p.RoleID]; l != nil && l.mod {
+		v.Detail.InstanceLimitData = l.bytes()
+	}
+}
+
+// ---- instances_via_gs: the C++ gs lines host them ----
+
+// requestCreateViaGS sends InstanceCreateRequest to ctrl: a gs line that
+// registered InstanceServerRegister hosts the instance, ctrl moves the
+// player there and back.
+func (s *Server) requestCreateViaGS(p *Player, tid int32) {
+	if s.ctrl == nil {
+		s.instCreateResult(p, -1, tid)
+		return
+	}
+	req := &uproto.InstanceCreateRequest{
+		PlatformType: -1, WorldType: 2, TID: tid, Roleid: p.RoleID,
+		RoleList: []uproto.InstanceRoleInfo{{Roleid: p.RoleID, Level: p.Level, Prof: p.Prof}},
+	}
+	if err := s.ctrl.send(uproto.TypeInstanceCreateRequest, req); err != nil {
+		log.Printf("gogs: role %d create instance %d: %v", p.RoleID, tid, err)
+		s.instCreateResult(p, -1, tid)
+		return
+	}
+	s.count("instance.create_sent")
+}
+
+// onInstanceCreateRe is InstanceCreate_Re from ctrl (gs instance_create_notify).
+func (s *Server) onInstanceCreateRe(m *uproto.InstanceCreateRe) {
+	who := m.NotifierID
+	if who == 0 {
+		who = m.CreatorID
+	}
+	p := s.world.Get(who)
+	if p == nil {
+		return
+	}
+	if who == m.CreatorID {
+		s.count("instance.created_via_gs")
+		s.instCreateResult(p, m.Retcode, m.TID)
+		return
+	}
+	if m.Retcode != 0 || m.InstanceID == 0 {
+		return
+	}
+	st := s.instSt()
+	st.mu.Lock()
+	st.notes[who] = instNote{inst: m.InstanceID, tid: m.TID, line: m.LineID}
+	st.mu.Unlock()
+	s.invSend(p, newPkt(s2cInstCreateNotify).i64(m.CreatorID).u32(uint32(m.TID)))
+}
+
+// enterInstance is InstanceManager::EnterInstance with the instance a team
+// member was told about (no teams on gogs: always "no instance").
+func (s *Server) enterInstance(p *Player, tid int32) {
+	st := s.instSt()
+	st.mu.Lock()
+	n := st.notes[p.RoleID]
+	st.mu.Unlock()
+	fail := func(code int32) {
+		s.count("instance.enter_refused")
+		s.invSend(p, newPkt(s2cInstEnterResult).i32(code).u32(uint32(tid)))
+	}
+	if n.inst == 0 {
+		fail(errInstNoInst)
+		return
+	}
+	t := s.instTemplOf(tid)
+	if t == nil {
+		fail(errInstNoTemplate)
+		return
+	}
+	if code := s.instCheck(p, t); code != 0 && code != errInstNoTeam {
+		fail(code)
+		return
+	}
+	if s.ctrl == nil {
+		fail(-1)
+		return
+	}
+	_ = s.ctrl.send(uproto.TypeInstanceEnter, &uproto.InstanceEnter{
+		Roleid: p.RoleID, InstanceID: n.inst, TID: tid, LineID: n.line,
+	})
+	s.count("instance.enter_sent")
+}
+
+func (s *Server) onInstanceEnterRe(m *uproto.InstanceEnterRe) {
+	if p := s.world.Get(m.Roleid); p != nil {
+		s.invSend(p, newPkt(s2cInstEnterResult).i32(m.Retcode).u32(uint32(m.TID)))
+	}
+}
+
+// onInstanceCtrl decodes the instance messages of ctrl (server.go).
+func (s *Server) onInstanceCtrl(typeID uint32, payload []byte) bool {
+	switch typeID {
+	case uproto.TypeInstanceCreateRe:
+		var m uproto.InstanceCreateRe
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.count("ctrl.InstanceCreate_Re")
+			go s.onInstanceCreateRe(&m)
+		}
+	case uproto.TypeInstanceEnterRe:
+		var m uproto.InstanceEnterRe
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.count("ctrl.InstanceEnter_Re")
+			go s.onInstanceEnterRe(&m)
+		}
+	default:
+		return false
+	}
+	return true
+}

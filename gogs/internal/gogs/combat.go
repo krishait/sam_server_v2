@@ -365,7 +365,9 @@ func (s *Server) resurrect(p *Player, free bool) {
 	reviveType := 1
 	if free {
 		ratio, reviveType = c.freeHP, 0
-		if s.trans != nil {
+		if ix, iy, iz, ok := s.instRebornPos(v.WorldTid, v.X, v.Z); ok { // instance.go
+			x, y, z = ix, iy, iz
+		} else if s.trans != nil {
 			if tp, ok := gamedata.FindTransPoint(s.trans.points, v.WorldTid, 0); ok && (tp.X != 0 || tp.Z != 0) {
 				x, y, z = tp.X, tp.Y, tp.Z
 			}
@@ -385,7 +387,7 @@ func (s *Server) resurrect(p *Player, free bool) {
 	}
 	if moved {
 		s.sendCmd(p, "object_notify_pos", map[string]any{"x": x, "y": y, "z": z, "dir": v.Dir,
-			"inst_id": v.WorldTid, "reason": notifyTeleport})
+			"inst_id": s.mapTid(v.WorldTid), "reason": notifyTeleport})
 		s.applyDiff(p, d, nil)
 		s.refreshNPCs(p)
 	}
@@ -564,7 +566,21 @@ func (s *Server) playerDie(id, killer int64) {
 	s.sendCmd(p, "resurrect_info", map[string]any{"dead_count": deaths, "resurrect_delay": int32(wait / time.Second),
 		"instance_reborn_times": 0})
 	s.sendCmd(p, "self_info_00", s.selfInfo00(p))
+	s.instPlayerDied(p) // instance.go
 	log.Printf("gogs: role %d killed by %d (death %d)", id, killer, deaths)
+}
+
+// combatKeep: HP and MP of the fight for a line switch into this line (instance.go).
+func (s *Server) combatKeep(p *Player, v *roleData) {
+	c := s.combat
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if a := c.actors[p.RoleID]; a != nil && a.known && !a.dead && a.hp > 0 {
+		v.Detail.Hp, v.Detail.Mp = a.hp, a.mp
+	}
 }
 
 // deliverS2C sends a gs packet made by skillhost.

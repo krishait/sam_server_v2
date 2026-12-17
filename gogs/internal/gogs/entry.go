@@ -46,6 +46,10 @@ func (s *Server) worldStatusType(world int32) int {
 }
 
 func (s *Server) sendWorldStatus(p *Player) {
+	if st, ok := s.instWorldStatus(p, s.world.snap(p).WorldTid); ok { // instance.go
+		s.sendCmd(p, "world_status", st)
+		return
+	}
 	s.sendCmd(p, "world_status", map[string]any{"worldType": s.worldStatusType(s.world.snap(p).WorldTid),
 		"param1": 0, "param2": 0, "param3": 0, "param4": 0})
 }

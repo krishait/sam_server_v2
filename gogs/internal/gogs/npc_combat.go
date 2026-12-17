@@ -218,7 +218,9 @@ func (s *Server) npcDie(id, killer int64) {
 	n.polDeath(w, o) // npc_policy.go
 	o.ai = nil
 	corpse := o.cb.corpse
+	world, tid := o.World, o.TID
 	n.mu.Unlock()
+	s.instNPCDied(world, tid) // instance.go: the win monster
 	pkt := map[string]any{"idNPC": id, "idKiller": killer, "knockBack": 0, "corpse_delay": b2i(corpse > 0), "damage_type": 0}
 	for _, role := range n.watchers(id) {
 		if p := s.world.Get(role); p != nil {

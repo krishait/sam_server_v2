@@ -74,6 +74,7 @@ enum TaskAct {
   TACT_REPU = 10,       // i32 id, i32 new value, u8 notify, u16 n, reputation_data after it
   TACT_ACHIEVE = 11,    // u32 achievement points now (DeliverAchievementPoint)
   TACT_USE_ITEM = 12,   // u8 where, u16 index, u32 tid, i32 result (0 used, else error_message code)
+  TACT_CREATE_INSTANCE = 13,  // i32 instance tid (TaskInterface::CreateInstance)
 };
 
 // Calls into host.cpp (the player actor there).

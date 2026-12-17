@@ -123,6 +123,7 @@ struct TaskInterface {
   void StrictTakeAwayItem(unsigned, unsigned, unsigned);
   int TakeAwayItem(unsigned, unsigned, unsigned);
   void DeliverItem(unsigned, unsigned, bool, int, unsigned);
+  int CreateInstance(int);
   unsigned GetUnitTemplID(int64_t, EGameXIDType);
   bool GetUnitPos(int64_t, EGameXIDType, MapPos&);
   void NotifyNPC_TaskStart(int64_t, int);
@@ -525,6 +526,15 @@ int TaskInterface::TakeAwayItem(unsigned tid, unsigned count, unsigned task) {
 }
 void TaskInterface::StrictTakeAwayItem(unsigned tid, unsigned count, unsigned task) {
   if (GetItemCount(tid) >= count) TakeAwayItem(tid, count, task);
+}
+// gs: Game::RequestCreateInstance(player, {tid}, XID(-1, 0), false): the
+// same path as C2S create_instance; gogs does it (instance.go).
+int TaskInterface::CreateInstance(int tid) {
+  TaskCtx* c = CTX;
+  act(c, TACT_CREATE_INSTANCE);
+  put<int32_t>(c->out, tid);
+  host_log(true, "skillhost task %lld: create instance %d\n", (long long)c->role, tid);
+  return 0;
 }
 // gs: PlayerImpl::DeliverItem(tid, count, bind, expire, ...): GenerateItem,
 // Bind, expire = now + expire, ObtainItem into the backpack of the type.
