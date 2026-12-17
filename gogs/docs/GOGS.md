@@ -329,3 +329,13 @@ skill_host: 127.0.0.1:29900   # порожньо = бою немає
 Не зроблено: `mine_status_notify` (94), копалини гільдій і подій, ролі збирача (`ctrl` поза стартом), динамічні копалини `dynobjgen`.
 
 Тест: `TestMineSkillhost`: у світі 54 з'являються копалини, клієнт їх бачить, збір з чужим квестом відхилено, звичайний збір дає 91, 93, подію 11 у skillhost і зникнення копалини.
+
+### Квести: зони світу (2026-12-17)
+
+Артем у грі: при спробі взяти квест у NPC клієнт писав, що треба бути в певній зоні, хоча персонаж стояв поруч. Причина: у skillhost не було регіонів світів. Умова квесту «бути в регіоні» (`CheckRegion`, тип умови 16, 176 умов видачі) і ціль «дійти до регіону» (`HasPlayerReachRegion`) беруть регіони світу через `TaskInterface::GetWorld` → `World::GetRegionMan` (`*(World+0xe0) + 0xb8`), `World::GetWorldTID` (`World+0x70`) і `WorldTemplateManager::Get(world) + 0xb8`. Раніше `GetWorld` давав порожню заглушку, тож будь-яка така умова не виконувалась.
+
+Тепер skillhost читає з gs.conf секції `[World_*]` (`tid`, `path`) і `[WorldConfig]` (`root_path`, `region_data`). Для світу, про який питає квест, він робить замінник gs World і WorldTemplate з справжнім `UERegionMan` (код gs з образу: конструктор, `SetWorldTID`, `InitData(<root><path>region.bytes)`). Підміняються `TaskInterface::GetWorld`, `WorldTemplateManager::Get` (і в libtask, і в образі gs). `World::IsRegionActive` як і раніше завжди true (контролерів регіонів у gogs нема). gogs не змінювався.
+
+З `-v` skillhost пише результат видачі квесту від NPC: `take quest N at NPC M: given/refused`.
+
+Тест: `TestTaskRegionSkillhost`: квест 519 (регіон 2652 світу 10) не видається за межами регіону і видається всередині. Зі старим skillhost він не видавався ніде.

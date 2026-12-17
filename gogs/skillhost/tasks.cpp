@@ -30,6 +30,7 @@
 #include <cstring>
 #include <ctime>
 #include <map>
+#include <strings.h>
 #include <set>
 #include <string>
 #include <vector>
@@ -165,6 +166,21 @@ struct World {
 // region's controller). gogs has no region controllers: all are.
 bool World::IsRegionActive(UERegion*) const { return true; }
 
+// Regions of a world (region.bytes of its map folder), for the quest zone
+// checks: CheckRegion (deliver / finish "in region" conditions) goes through
+// TaskInterface::GetWorld -> World::GetRegionMan (*(World+0xe0) + 0xb8) and
+// World::GetWorldTID (World+0x70); reach-region targets through
+// WorldTemplateManager::Get(world) + 0xb8. gs fills these when it loads the
+// world (WorldTemplate::LoadRegion: UERegionMan::SetWorldTID + InitData).
+// skillhost has no gs worlds: it keeps a stand-in World and WorldTemplate
+// per world, with a real UERegionMan (gs code from the gs image) inside.
+struct WorldTemplate;
+struct WorldTemplateManager {
+  WorldTemplate* Get(int);
+};
+WorldTemplate* task_world_templ(int world);
+WorldTemplate* WorldTemplateManager::Get(int world) { return task_world_templ(world); }
+
 // libtask entry points (taskserver.cpp)
 bool OnTaskCheckAndDeliver(TaskInterface*, unsigned, long);
 void OnClientNotify(TaskInterface*, const void*, unsigned long);
@@ -215,6 +231,16 @@ std::map<int64_t, TaskCtx*> g_ctx;
 bool g_ready = false;
 lua_State* g_lua = nullptr;
 std::map<int, int> g_global, g_stage;  // GetGlobalValue / GetStageValue (gs: Game common / scene data)
+
+// world regions (see WorldTemplateManager::Get above)
+std::string g_gsDir;
+std::map<int, std::string> g_worldPath;  // gs.conf [World_*] tid -> map folder
+std::string g_mapRoot = "./config/", g_regionFile = "region.bytes";
+struct WorldRegions {
+  alignas(16) unsigned char world[0x200];  // gs World: tid at 0x70, WorldTemplate* at 0xe0
+  alignas(16) unsigned char templ[0x400];  // gs WorldTemplate: UERegionMan (0x100 bytes) at 0xb8
+};
+std::map<int, WorldRegions*> g_worlds;
 
 TaskCtx* ctxOf(TaskInterface* t) { return (TaskCtx*)t->_imp; }
 #define CTX ctxOf(this)
@@ -352,8 +378,14 @@ bool TaskInterface::IsPlayerEquiping(int tid) {
   return false;
 }
 int TaskInterface::GetCurrentWorldTId() { return CTX->snap.world; }
-// libtask only passes it back to World::IsRegionActive (ours, above).
-World* TaskInterface::GetWorld() { static World w; return &w; }
+// the player's world: a stand-in gs World with the regions of its map
+World* TaskInterface::GetWorld() {
+  task_world_templ(CTX->snap.world);
+  auto it = g_worlds.find(CTX->snap.world);
+  if (it != g_worlds.end() && it->second) return (World*)it->second->world;
+  static unsigned char none[0x200];  // tid 0: no region check passes
+  return (World*)none;
+}
 int TaskInterface::GetPos(float* p) {
   p[0] = CTX->snap.x; p[1] = CTX->snap.y; p[2] = CTX->snap.z;
   return CTX->snap.world;
@@ -946,6 +978,79 @@ std::string confValue(const std::string& file, const char* section, const char* 
 }
 }  // namespace
 
+// gs.conf [World_*] sections: tid -> path (map folder under root_path)
+static void loadWorldPaths(const std::string& file) {
+  FILE* f = fopen(file.c_str(), "r");
+  if (!f) return;
+  char line[1024];
+  bool in = false;
+  int tid = 0;
+  std::string path;
+  auto flush = [&]() { if (in && tid > 0 && !path.empty()) g_worldPath[tid] = path; tid = 0; path.clear(); };
+  while (fgets(line, sizeof line, f)) {
+    std::string l = line;
+    while (!l.empty() && (l.back() == '\n' || l.back() == '\r' || l.back() == ' ' || l.back() == '\t')) l.pop_back();
+    size_t a = l.find_first_not_of(" \t");
+    if (a == std::string::npos) continue;
+    l = l.substr(a);
+    if (l[0] == '[') {
+      flush();
+      in = l.size() > 7 && strncasecmp(l.c_str(), "[world_", 7) == 0;
+      continue;
+    }
+    if (!in || l[0] == '#' || l[0] == ';') continue;
+    size_t eq = l.find('=');
+    if (eq == std::string::npos) continue;
+    std::string k = l.substr(0, eq), v = l.substr(eq + 1);
+    while (!k.empty() && (k.back() == ' ' || k.back() == '\t')) k.pop_back();
+    size_t b = v.find_first_not_of(" \t");
+    v = b == std::string::npos ? "" : v.substr(b);
+    if (k == "tid") tid = atoi(v.c_str());
+    else if (k == "path") path = v;
+  }
+  flush();
+  fclose(f);
+}
+
+// The stand-in WorldTemplate of a world with its regions loaded, made on the
+// first ask (nullptr: unknown world or no gs region code).
+WorldTemplate* task_world_templ(int world) {
+  auto it = g_worlds.find(world);
+  if (it != g_worlds.end()) return it->second ? (WorldTemplate*)it->second->templ : nullptr;
+  auto pit = g_worldPath.find(world);
+  static auto ctor = gsfn<void (*)(void*)>("_ZN11UERegionManC1Ev");
+  static auto setTid = gsfn<void (*)(void*, int)>("_ZN11UERegionMan11SetWorldTIDEi");
+  static auto initData = gsfn<bool (*)(void*, const char*)>("_ZN11UERegionMan8InitDataEPKc");
+  if (pit == g_worldPath.end() || !ctor || !setTid || !initData) {
+    g_worlds[world] = nullptr;
+    return nullptr;
+  }
+  std::string file = g_mapRoot + pit->second;
+  if (!file.empty() && file.back() != '/') file += '/';
+  file += g_regionFile;
+  if (file[0] != '/') file = g_gsDir + "/" + file;
+  if (access(file.c_str(), R_OK) != 0) {
+    host_log(false, "skillhost tasks: world %d: no %s, quest zone checks fail there\n", world, file.c_str());
+    g_worlds[world] = nullptr;
+    return nullptr;
+  }
+  auto* w = new WorldRegions();
+  memset(w, 0, sizeof *w);
+  void* man = w->templ + 0xb8;
+  ctor(man);
+  setTid(man, world);
+  initData(man, file.c_str());
+  memcpy(w->world + 0x70, &world, 4);
+  void* tp = w->templ;
+  memcpy(w->world + 0xe0, &tp, 8);
+  g_worlds[world] = w;
+  host_log(true, "skillhost tasks: world %d regions from %s\n", world, file.c_str());
+  return (WorldTemplate*)w->templ;
+}
+
+// gs image WorldTemplateManager::Get(this, world) -> ours
+static WorldTemplate* task_world_templ_thunk(void*, int world) { return task_world_templ(world); }
+
 bool tasks_ready() { return g_ready; }
 
 bool tasks_init(const std::string& gsDir) {
@@ -961,6 +1066,15 @@ bool tasks_init(const std::string& gsDir) {
   if (!getcwd(old, sizeof old)) old[0] = 0;
   if (chdir(gsDir.c_str()) != 0) { host_log(false, "skillhost tasks: no gs folder %s\n", gsDir.c_str()); return false; }
   std::string path = confValue("gs.conf", "Data", "path"), file = confValue("gs.conf", "Data", "task_data");
+  {
+    char abs[4096];
+    g_gsDir = getcwd(abs, sizeof abs) ? abs : gsDir;
+    std::string r = confValue("gs.conf", "WorldConfig", "root_path"), f = confValue("gs.conf", "WorldConfig", "region_data");
+    if (!r.empty()) g_mapRoot = r;
+    if (!f.empty()) g_regionFile = f;
+    loadWorldPaths("gs.conf");
+    if (uintptr_t a = (uintptr_t)gsimage_sym("_ZN20WorldTemplateManager3GetEi")) hookGs(a, (void*)task_world_templ_thunk);
+  }
   if (path.empty()) path = "./config/";
   if (file.empty()) file = "tasks.bytes";
   std::string taskData = path + file;
@@ -1088,7 +1202,8 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
     case TEV_CHECK_DELIVER: {
       uint32_t task = arg<uint32_t>(a, n);
       int64_t npc = arg<int64_t>(a, n);
-      OnTaskCheckAndDeliver(t, task, npc);
+      bool ok = OnTaskCheckAndDeliver(t, task, npc);
+      host_log(true, "skillhost task %lld: take quest %u at NPC %lld: %s\n", (long long)role, task, (long long)npc, ok ? "given" : "refused");
       break;
     }
     case TEV_CHECK_AWARD: {
