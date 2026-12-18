@@ -23,7 +23,7 @@ class __attribute__((visibility("hidden"))) base_wrapper {
   virtual base_wrapper& operator<<(const char* s) { return put(s, strlen(s) + 1); }
   virtual base_wrapper& push_back(const void* p, size_t n) { return put(p, n); }
   virtual base_wrapper& operator<<(long v) { return put(&v, 8); }
-  virtual base_wrapper& operator<<(unsigned long v) { return put(&v, 8); }
+  virtual base_wrapper& operator<<(unsigned long v) { uint32_t u = (uint32_t)v; return put(&u, 4); }  // gs: push_byte<unsigned int>
   virtual base_wrapper& operator>>(int& v) { return get(&v, 4); }
   virtual base_wrapper& operator>>(unsigned int& v) { return get(&v, 4); }
   virtual base_wrapper& operator>>(short& v) { return get(&v, 2); }
@@ -44,7 +44,12 @@ class __attribute__((visibility("hidden"))) base_wrapper {
     return *this;
   }
   virtual base_wrapper& pop_back(void* p, size_t n) { return get(p, n); }
-  virtual base_wrapper& operator>>(unsigned long& v) { return get(&v, 8); }
+  virtual base_wrapper& operator>>(unsigned long& v) {  // gs: pop_byte<unsigned int>
+    uint32_t u = 0;
+    get(&u, 4);
+    v = u;
+    return *this;
+  }
   virtual base_wrapper& operator>>(long& v) { return get(&v, 8); }
   virtual void* data() { return buf.data(); }
   virtual void* cur_data() { return buf.data() + off; }

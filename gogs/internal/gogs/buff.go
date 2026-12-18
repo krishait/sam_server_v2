@@ -1,6 +1,11 @@
 package gogs
 
-import "samnet/internal/gsproto"
+import (
+	"encoding/binary"
+	"time"
+
+	"samnet/internal/gsproto"
+)
 
 // Buffs (2026-12-17). The buffs themselves live in skillhost (buffs.cpp: the
 // gs BuffMan / BuffNotifier on libskill's buff objects). Their icons
@@ -13,6 +18,12 @@ import "samnet/internal/gsproto"
 //     players around;
 //   - NPC: object_seal_change to whoever sees it; root / idle stop its moves
 //     (npc_ai.go aiStep), skillhost refuses its attacks and skills.
+//
+// Saved buffs (2026-12-18): RoleDetail.BuffData is the gs BuffMan::Save
+// {i32 2, u32 save time, u32 n, n x {i32 id, u32 size, Buff::Save}}. It goes
+// to skillhost in the ADD_PLAYER tail (BuffMan::Load: the time offline does
+// not count), skillhost sends the set back as 0x93 whenever it changes, and
+// PutRole writes the last one with the save time of now.
 
 const (
 	sealRoot   = uint64(0x10000000)
@@ -85,3 +96,56 @@ func (s *Server) sealOf(id int64) uint64 {
 
 // npcState is the state flags of an NPC in npc_info: its seals. Caller holds n.mu.
 func npcState(o *NPC) uint64 { return o.cb.seal }
+
+// onBuffSave is skillhost event 0x93 {i64 role, u32 n, n bytes}.
+func (s *Server) onBuffSave(r *skillR) {
+	id := r.i64()
+	n := r.u32()
+	b := r.bytes(int(n))
+	if r.bad {
+		return
+	}
+	if _, ok := s.combat.actor(id); !ok {
+		return // late, after the role left
+	}
+	s.buffSaves.Store(id, append([]byte(nil), b...))
+	s.count("combat.buff_saves")
+}
+
+// buffData is the role's buffs now: the last set from skillhost with the
+// save time of now (the buffs keep their end times while the role is here),
+// else what the role came with.
+func (s *Server) buffData(p *Player) []byte {
+	if v, ok := s.buffSaves.Load(p.RoleID); ok {
+		return buffStamp(v.([]byte))
+	}
+	if p.info != nil {
+		return p.info.Detail.BuffData
+	}
+	return nil
+}
+
+// buffTail is the ADD_PLAYER tail after exp: u32 n, n bytes BuffData.
+func (s *Server) buffTail(p *Player, w *skillW) {
+	b := s.buffData(p)
+	w.u32(uint32(len(b))).raw(b)
+}
+
+// buffSave puts the buffs into the PutRole value, with the save time of now
+// (BuffMan::Save writes the time it ran; Load adds the time since then).
+func (s *Server) buffSave(p *Player, v *roleData) {
+	if b, ok := s.buffSaves.Load(p.RoleID); ok {
+		v.Detail.BuffData = buffStamp(b.([]byte))
+	}
+}
+
+func buffStamp(b []byte) []byte {
+	d := append([]byte(nil), b...)
+	if len(d) >= 12 && int32(binary.LittleEndian.Uint32(d)) == 2 {
+		binary.LittleEndian.PutUint32(d[4:], uint32(time.Now().Unix()))
+	}
+	return d
+}
+
+// buffLeave forgets the buffs of a role that left the line (after PutRole).
+func (s *Server) buffLeave(roleID int64) { s.buffSaves.Delete(roleID) }

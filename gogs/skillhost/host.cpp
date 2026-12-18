@@ -880,6 +880,10 @@ static void opAddPlayer(In& in) {
   // optional tail after the equipment: i64 exp, i64 stored exp (reward)
   int64_t exp = 0, exp2 = 0;
   if (!in.bad && in.off + 16 <= in.n) { exp = in.get<int64_t>(); exp2 = in.get<int64_t>(); }
+  // optional tail after exp: u32 n, n bytes RoleDetail.BuffData (BuffMan::Save)
+  const unsigned char* bd = nullptr;
+  uint32_t bdLen = 0;
+  if (!in.bad && in.off + 4 <= in.n) { bdLen = in.get<uint32_t>(); bd = in.bytes(bdLen); }
   if (in.bad || !g_inited) return;
   delActor(id);
   ActiveImpl* a = new ActiveImpl();
@@ -891,14 +895,6 @@ static void opAddPlayer(In& in) {
   g_buildPlayer(buildPT(), prof, level, a->base(), &fv);  // PlayerTemplate::_BuildPlayerProp
   *(float*)(a->prop + 4804) = 20.f;  // _max_run_speed
   *(float*)(a->prop + 4808) = 0.f;   // _min_run_speed
-  if (haveEq && items_ready()) {
-    a->eq = items_new(female);
-    items_load(a->eq, a->prop, equipment);  // PlayerImpl: Inventory load + RefreshEquipment
-  }
-  updateProps(a);
-  a->hp() = hp > 0 ? hp : a->maxHP();
-  if (hp < 0) { a->hp() = 0; a->dead = true; }  // re-registered while dead
-  a->mp() = mp > 0 ? mp : a->maxMP();
   updateProps(a);
   g_actors[id] = a;
   ObjectInterface oi(a);
@@ -914,11 +910,52 @@ static void opAddPlayer(In& in) {
     }
   }
   if (!loaded) a->skill.LoadInnateSkills(oi);
+  // PlayerImpl::Load: InitSkillData, then RefreshEquipment (the skill addons
+  // of the equipment go to the skills just loaded)
+  if (haveEq && items_ready()) {
+    a->eq = items_new(female, a);
+    items_load(a->eq, a->prop, equipment);  // PlayerImpl: Inventory load + RefreshEquipment
+  }
+  updateProps(a);
+  a->hp() = hp > 0 ? hp : a->maxHP();
+  if (hp < 0) { a->hp() = 0; a->dead = true; }  // re-registered while dead
+  a->mp() = mp > 0 ? mp : a->maxMP();
+  updateProps(a);
+  if (bdLen) buffs_load(a, bd, bdLen);  // user_enter_world: BuffMan::Load after the skills
+  a->buffSaveDirty = true;               // gogs gets the buff set (0x93) on the next flush
   LOGI("skillhost: player %lld prof %d level %d hp %d/%d dmg %d-%d skills %u bytes\n", (long long)id, prof, level, a->hp(),
        a->maxHP(), a->cur()[236 / 4], a->cur()[240 / 4], len);
   sendProps(a);
   if (haveEq) sendFullProps(a);
   sendSkillData(a);
+}
+
+// Skill addons of the equipment (items.cpp) on the player's own skills:
+// what enhance_skill_addon / enhance_skill_learn_addon do on the gs imp.
+void host_equip_skill(void* owner, int op, int skill, bool skip) {
+  ActiveImpl* a = (ActiveImpl*)owner;
+  if (!actor_ours(a) || a->npc) return;
+  ObjectInterface oi(a);
+  oi._skip_flag = skip;
+  int r = 0;
+  switch (op) {
+    case 0: r = a->skill.Upgrade(skill, 1, oi); break;
+    case 1: r = a->skill.Degrade(skill, 1, oi); break;
+    case 2: r = a->skill.InsertSkill((uint16_t)skill, 1, oi, (SKILL_MASK)2); break;
+    case 3: r = a->skill.RemoveSkill((uint16_t)skill, oi); break;
+  }
+  static const char* names[] = {"upgrade", "degrade", "insert", "remove"};
+  LOGV("skillhost: %lld equipment skill %s %d -> %d\n", (long long)a->id.id, names[op & 3], skill, r);
+}
+// PlayerDispatcher::player_extra_skill {u16 skill, i32 level} (InsertSkill /
+// RemoveSkill). Also while the player is added: as in gs (PlayerImpl::Load),
+// the skills of the equipment reach the client only this way, skill_data
+// (SaveForClient) leaves them out.
+void ObjectInterface::SendClientExtraSkill(int skill, int level) {
+  if (!actor_ours(A) || A->npc) return;
+  Out p;
+  p.u16(52).u16((uint16_t)skill).i32(level);
+  sendS2C(S2C_SELF, A->id, p);
 }
 
 // 0x0C: PlayerImpl::CmdEquipItem(inv, eq) after gogs checked the slots and

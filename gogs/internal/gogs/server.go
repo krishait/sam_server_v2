@@ -74,9 +74,11 @@ func DefaultConfig() Config {
 
 // Server is one Go gs line.
 type Server struct {
-	cfg   Config
-	spec  *gsproto.Spec
-	world *World
+	cfg Config
+
+	buffSaves sync.Map // buff.go: role id -> last skillhost BuffMan::Save
+	spec      *gsproto.Spec
+	world     *World
 
 	ctrl  *link
 	db    *link
@@ -342,6 +344,7 @@ func (s *Server) leave(roleID int64) {
 	s.invLeave(roleID)
 	s.equipLeave(roleID)
 	s.rewardLeave(roleID)
+	s.buffLeave(roleID)
 	s.exchLeave(roleID)
 	s.instLeave(roleID)
 	s.taskLeave(roleID)
@@ -407,6 +410,7 @@ func (s *Server) roleValue(p *Player, all bool) roleData {
 	s.taskRewardSave(p, &v)                                 // task.go: achievement points, reputation
 	s.exchSave(p, &v)                                       // exchange.go: long cooldowns (exchange limits)
 	s.instSave(p, &v)                                       // instance.go: instance_limit_data
+	s.buffSave(p, &v)                                       // buff.go: buffs (RoleDetail.BuffData)
 	if all {
 		s.taskKeep(p, &v)   // task.go
 		s.combatKeep(p, &v) // combat.go

@@ -26,8 +26,15 @@ bool items_ready();
 // Per player: a gs ActiveImpl (gender from the role) with the equipment
 // inventory (location 3, 10 slots). prop is the player's 4832-byte active_prop:
 // it is copied in before and out after every change, as gs works on its own.
-EquipCtx* items_new(bool female);
+// owner: our ActiveImpl, which the skill addons of the equipment act on.
+EquipCtx* items_new(bool female, void* owner);
 void items_free(EquipCtx* c);
+// host.cpp: a skill addon of the equipment on the player (owner): op 0
+// Upgrade, 1 Degrade (1 level), 2 InsertSkill (level 1, addon mask), 3
+// RemoveSkill; skip: ObjectInterface skip flag (addon_param).
+void host_equip_skill(void* owner, int op, int skill, bool skip);
+// tasks.cpp: jmp from the entry of a gs function to fn
+bool gs_hook(uintptr_t fn, void* target);
 // Loads the equipment and activates what the player can wear (enter world).
 void items_load(EquipCtx* c, unsigned char* prop, const std::vector<ItemRec>& equipment);
 

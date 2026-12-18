@@ -5,11 +5,15 @@
 #pragma once
 #include "actor.h"
 
+// a is one of our ActiveImpls (not a gs one of the item system)
+bool actor_ours(const ActiveImpl* a);
 void buffs_init(ActiveImpl* a);
 void buffs_free(ActiveImpl* a);       // the buffs go without detaching (actor removed)
 void buffs_heartbeat(ActiveImpl* a);  // once a second: BuffMan::Heartbeat + BuffNotifier::Update
 void buffs_tick();                    // Buff::SetTimer messages that are due
 void buffs_flush();                   // property updates, icons and states to gogs / clients
+// BuffMan::Load of RoleDetail.BuffData (ADD_PLAYER tail); the set goes back as 0x93
+void buffs_load(ActiveImpl* a, const unsigned char* p, size_t n);
 void buffs_subscribe(ActiveImpl* who, ActiveImpl* target);  // BuffNotifier::InsertSubscibe
 void buffs_before_death(ActiveImpl* a);  // ActiveImpl::Die: EF_BeforeDeath + ClearSpecBuff(0x20000)
 void buffs_translate_send(ActiveImpl* a, const XID& target, AttackMSG& m);

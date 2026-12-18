@@ -87,6 +87,8 @@ struct ActiveImpl {
   short pendingUpd = 0;       // ObjectInterface _update_flag bits not applied yet
   bool propsDirty = false;    // send 0x85 / 0x8C at the next flush
   bool quiet = false;         // being deleted: no packets
+  bool buffSaveDirty = false;            // buffs.cpp: the saved buffs changed (0x93)
+  std::vector<unsigned char> buffSaved;  // last BuffMan::Save sent to gogs
   float decayRatio = 0;       // buff decay (ActiveImpl + 0x2518..0x2524)
   int decayTime = 0, decayTimes = 0, decayTimeout = 0;
 

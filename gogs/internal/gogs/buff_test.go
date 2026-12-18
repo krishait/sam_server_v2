@@ -1,6 +1,7 @@
 package gogs
 
 import (
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"strconv"
@@ -260,4 +261,217 @@ func TestBuffSkillhost(t *testing.T) {
 	// quest buff (TaskInterface::DeliverBuff -> SkillInterface::AddSkillBuff)
 	s.combat.link.send(0x15, (&skillW{}).i64(id).u16(340))
 	waitFor(t, "quest buff icon 340", has(id, 340))
+}
+
+// savedBuffs reads RoleDetail.BuffData: buff id -> end time (Buff::Save
+// starts with the absolute timeout).
+func savedBuffs(b []byte) (map[uint32]int32, bool) {
+	if len(b) < 12 || binary.LittleEndian.Uint32(b) != 2 {
+		return nil, false
+	}
+	m := map[uint32]int32{}
+	n, off := int(binary.LittleEndian.Uint32(b[8:])), 12
+	for i := 0; i < n; i++ {
+		if off+12 > len(b) {
+			return nil, false
+		}
+		id, sz := binary.LittleEndian.Uint32(b[off:]), int(binary.LittleEndian.Uint32(b[off+4:]))
+		m[id] = int32(binary.LittleEndian.Uint32(b[off+8:]))
+		off += 8 + sz
+	}
+	return m, off == len(b)
+}
+
+// TestBuffSaveSkillhost: buffs go into RoleDetail.BuffData and come back.
+// Quest buff 602 gives buff 4697 (about an hour, saved: mask 0x100000). The
+// set reaches gogs (0x93), PutRole gets it with the save time of now; the
+// role comes again after 4000 s offline: the buff is back with the time it
+// had left (BuffMan::Load moves its end by the time offline), its icon shown;
+// a saved buff already over is dropped.
+func TestBuffSaveSkillhost(t *testing.T) {
+	var mu sync.Mutex
+	var last []byte
+	icons := 0
+	const id = int64(3201)
+	s := startSkillhostTest(t, func(actor int64, m *gsproto.Msg) {
+		if m.Name != "object_buff_notify" {
+			return
+		}
+		if who, _ := m.Fields.Int("id"); who != id {
+			return
+		}
+		v, _ := m.Fields.Get("buffList")
+		l, _ := v.([]any)
+		mu.Lock()
+		icons = len(l)
+		mu.Unlock()
+	}, func(e skillEvent) {
+		if e.op == 0x93 {
+			r := &skillR{b: e.body}
+			if r.i64() == id {
+				b := r.bytes(int(r.u32()))
+				mu.Lock()
+				last = append([]byte(nil), b...)
+				mu.Unlock()
+			}
+		}
+	})
+	p := &Player{RoleID: id, Prof: 1, Level: 60, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
+	p.info.Detail = uproto.RoleDetail{Prof: 1, Level: 60}
+	s.world.add(p)
+	s.world.markReady(p)
+	saved := func() map[uint32]int32 {
+		mu.Lock()
+		defer mu.Unlock()
+		m, _ := savedBuffs(last)
+		return m
+	}
+	enter := func() {
+		mu.Lock()
+		last, icons = nil, 0
+		mu.Unlock()
+		s.combatEnter(p)
+		waitFor(t, "buff set (0x93)", func() bool { return saved() != nil })
+	}
+	enter()
+	if m := saved(); len(m) != 0 {
+		t.Fatalf("buffs of a new role: %v", m)
+	}
+	s.combat.link.send(0x15, (&skillW{}).i64(id).u16(602))
+	waitFor(t, "buff 4697 saved", func() bool { return saved()[4697] != 0 })
+	end := saved()[4697]
+	if left := int64(end) - time.Now().Unix(); left < 3000 || left > 3700 {
+		t.Fatalf("buff 4697 ends in %d s", left)
+	}
+	waitFor(t, "buff icon", func() bool { mu.Lock(); defer mu.Unlock(); return icons > 0 })
+
+	var v roleData
+	s.buffSave(p, &v)
+	if st := int64(binary.LittleEndian.Uint32(v.Detail.BuffData[4:])); st < time.Now().Unix()-2 {
+		t.Fatalf("PutRole save time %d", st)
+	}
+	if m, ok := savedBuffs(v.Detail.BuffData); !ok || m[4697] != end {
+		t.Fatalf("PutRole BuffData %v %x", m, v.Detail.BuffData)
+	}
+
+	// the role left and comes again later; d: the saved data to change
+	again := func(change func(d []byte)) {
+		s.combatLeave(id)
+		s.buffLeave(id)
+		d := append([]byte(nil), v.Detail.BuffData...)
+		change(d)
+		p.info.Detail.BuffData = d
+		time.Sleep(200 * time.Millisecond)
+		enter()
+	}
+	now := time.Now().Unix()
+	again(func(d []byte) { binary.LittleEndian.PutUint32(d[4:], uint32(now-4000)) })
+	if got := saved()[4697]; got < end+3999 || got > end+4002 {
+		t.Fatalf("buff 4697 after 4000 s offline ends at %d, was %d", got, end)
+	}
+	waitFor(t, "buff icon after the login", func() bool { mu.Lock(); defer mu.Unlock(); return icons > 0 })
+
+	again(func(d []byte) { binary.LittleEndian.PutUint32(d[20:], uint32(time.Now().Unix()-10)) }) // the first buff's end
+	if m := saved(); len(m) != 0 {
+		t.Fatalf("buffs over still loaded: %v", m)
+	}
+}
+
+// TestEquipSkillSkillhost: the skill addons of the equipment act on the
+// player itself. Item 2125 (slot 1, special addons 7887) teaches skill 1024
+// (enhance_skill_learn_addon), a passive skill with buff 4695. Equipped: the
+// client gets player_extra_skill 1024; swapped for an item without skills:
+// player_extra_skill again (RemoveSkill); logging in with it worn: again
+// player_extra_skill 1024 (skill_data leaves the addon skills out, as in gs).
+func TestEquipSkillSkillhost(t *testing.T) {
+	var mu sync.Mutex
+	extra := []int64{}
+	var skills []int64
+	s := startSkillhostTest(t, func(actor int64, m *gsproto.Msg) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch m.Name {
+		case "player_extra_skill":
+			id, _ := m.Fields.Int("skill_id")
+			extra = append(extra, id)
+		case "skill_data":
+			v, _ := m.Fields.Get("items")
+			skills = []int64{}
+			l, _ := v.([]any)
+			for _, it := range l {
+				if id, ok := it.(gsproto.Obj).Int("idSkill"); ok {
+					skills = append(skills, id)
+				}
+			}
+		}
+	}, nil)
+	s.bags.out = func(*Player, []byte) {}
+	time.Sleep(2 * time.Second) // skillhost loads the gs data
+	const skillItem, learnt = 2125, 1024
+	if s.equipMask(skillItem)&2 == 0 {
+		t.Skip("no item 2125 for slot 1 in this data")
+	}
+	// another slot 1 item without special addons
+	el := s.elements()
+	other := int32(0)
+	for _, id := range el.IDs(s.tmpl(skillItem).dt) {
+		r, err := el.Get(s.tmpl(skillItem).dt, id)
+		if err != nil || id == skillItem || s.equipMask(int32(id))&2 == 0 {
+			continue
+		}
+		lvl, _ := r.Int("require_level")
+		spe, _ := r.Int("id_spe_prop_storate")
+		g, _ := r.Int("require_gender")
+		if lvl <= 60 && spe == 0 && g == 2 {
+			other = int32(id)
+			break
+		}
+	}
+	if other == 0 {
+		t.Skip("no other slot 1 item")
+	}
+	const id = int64(3301)
+	p := &Player{RoleID: id, Prof: 1, Level: 60, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
+	p.info.Detail = uproto.RoleDetail{Prof: 1, Level: 60}
+	p.info.Bag.EquipCapacity = 48
+	p.info.Bag.EquipBackpack = []uproto.RoleItem{{Id: skillItem, Pos: 4, TotalCount: 1, MaxCount: 1, Proctype: procNeedInit, Guid: 91},
+		{Id: other, Pos: 5, TotalCount: 1, MaxCount: 1, Proctype: procNeedInit, Guid: 92}}
+	s.world.add(p)
+	s.world.markReady(p)
+	s.combatEnter(p)
+	waitFor(t, "skill_data", func() bool { mu.Lock(); defer mu.Unlock(); return skills != nil })
+	equip := func(pos uint16) {
+		d := binary.LittleEndian.AppendUint16(nil, 16)
+		d = append(d, invEquipBack, invEquipment)
+		d = binary.LittleEndian.AppendUint16(d, pos)
+		d = binary.LittleEndian.AppendUint16(d, 1)
+		s.handleInvCmd(p, "swap_item", d)
+	}
+	equip(4)
+	waitFor(t, "player_extra_skill on equip", func() bool { mu.Lock(); defer mu.Unlock(); return len(extra) >= 1 })
+	equip(5)
+	waitFor(t, "player_extra_skill on the swap", func() bool { mu.Lock(); defer mu.Unlock(); return len(extra) >= 2 })
+	mu.Lock()
+	if extra[0] != learnt || extra[1] != learnt {
+		t.Fatalf("player_extra_skill %v", extra)
+	}
+	mu.Unlock()
+
+	// worn at login: the skill is in skill_data
+	equip(5) // item 2125 back on
+	waitFor(t, "player_extra_skill again", func() bool { mu.Lock(); defer mu.Unlock(); return len(extra) >= 3 })
+	b := s.bagOf(p)
+	b.mu.Lock()
+	worn := b.inv[invEquipment].item(1)
+	b.mu.Unlock()
+	if worn == nil || worn.tid != skillItem {
+		t.Fatalf("worn %+v", worn)
+	}
+	s.combatEnter(p)
+	waitFor(t, "player_extra_skill at login", func() bool { mu.Lock(); defer mu.Unlock(); return len(extra) >= 4 })
+	mu.Lock()
+	defer mu.Unlock()
+	if extra[3] != learnt {
+		t.Fatalf("player_extra_skill at login %v", extra)
+	}
 }

@@ -148,6 +148,9 @@ class SkillInterface {
   int Learn(uint16_t, ObjectInterface, bool, int);
   int GetCoolDownTime(uint16_t, unsigned char, ObjectInterface);
   int AddSkillBuff(ObjectInterface, unsigned short, bool, int);
+  int Upgrade(int, unsigned int, ObjectInterface);  // equipment: enhance_skill_addon
+  int Degrade(int, unsigned int, ObjectInterface);
+  int RemoveSkill(uint16_t, ObjectInterface);       // equipment: enhance_skill_learn_addon
 };
 }  // namespace UESKILL
 static_assert(sizeof(UESKILL::SkillInterface) == 576, "SkillInterface");
@@ -163,6 +166,7 @@ class ObjectInterface {
   // gs: the copy starts with no update / sync flags
   ObjectInterface(const ObjectInterface& o)
       : _imp(o._imp), _update_flag(0), _sync_flag(false), _ignore_flag(o._ignore_flag), _skip_flag(o._skip_flag) {}
+  void SendClientExtraSkill(int skill, int level);  // player_extra_skill (52)
   ~ObjectInterface();
 
   struct RegionEnchant1Param { Vector3 pos; float radius; size_t max_count; bool exclude_self; int affect_type; int enemy_faction; char force_attack; unsigned int world_id; char target_type; XID target; };

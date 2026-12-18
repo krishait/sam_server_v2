@@ -14,6 +14,7 @@
 #include <cstring>
 #include <fstream>
 #include <new>
+#include <unordered_map>
 
 namespace {
 
@@ -183,11 +184,51 @@ bool softAsserts() {
 
 struct EquipCtx {
   unsigned char* act = nullptr;      // gs ActiveImpl
+  void* owner = nullptr;             // our ActiveImpl (host_equip_skill)
+  unsigned char* prop = nullptr;     // the player's active_prop during items_load / items_equip
   alignas(16) unsigned char inv[kInvSize];  // gs Inventory, location 3
   bool invBuilt = false;
 };
 
 bool items_ready() { return g_ready; }
+
+// ---- skill addons of the equipment act on the player itself
+// enhance_skill_addon (Upgrade / Degrade 1 level) and enhance_skill_learn_addon
+// (InsertSkill level 1 mask 2 / RemoveSkill) call SkillInterface at gs
+// ActiveImpl + 0x21d8 with ObjectInterface(imp): here they go to the
+// player's own SkillInterface (host_equip_skill), with the property block
+// handed over both ways around the call.
+static std::unordered_map<const void*, EquipCtx*>& actCtx() {
+  static auto* m = new std::unordered_map<const void*, EquipCtx*>();
+  return *m;
+}
+static int skillAddon(int op, const void* data, void* imp, const void* param) {
+  auto it = actCtx().find(imp);
+  if (it == actCtx().end() || !it->second->owner) return 0;
+  EquipCtx* c = it->second;
+  int skill = *(const int*)((const char*)data + 4);  // addon_data arg 0
+  bool skip = param && *((const unsigned char*)param + 0x18);
+  if (c->prop) memcpy(c->prop, c->act + kPropOff, kPropSize);
+  host_equip_skill(c->owner, op, skill, skip);
+  if (c->prop) memcpy(c->act + kPropOff, c->prop, kPropSize);
+  return 0;
+}
+static int skillUp(void*, const void* d, void* imp, const void* p) { return skillAddon(0, d, imp, p); }
+static int skillDown(void*, const void* d, void* imp, const void* p) { return skillAddon(1, d, imp, p); }
+static int skillLearn(void*, const void* d, void* imp, const void* p) { return skillAddon(2, d, imp, p); }
+static int skillForget(void*, const void* d, void* imp, const void* p) { return skillAddon(3, d, imp, p); }
+static void hookSkillAddons() {
+  struct { const char* sym; void* fn; } h[] = {
+      {"_ZN19enhance_skill_addon8ActivateERK10addon_dataP10ActiveImplP11addon_param", (void*)skillUp},
+      {"_ZN19enhance_skill_addon10DeactivateERK10addon_dataP10ActiveImplP11addon_param", (void*)skillDown},
+      {"_ZN25enhance_skill_learn_addon8ActivateERK10addon_dataP10ActiveImplP11addon_param", (void*)skillLearn},
+      {"_ZN25enhance_skill_learn_addon10DeactivateERK10addon_dataP10ActiveImplP11addon_param", (void*)skillForget},
+  };
+  for (auto& x : h) {
+    uintptr_t a = (uintptr_t)gsimage_sym(x.sym);
+    if (!a || !gs_hook(a, x.fn)) fprintf(stderr, "skillhost items: %s not hooked: equipment skills stay off\n", x.sym);
+  }
+}
 
 bool items_init(const std::string& gsDir) {
   if (g_ready) return true;
@@ -239,18 +280,21 @@ bool items_init(const std::string& gsDir) {
   memcpy(g_vtFemale, vt, sizeof g_vtFemale);
   g_vtMale[2 + 0x280 / 8] = (uintptr_t) + [](void*) -> bool { return false; };
   g_vtFemale[2 + 0x280 / 8] = (uintptr_t) + [](void*) -> bool { return true; };
+  hookSkillAddons();
   g_ready = true;
   fprintf(stderr, "skillhost items: gs item system ready (%s)\n", db.c_str());
   return true;
 }
 
-EquipCtx* items_new(bool female) {
+EquipCtx* items_new(bool female, void* owner) {
   if (!g_ready) return nullptr;
   EquipCtx* c = new EquipCtx();
+  c->owner = owner;
   c->act = (unsigned char*)aligned_alloc(64, (kActiveImplSize + 63) / 64 * 64);
   memset(c->act, 0, kActiveImplSize);
   ActiveCtor(c->act);
   *(uintptr_t**)c->act = (female ? g_vtFemale : g_vtMale) + 2;
+  actCtx()[c->act] = c;
   return c;
 }
 
@@ -261,7 +305,9 @@ static void dropInv(EquipCtx* c) {
 
 void items_free(EquipCtx* c) {
   if (!c) return;
+  c->owner = nullptr;  // the player goes: the addons deactivate on the gs imp only
   dropInv(c);
+  actCtx().erase(c->act);
   *(const uintptr_t**)c->act = (const uintptr_t*)gsimage_sym("_ZTV10ActiveImpl") + 2;
   ActiveDtor(c->act);
   free(c->act);
@@ -282,6 +328,7 @@ static void refresh(EquipCtx* c) {
 void items_load(EquipCtx* c, unsigned char* prop, const std::vector<ItemRec>& equipment) {
   if (!c) return;
   memcpy(c->act + kPropOff, prop, kPropSize);
+  c->prop = prop;
   dropInv(c);
   memset(c->inv, 0, sizeof c->inv);
   InvCtor(c->inv, 3, kEquipSlots);
@@ -294,6 +341,7 @@ void items_load(EquipCtx* c, unsigned char* prop, const std::vector<ItemRec>& eq
   InvInitFromDB(c->inv, &dl);
   refresh(c);
   memcpy(prop, c->act + kPropOff, kPropSize);
+  c->prop = nullptr;
 }
 
 // PlayerImpl::CheckCandDoEquipTransfer(eq, inv)
@@ -322,6 +370,7 @@ EquipResult items_equip(EquipCtx* c, unsigned char* prop, const ItemRec& bagRec,
   res.ret = 0x29;
   if (!c || !c->invBuilt || eqIdx < 0 || eqIdx >= kEquipSlots || invIdx < 0 || !bagRec.tid) return res;
   memcpy(c->act + kPropOff, prop, kPropSize);
+  c->prop = prop;
   // the equip backpack slot as a gs Inventory (location 1)
   alignas(16) unsigned char bag[kInvSize];
   memset(bag, 0, sizeof bag);
@@ -370,6 +419,7 @@ EquipResult items_equip(EquipCtx* c, unsigned char* prop, const ItemRec& bagRec,
     memcpy(prop, c->act + kPropOff, kPropSize);
   }
   InvDtor(bag);
+  c->prop = nullptr;
   return res;
 }
 

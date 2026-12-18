@@ -986,6 +986,8 @@ std::string confValue(const std::string& file, const char* section, const char* 
 }
 }  // namespace
 
+bool gs_hook(uintptr_t fn, void* target) { return hookGs(fn, target); }
+
 // gs.conf [World_*] sections: tid -> path (map folder under root_path)
 static void loadWorldPaths(const std::string& file) {
   FILE* f = fopen(file.c_str(), "r");

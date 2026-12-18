@@ -12,6 +12,7 @@
 // (ObjectInterface::AddBuff(id, level, sender, time)), visual states and seals.
 #include "buffs.h"
 #include "gsimage.h"
+#include "wrapper.h"
 #include "tasks.h"
 
 #include <algorithm>
@@ -59,6 +60,14 @@ ClassInfo* ClassInfo::GetRunTimeClass(int guid) {
   return it == classes().end() ? nullptr : it->second;
 }
 
+// CreateDerivedInstance<Buff>(guid): the buff id is the class guid
+static Buff* createBuff(int guid) {
+  ClassInfo* c = ClassInfo::GetRunTimeClass(guid);
+  if (!c) return nullptr;
+  auto create = *(Substance* (**)())((char*)c + 0x20);
+  return create ? (Buff*)create() : nullptr;
+}
+
 // ------------------------------------------------------------------ Buff base
 // gs Buff layout (libskill objects): vptr, +0x8 absolute timeout (seconds),
 // +0xc end reason, +0x10 timer sequence, +0x14 attached, +0x15 dispelled,
@@ -93,7 +102,7 @@ static Ret vc(Buff* b, int off, A... a) {
 }
 enum {
   V_DELETE = 0x10, V_GETTYPEMASK = 0x38, V_GETPILENUM = 0x48, V_DECPILENUM = 0x50,
-  V_ATTACH = 0xd0, V_DETACH = 0xe0, V_MODIFY = 0xe8, V_GETTIMEOUT = 0xf8, V_ONTIMER = 0x108,
+  V_SAVE = 0x18, V_LOAD = 0x20, V_ATTACH = 0xd0, V_DETACH = 0xe0, V_MODIFY = 0xe8, V_GETTIMEOUT = 0xf8, V_ONTIMER = 0x108,
 };
 // pools (BuffMan + 0x28 + 32 * i): event i goes to the buffs with mask bit i
 enum {
@@ -194,9 +203,11 @@ class BuffMan {
     }
     LOGV("skillhost: %lld buff %d added (mask 0x%x, %d s, sender %lld, props 0x%x)\n", (long long)owner->id.id, R(b)->id, R(b)->mask, t > 0 ? t - nowSec() : 0,
          (long long)R(b)->sender, (unsigned)(unsigned short)owner->pendingUpd);
+    owner->buffSaveDirty = true;
     if (!owner->npc) tasks_buff_event(owner->id.id, (unsigned)R(b)->id);  // OnTaskGetBuff
   }
   void rawDel(Buff* b) {
+    owner->buffSaveDirty = true;
     for (It it = map.lower_bound(R(b)->id); it != map.end() && it->first == R(b)->id; ++it) {
       if (it->second != b) continue;
       removeFromPool(b);
@@ -212,6 +223,7 @@ class BuffMan {
     if (!R(b)->attached) { ++it; return; }
     R(b)->endReason = reason;
     LOGV("skillhost: %lld buff %d ends (reason %d)\n", (long long)owner->id.id, R(b)->id, reason);
+    owner->buffSaveDirty = true;
     if (depth == 1) {
       removeFromPool(b);
       release(b);
@@ -343,6 +355,7 @@ class BuffMan {
         if (R(b)->deleted) removeLater(b, 0);
       }
     }
+    owner->buffSaveDirty = true;
     if (!owner->npc) tasks_buff_event(owner->id.id, (unsigned)id);
     return true;
   }
@@ -425,6 +438,70 @@ class BuffMan {
   void EF_AddBuff(int id) { EF(P_ADD_BUFF, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_ADD_BUFF], id); }); }
 
   // actor removed: the buffs go without OnDetach (gs ~BuffMan -> Clear)
+  // BuffMan::Save (gs 0x52e5e2): i32 2, u32 now, u32 n, n x {i32 id, u32 size,
+  // Buff::Save}; only active buffs not yet run out, mask 0x100000 without 0x200000
+  void Save(base_wrapper& w) {
+    if (depth == 0) delayExecute();
+    base_wrapper list;
+    unsigned n = 0;
+    for (auto& kv : map) {
+      Buff* b = kv.second;
+      if (!R(b)->attached || R(b)->deleted) continue;
+      if (vc<int>(b, V_GETTIMEOUT) > 0 && b->GetTimeLeft() <= 0) continue;
+      int mask = R(b)->mask;
+      if (!(mask & 0x100000) || (mask & 0x200000)) continue;
+      list << (int)R(b)->id;
+      base_wrapper one;
+      vc<void>(b, V_SAVE, &one);
+      list << (unsigned long)one.size();
+      list.push_back(one.data(), one.size());
+      n++;
+    }
+    w << (int)2 << (unsigned)nowSec() << n;
+    if (n) w.push_back(list.data(), list.size());
+  }
+  // BuffMan::Load (gs 0x52e8d8) + __RawAddSavedBuff: the time offline does not
+  // count unless mask 0x40000; buffs run out meanwhile are dropped.
+  void Load(base_wrapper& w) {
+    int ver = 0;
+    unsigned saved = 0, n = 0;
+    w >> ver;
+    if (ver != 2) { LOGI("skillhost: %lld saved buffs version %d\n", (long long)owner->id.id, ver); return; }
+    w >> saved >> n;
+    try {
+      loadList(w, saved, n);
+    } catch (const char*) {
+      LOGI("skillhost: %lld saved buffs cut short\n", (long long)owner->id.id);
+    }
+    owner->buffSaveDirty = true;  // gogs gets the set now (with this time)
+  }
+  void loadList(base_wrapper& w, unsigned saved, unsigned n) {
+    for (unsigned i = 0; i < n && !w.is_eof(); i++) {
+      int id = 0;
+      unsigned size = 0;
+      w >> id >> size;
+      size_t start = w.offset();
+      Buff* b = createBuff(id);
+      if (!b) { LOGI("skillhost: %lld saved buff %d unknown\n", (long long)owner->id.id, id); w.shift((int)size); continue; }
+      R(b)->id = id;
+      R(b)->oi = ObjectInterface(owner);
+      bool ok = vc<bool>(b, V_LOAD, &w);
+      if (!ok) {
+        w.shift((int)(start + size - w.offset()));
+        vc<void>(b, V_DELETE);
+        continue;
+      }
+      if (w.offset() != start + size) w.shift((int)(start + size - w.offset()));
+      if (!(R(b)->mask & 0x40000) && vc<int>(b, V_GETTIMEOUT) > 0) R(b)->timeout += nowSec() - (int)saved;
+      if (vc<int>(b, V_GETTIMEOUT) > 0 && b->GetTimeLeft() <= 0) { vc<void>(b, V_DELETE); continue; }
+      map.emplace(id, b);  // __RawAddSavedBuff
+      for (int k = 0; k < P_COUNT; k++)
+        if ((R(b)->mask >> k) & 1) pool[k].push_back(b);
+      vc<void>(b, V_ATTACH);
+      recordTimeout(R(b)->timeout);
+      LOGV("skillhost: %lld saved buff %d back (%d s left)\n", (long long)owner->id.id, id, b->GetTimeLeft());
+    }
+  }
   void Free() {
     for (auto& kv : map) vc<void>(kv.second, V_DELETE);
     map.clear();
@@ -490,6 +567,8 @@ ActiveImpl::~ActiveImpl() {
   items_free(eq);
 }
 
+static void sendBuffSave(ActiveImpl* a);
+bool actor_ours(const ActiveImpl* a) { return ours(a); }
 void buffs_init(ActiveImpl* a) { a->buffs = new BuffMan(a); }
 void buffs_free(ActiveImpl* a) {
   if (!a->buffs) return;
@@ -528,7 +607,30 @@ void buffs_flush() {
       if (!a->npc) sendFullProps(a);
     }
     notifierUpdate(a);
+    if (a->buffSaveDirty) {
+      a->buffSaveDirty = false;
+      if (!a->npc && a->buffs) sendBuffSave(a);
+    }
   }
+}
+// gogs keeps the last BuffMan::Save for RoleDetail.BuffData:
+// 0x93 {i64 role, u32 n, n bytes} when it changed
+static void sendBuffSave(ActiveImpl* a) {
+  base_wrapper w;
+  a->buffs->Save(w);
+  std::vector<unsigned char> b((unsigned char*)w.data(), (unsigned char*)w.data() + w.size());
+  // byte 4..8 is the save time: compare without it
+  if (b.size() == a->buffSaved.size() && b.size() >= 8 && std::equal(b.begin() + 8, b.end(), a->buffSaved.begin() + 8)) return;
+  a->buffSaved = b;
+  Out o;
+  o.i64(a->id.id).u32((uint32_t)b.size()).raw(b.data(), b.size());
+  sendFrame(0x93, o);
+}
+void buffs_load(ActiveImpl* a, const unsigned char* p, size_t n) {
+  if (!a->buffs || n < 12) return;
+  base_wrapper w;
+  w.buf.assign(p, p + n);
+  a->buffs->Load(w);
 }
 void buffs_subscribe(ActiveImpl* who, ActiveImpl* target) {
   if (who && target && !who->npc && who != target) sendIconsTo(target, who->id);

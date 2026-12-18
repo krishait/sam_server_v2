@@ -178,6 +178,7 @@ func (c *combatSys) addPlayer(p *Player) {
 		i32(hp).i32(mp).u32(uint32(len(skills))).raw(skills)
 	c.s.equipTail(p, w)  // equip.go
 	c.s.rewardTail(p, w) // reward.go
+	c.s.buffTail(p, w)   // buff.go
 	c.link.send(0x02, w)
 	c.s.taskLoad(p) // task.go: the quests after the actor
 }
@@ -497,6 +498,8 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onTaskLoaded(r)
 	case 0x92: // buff.go: seals
 		s.onSeal(r)
+	case 0x93: // buff.go: buffs to save
+		s.onBuffSave(r)
 	case 0x8A: // npc_policy.go: policy skill answer
 		id, skill, ret, rng := r.i64(), r.i32(), r.i32(), r.f32()
 		if !r.bad {
