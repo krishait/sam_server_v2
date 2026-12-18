@@ -73,7 +73,9 @@ func TestEquipLocal(t *testing.T) {
 		t.Fatalf("wrong slot: %v", got)
 	}
 	swap(invEquipment, invEquipBack, uint16(slot), 2)
-	if len(got) != 5 || got[0] != "swap_item" || got[1] != "self_item_info" {
+	// swap_item, self_item_info x2, equipment_info_changed, then both slots
+	// unlocked (PlayerController::UnLockInventoryHandler)
+	if len(got) != 6 || got[0] != "swap_item" || got[1] != "self_item_info" || got[4] != "unlock_inventory_slot" || got[5] != "unlock_inventory_slot" {
 		t.Fatalf("equip: %v", got)
 	}
 	b := s.bagOf(p)

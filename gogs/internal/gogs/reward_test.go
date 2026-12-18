@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -332,10 +333,18 @@ func TestRewardSkillhost(t *testing.T) {
 	var mons []*NPC
 	for _, o := range w.npcs {
 		// monsters with drop tables (MONSTER_CONFIG drop_table, 12 ids at 804)
-		if e, _ := npcExp(o.cb.raw); e > 0 && o.Level <= 30 && len(o.cb.raw) > 808 && le32(o.cb.raw, 804) != 0 && len(mons) < 6 {
-			o.mv.on = false
+		// a level 30 warrior kills in seconds (world 2 also has level <= 30
+		// monsters with over a million HP)
+		if e, _ := npcExp(o.cb.raw); e > 0 && o.Level <= 30 && o.MaxHP > 0 && o.MaxHP <= 50000 && len(o.cb.raw) > 808 && le32(o.cb.raw, 804) != 0 {
 			mons = append(mons, o)
 		}
+	}
+	sort.Slice(mons, func(i, j int) bool { return mons[i].ID < mons[j].ID })
+	if len(mons) > 6 {
+		mons = mons[:6]
+	}
+	for _, o := range mons {
+		o.mv.on = false
 	}
 	n.mu.Unlock()
 	if len(mons) == 0 {
