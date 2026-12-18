@@ -59,6 +59,7 @@ type combatActor struct {
 	x, y, z    float32
 	dir        uint8
 	seal       uint64 // buff.go: silent / root / idle seals
+	mode       uint64 // sneak.go: object state of sneak / float
 }
 
 type combatSys struct {
@@ -493,6 +494,8 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onExp(r)
 	case 0x8E: // reward.go: drop
 		s.onDrop(r)
+	case 0x97: // sneak.go: sneak / float on or off
+		s.onObjMode(r)
 	case 0x95: // learn.go: a skill learned (or refused)
 		s.onLearnResult(r)
 	case 0x96: // learn.go: the skills to keep
@@ -644,6 +647,9 @@ func (w *World) watchers(p *Player) []*Player {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var out []*Player
+	if p.sneak { // sneak.go
+		return nil
+	}
 	for id := range p.visible {
 		if o := w.players[id]; o != nil && o.ready {
 			out = append(out, o)

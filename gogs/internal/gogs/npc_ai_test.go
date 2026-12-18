@@ -91,6 +91,10 @@ func TestNPCAIAggressive(t *testing.T) {
 	if o.ai != nil {
 		t.Fatal("aggro beyond sight range")
 	}
+	n.aiTick(map[int64]npcAIPlayer{7: {world: 2, x: 4, sneak: true}}, time.Now())
+	if o.ai != nil {
+		t.Fatal("aggressive monster found a sneaking player")
+	}
 	n.aiTick(map[int64]npcAIPlayer{7: {world: 2, x: 4}}, time.Now())
 	if o.ai == nil || o.ai.target != 7 {
 		t.Fatal("aggressive monster ignored the player")

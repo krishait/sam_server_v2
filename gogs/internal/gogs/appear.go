@@ -47,6 +47,7 @@ func (s *Server) addAppearState(p *Player, st map[string]any) map[string]any {
 		v |= stateDead
 	}
 	v |= s.sealOf(p.RoleID) // buff.go
+	v |= s.modeOf(p.RoleID) // sneak.go
 	if info := p.info; info != nil {
 		if info.LeagueId != 0 {
 			v |= stateLeague
@@ -117,7 +118,7 @@ func (s *Server) handleQueryPlayerInfo(p *Player, data []byte) {
 		}
 		seen[id] = true
 		o := s.world.Get(id)
-		if o == nil || s.world.snap(o).WorldTid != vP.WorldTid {
+		if o == nil || s.world.snap(o).WorldTid != vP.WorldTid || s.world.isSneak(o) { // gs skips the invisible (sneak.go)
 			continue
 		}
 		list = append(list, o)

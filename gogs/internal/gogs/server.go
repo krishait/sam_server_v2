@@ -520,15 +520,24 @@ func (s *Server) sendSelf(pp *Player) {
 }
 
 func (s *Server) applyDiff(p *Player, d aoiDiff, move map[string]any) {
+	hidden := s.world.isSneak(p) // sneak.go: a sneaking player is not shown to the others
 	for _, o := range d.entered {
-		s.sendCmd(p, "player_enter_slice", map[string]any{"info": s.playerInfo(o)})
-		s.sendCmd(o, "player_enter_slice", map[string]any{"info": s.playerInfo(p)})
+		if !s.world.isSneak(o) {
+			s.sendCmd(p, "player_enter_slice", map[string]any{"info": s.playerInfo(o)})
+		}
+		if !hidden {
+			s.sendCmd(o, "player_enter_slice", map[string]any{"info": s.playerInfo(p)})
+		}
 	}
 	for _, o := range d.left {
-		s.sendCmd(p, "object_leave_slice", map[string]any{"id": o.RoleID})
-		s.sendCmd(o, "object_leave_slice", map[string]any{"id": p.RoleID})
+		if !s.world.isSneak(o) {
+			s.sendCmd(p, "object_leave_slice", map[string]any{"id": o.RoleID})
+		}
+		if !hidden {
+			s.sendCmd(o, "object_leave_slice", map[string]any{"id": p.RoleID})
+		}
 	}
-	if move != nil {
+	if move != nil && !hidden {
 		for _, o := range d.stay {
 			s.sendCmd(o, "object_move", move)
 		}

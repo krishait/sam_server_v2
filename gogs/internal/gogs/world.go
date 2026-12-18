@@ -29,6 +29,7 @@ type Player struct {
 	visible map[int64]bool
 	ready   bool // the first client command arrived (gate forwards S2C now)
 	cell    cellKey
+	sneak   bool // sneak.go: the others do not see the player
 }
 
 type cellKey struct {

@@ -296,6 +296,7 @@ type npcAIPlayer struct {
 	world   int32
 	x, y, z float32
 	hp      int32
+	sneak   bool // sneak.go: aggressive monsters do not find the player
 }
 
 // npcAIOut is what one AI beat sends.
@@ -338,7 +339,7 @@ func (s *Server) npcAIBeat() {
 		if a, ok := c.actor(v.RoleID); ok && a.dead {
 			continue
 		}
-		pl := npcAIPlayer{world: v.WorldTid, x: v.X, y: v.Y, z: v.Z}
+		pl := npcAIPlayer{world: v.WorldTid, x: v.X, y: v.Y, z: v.Z, sneak: s.world.isSneak(p)}
 		if a, ok := c.actor(v.RoleID); ok {
 			pl.hp = a.hp
 		}
@@ -453,7 +454,7 @@ func (n *npcSystem) aggressive(o *NPC, roles []int64, players map[int64]npcAIPla
 	best, bestD := int64(0), float32(0)
 	for _, role := range roles {
 		pl := players[role]
-		if pl.world != o.World {
+		if pl.world != o.World || pl.sneak {
 			continue
 		}
 		d := dist2D(o.X, o.Z, pl.x, pl.z)

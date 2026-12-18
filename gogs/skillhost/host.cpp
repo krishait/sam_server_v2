@@ -230,6 +230,42 @@ bool ObjectInterface::IsDead() { return A->dead || A->hp() <= 0; }
 bool ObjectInterface::IsPlayerClass() const { return !A->npc; }
 bool ObjectInterface::IsNpcClass() const { return A->npc; }
 bool ObjectInterface::IsPetClass() const { return false; }
+// gs ObjectInterface::RotateVector (static): x, z turned by sin s / cos c
+Vector3& ObjectInterface::RotateVector(Vector3& v, float s, float c) {
+  float x = v.x, z = v.z;
+  v.x = x * c + z * s;
+  v.z = z * c - x * s;
+  return v;
+}
+// gs: active_prop::GetPropDmg(i), the element damage i (0..4)
+int ObjectInterface::GetPropertyAttack(int i) { return i >= 0 && i <= 4 ? *(int*)(A->prop + 0x1c4 + 4 * i) : 0; }
+// gs ActiveImpl::SendFightBubble: fight_bubble_notify (202) {i64 self, u8
+// bubble} to the target when it is a player, else to the player itself
+void ObjectInterface::SendFightBubble(int64_t target, short bubble) {
+  ActiveImpl* t = findID(target);
+  bool targetPlayer = t ? !t->npc : false;
+  if (!targetPlayer && A->npc) return;
+  Out p;
+  p.u16(202).i64(A->id.id).u8((uint8_t)bubble);
+  sendS2C(S2C_SELF, targetPlayer ? t->id : A->id, p);
+}
+// gs PlayerImpl::OI_Sneak (NPCs: nothing): sneak mode on / off; gogs hides
+// the player from the others (0x97 {i64 id, u8 1, u8 on}). No rage mode here.
+void ObjectInterface::Sneak(bool on) {
+  if (!actor_ours(A) || A->npc || A->sneak == on) return;
+  A->sneak = on;
+  Out o;
+  o.i64(A->id.id).u8(1).u8(on ? 1 : 0);
+  sendFrame(0x97, o);
+}
+// gs PlayerImpl::SetFloat (NPCs: nothing): object state 0x200000000 and
+// player_enter_spec_state / player_leave_spec_state 1 (0x97 {i64 id, u8 2, u8 on})
+void ObjectInterface::SetFloat(bool on) {
+  if (!actor_ours(A) || A->npc) return;
+  Out o;
+  o.i64(A->id.id).u8(2).u8(on ? 1 : 0);
+  sendFrame(0x97, o);
+}
 // gs: NPCImpl::GetDiversePrayTime for NPCs (i <= 3), else 0
 int ObjectInterface::GetDiversePrayTime(unsigned char i) const { return A->npc && i <= 3 ? A->pray[i] : 0; }
 // Aggro (gogs keeps the aggro lists). SkillInterface::BeAttacked (damage) and
