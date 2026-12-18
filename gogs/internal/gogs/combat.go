@@ -158,10 +158,10 @@ func (c *combatSys) addPlayer(p *Player) {
 	}
 	v := c.s.world.snap(p)
 	var hp, mp int32
-	var skills []byte
 	if p.info != nil {
-		hp, mp, skills = p.info.Detail.Hp, p.info.Detail.Mp, p.info.Detail.SkillData
+		hp, mp = p.info.Detail.Hp, p.info.Detail.Mp
 	}
+	skills := c.s.skillData(p) // learn.go: with what was learned here
 	c.mu.Lock()
 	if a := c.actors[p.RoleID]; a != nil && a.known {
 		hp, mp = a.hp, a.mp // re-registration after a reconnect keeps the fight state
@@ -179,6 +179,7 @@ func (c *combatSys) addPlayer(p *Player) {
 	c.s.equipTail(p, w)  // equip.go
 	c.s.rewardTail(p, w) // reward.go
 	c.s.buffTail(p, w)   // buff.go
+	c.s.branchTail(p, w) // learn.go
 	c.link.send(0x02, w)
 	c.s.taskLoad(p) // task.go: the quests after the actor
 }
@@ -492,6 +493,10 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onExp(r)
 	case 0x8E: // reward.go: drop
 		s.onDrop(r)
+	case 0x95: // learn.go: a skill learned (or refused)
+		s.onLearnResult(r)
+	case 0x96: // learn.go: the skills to keep
+		s.onSkillSave(r)
 	case 0x90: // task.go: what the quests changed
 		s.onTaskActions(r)
 	case 0x91: // task.go: quest data loaded

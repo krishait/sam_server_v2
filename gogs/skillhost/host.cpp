@@ -14,6 +14,7 @@
 #include "buffs.h"
 #include "gsimage.h"
 #include "items.h"
+#include "learn.h"
 #include "reward.h"
 #include "tasks.h"
 #include "wrapper.h"
@@ -73,6 +74,23 @@ static void initPTContainers() {
   new (PT + 3632) std::map<unsigned short, int>();                                  // skillid_type_map
   new (PT + 3680) std::map<int, int>();                                             // macro_skill_map
   *(int*)(PT + 130676) = 200;                                                       // _max_player_level
+}
+
+// With the gs item system, the gs image has its own PlayerTemplate filled by
+// PlayerTemplate::Load (data_base and the profession xml: branch skill sets,
+// rune and blood skills that gogs does not build). libskill then reads a copy
+// of it: the containers element by element, the rest as it is.
+static bool copyGsPT() {
+  const unsigned char* g = items_pt_loaded() ? (const unsigned char*)gsimage_sym("_ZN14PlayerTemplate9_instanceE") : nullptr;
+  if (!g) return false;
+  *(std::set<unsigned short>*)(PT + 0) = *(const std::set<unsigned short>*)(g + 0);
+  for (int i = 0; i < 32; i++) *(std::list<int>*)(PT + 48 + i * 16) = *(const std::list<int>*)(g + 48 + i * 16);
+  for (int i = 0; i < 64; i++)
+    *(std::map<unsigned short, int>*)(PT + 560 + i * 48) = *(const std::map<unsigned short, int>*)(g + 560 + i * 48);
+  *(std::map<unsigned short, int>*)(PT + 3632) = *(const std::map<unsigned short, int>*)(g + 3632);
+  *(std::map<int, int>*)(PT + 3680) = *(const std::map<int, int>*)(g + 3680);
+  memcpy(PT + kProfData, g + kProfData, sizeof PT - kProfData);
+  return true;
 }
 
 // ------------------------------------------------------------------ time
@@ -202,8 +220,10 @@ const XID& ObjectInterface::GetSelfID() { return A->id; }
 const XID& ObjectInterface::GetID() const { return A->id; }
 int ObjectInterface::GetLevel() { return A->level(); }
 int ObjectInterface::GetProfession() { return A->prof(); }
-int ObjectInterface::GetBranch() { return 0; }
-int ObjectInterface::GetBranchMaskIdx() { return 0; }
+// gs ActiveImpl::GetBranch = active_prop::Branch(): byte 2, 1 when it is not 1 or 2
+int ObjectInterface::GetBranch() { int b = A->prop[2]; return b == 1 || b == 2 ? b : 1; }
+// gs: players (profession - 1) * 2 + branch - 1, others 12
+int ObjectInterface::GetBranchMaskIdx() { return A->npc ? 12 : (A->prof() - 1) * 2 + GetBranch() - 1; }
 XID ObjectInterface::GetTarget() { return A->target; }
 const Vector3& ObjectInterface::GetDirection() { return A->dirv; }
 bool ObjectInterface::IsDead() { return A->dead || A->hp() <= 0; }
@@ -924,6 +944,7 @@ static void opHello(In& in) {
       const unsigned char* d = in.bytes(len);
       if (d && prof > 0 && prof < 32) memcpy(PT + kProfData + prof * kProfSize, d, std::min<int>(len, kProfSize));
     }
+    if (copyGsPT()) LOGI("skillhost: libskill reads the gs PlayerTemplate\n");
     g_inited = UESKILL::SkillInterface::Init();
     LOGI("skillhost: proto %u, %d professions, libskill Init = %d\n", ver, n, g_inited);
   }
@@ -965,12 +986,16 @@ static void opAddPlayer(In& in) {
   const unsigned char* bd = nullptr;
   uint32_t bdLen = 0;
   if (!in.bad && in.off + 4 <= in.n) { bdLen = in.get<uint32_t>(); bd = in.bytes(bdLen); }
+  // optional tail after BuffData: u8 RoleDetail.Branch (active_prop::SetBranch)
+  int branch = 0;
+  if (!in.bad && in.off + 1 <= in.n) branch = in.get<uint8_t>();
   if (in.bad || !g_inited) return;
   delActor(id);
   ActiveImpl* a = new ActiveImpl();
   a->id = XID(XID_PLAYER, id);
   a->world = world; a->pos = pos; setDir(a, dir);
   a->level() = level; a->prof() = prof;
+  a->prop[2] = (unsigned char)branch;
   a->exp() = exp; a->exp2() = exp2;
   int fv = 0;
   g_buildPlayer(buildPT(), prof, level, a->base(), &fv);  // PlayerTemplate::_BuildPlayerProp
@@ -1002,6 +1027,7 @@ static void opAddPlayer(In& in) {
   if (hp < 0) { a->hp() = 0; a->dead = true; }  // re-registered while dead
   a->mp() = mp > 0 ? mp : a->maxMP();
   updateProps(a);
+  learn_mark_saved(a);                   // the skills as gogs has them (0x96 when they change)
   if (bdLen) buffs_load(a, bd, bdLen);  // user_enter_world: BuffMan::Load after the skills
   a->buffSaveDirty = true;               // gogs gets the buff set (0x93) on the next flush
   LOGI("skillhost: player %lld prof %d level %d hp %d/%d dmg %d-%d skills %u bytes\n", (long long)id, prof, level, a->hp(),
@@ -1293,6 +1319,22 @@ static void handle(uint8_t op, In& in) {
     case 0x02: opAddPlayer(in); break;
     case 0x03: opAddNPC(in); break;
     case 0x14: opMineDrop(in); break;
+    case 0x16: {  // learn_skill / batch_learn_skill (learn.h)
+      LearnReq r;
+      r.role = in.get<int64_t>();
+      r.kind = in.get<uint8_t>();
+      r.skill = in.get<uint16_t>();
+      r.op = in.get<uint8_t>();
+      r.flag = in.get<uint8_t>();
+      r.money = in.get<int64_t>();
+      int n = in.get<uint16_t>();
+      for (int i = 0; i < n && !in.bad; i++) {
+        uint32_t tid = in.get<uint32_t>(), count = in.get<uint32_t>();
+        r.items.push_back({tid, count});
+      }
+      if (!in.bad && g_inited) learn_run(r);
+      break;
+    }
     case 0x15: {  // a buff like the quest award DeliverBuff (tests, GM): {i64 role, u16 skill buff id}
       int64_t role = in.get<int64_t>();
       unsigned id = in.get<uint16_t>();

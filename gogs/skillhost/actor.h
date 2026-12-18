@@ -91,6 +91,7 @@ struct ActiveImpl {
   bool quiet = false;         // being deleted: no packets
   bool buffSaveDirty = false;            // buffs.cpp: the saved buffs changed (0x93)
   std::vector<unsigned char> buffSaved;  // last BuffMan::Save sent to gogs
+  std::vector<unsigned char> skillSaved; // learn.cpp: last SkillInterface::Save gogs has
   float decayRatio = 0;       // buff decay (ActiveImpl + 0x2518..0x2524)
   int decayTime = 0, decayTimes = 0, decayTimeout = 0;
 

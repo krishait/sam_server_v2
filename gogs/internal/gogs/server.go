@@ -76,9 +76,10 @@ func DefaultConfig() Config {
 type Server struct {
 	cfg Config
 
-	buffSaves sync.Map // buff.go: role id -> last skillhost BuffMan::Save
-	spec      *gsproto.Spec
-	world     *World
+	buffSaves  sync.Map // buff.go: role id -> last skillhost BuffMan::Save
+	skillSaves sync.Map // learn.go: role id -> last skillhost SkillInterface::Save
+	spec       *gsproto.Spec
+	world      *World
 
 	ctrl  *link
 	db    *link
@@ -345,6 +346,7 @@ func (s *Server) leave(roleID int64) {
 	s.equipLeave(roleID)
 	s.rewardLeave(roleID)
 	s.buffLeave(roleID)
+	s.skillLeave(roleID)
 	s.exchLeave(roleID)
 	s.instLeave(roleID)
 	s.taskLeave(roleID)
@@ -411,6 +413,7 @@ func (s *Server) roleValue(p *Player, all bool) roleData {
 	s.exchSave(p, &v)                                       // exchange.go: long cooldowns (exchange limits)
 	s.instSave(p, &v)                                       // instance.go: instance_limit_data
 	s.buffSave(p, &v)                                       // buff.go: buffs (RoleDetail.BuffData)
+	s.skillSave(p, &v)                                      // learn.go: skills (RoleDetail.SkillData)
 	if all {
 		s.taskKeep(p, &v)   // task.go
 		s.combatKeep(p, &v) // combat.go
@@ -583,7 +586,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

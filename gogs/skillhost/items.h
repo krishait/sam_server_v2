@@ -37,6 +37,8 @@ void host_equip_skill(void* owner, int op, int skill, bool skip);
 bool gs_hook(uintptr_t fn, void* target);
 // Loads the equipment and activates what the player can wear (enter world).
 void items_load(EquipCtx* c, unsigned char* prop, const std::vector<ItemRec>& equipment);
+// PlayerImpl::RefreshEquipment (after a skill is learned: its addons reach it).
+void items_refresh(EquipCtx* c, unsigned char* prop);
 
 struct EquipResult {
   int ret = 0;            // 0 done, else the gs error message (0x29)

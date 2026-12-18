@@ -196,6 +196,7 @@ void OnTaskExchange(TaskInterface*, unsigned);
 void OnTaskFinishInstance(TaskInterface*, unsigned, unsigned, unsigned);
 void OnTaskGetAchievementPoint(TaskInterface*);
 void OnTaskGetBuff(TaskInterface*, unsigned);
+void OnTaskLearnSkill(TaskInterface*, unsigned, unsigned);
 namespace TaskLogic {
 enum EEventType : int {};
 struct TaskEntryEvent {
@@ -436,11 +437,8 @@ void TaskInterface::UseBothCash(int n, unsigned task) {
 }
 bool TaskInterface::HasSkill(unsigned id) { return host_skill_level(CTX->role, id) > 0; }
 unsigned TaskInterface::GetSkillLev(unsigned id) { return host_skill_level(CTX->role, id); }
-void TaskInterface::DeliverSkill(unsigned id, unsigned lvl) {
-  TaskCtx* c = CTX;
-  act(c, TACT_SKILL);
-  put<uint32_t>(c->out, id); put<uint32_t>(c->out, lvl);
-}
+// gs: SkillInterface::AddSkill(id, level 1) + learn_skill (learn.cpp); the level is not used
+void TaskInterface::DeliverSkill(unsigned id, unsigned lvl) { learn_deliver(CTX->role, id); }
 bool TaskInterface::HasTitle(int id) {
   for (int t : CTX->snap.titles)
     if (t == id) return true;
@@ -1294,6 +1292,14 @@ void tasks_buff_event(int64_t role, unsigned id) {
   auto it = g_ctx.find(role);
   if (it == g_ctx.end() || !it->second->loaded) return;
   OnTaskGetBuff(&it->second->ti, id);
+  flush(it->second);
+}
+
+// PlayerLearnSkill / BatchLearnSkill: OnTaskLearnSkill(skill, new level)
+void tasks_learn_skill(int64_t role, unsigned skill, unsigned level) {
+  auto it = g_ctx.find(role);
+  if (it == g_ctx.end()) return;
+  OnTaskLearnSkill(&it->second->ti, skill, level);
   flush(it->second);
 }
 

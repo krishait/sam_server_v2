@@ -325,6 +325,15 @@ static void refresh(EquipCtx* c) {
   }
 }
 
+void items_refresh(EquipCtx* c, unsigned char* prop) {
+  if (!c || !c->invBuilt) return;
+  memcpy(c->act + kPropOff, prop, kPropSize);
+  c->prop = prop;
+  refresh(c);
+  memcpy(prop, c->act + kPropOff, kPropSize);
+  c->prop = nullptr;
+}
+
 void items_load(EquipCtx* c, unsigned char* prop, const std::vector<ItemRec>& equipment) {
   if (!c) return;
   memcpy(c->act + kPropOff, prop, kPropSize);

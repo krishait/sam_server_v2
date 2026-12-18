@@ -458,6 +458,26 @@ gogs (`buff.go`): зберігає печаті актора; гравцю `self
 - рух від вмінь. `SkillMove` (ривки, відскоки): нове місце, `ClearNextSession`, `skill_move_notify` (47), якщо тип не 0x7f. `KnockBack`: dist метрів у напрямку from − pos, `skill_move_notify` тип 0, сесія на ms; NPC на цей час у бездії. skillhost шле gogs 0x94 `{i64 id, f32 x, y, z}`, gogs переставляє гравця у світі (з оновленням огляду) або NPC (висота з рельєфу). На відміну від gs, шлях не перевіряється трасуванням крізь рельєф;
 - видимі стани (`update_visual_state`) gs шле лише при зміні й при вході гравця у світ. Тому той, хто підійшов пізніше, їх не бачить, і в gogs так само.
 
-Не зроблено: міньйони / виклики (`CreateMinors`), перетворення (`Transform`), невидимість (`Sneak`), `SetFloat`, вміння, що беруть предмети чи гроші (`TakeOutItem`, `DecMoney`).
+Не зроблено: міньйони / виклики (`CreateMinors`), перетворення (`Transform`), невидимість (`Sneak`), `SetFloat`. Вміння, що беруть предмети чи гроші, див. «Вивчення вмінь».
 
 Тести: `TestBuffSaveSkillhost` (квестовий баф 602 → баф 4697 на годину: 0x93, `PutRole`, повернення після 4000 с офлайн з тим самим залишком часу, баф, що скінчився, відкидається), `TestBuffDrop`, `TestSkillMoveSkillhost` (відскок лучника 448 переставляє гравця в gogs), `TestEquipSkillSkillhost` (предмет 2125 вчить вміння 1024: `player_extra_skill` при вдяганні, при заміні та під час входу), `TestBuffSkillhost` (воїн 60: вміння 16 дає собі баф 340 і він сам закінчується; 7, 8, 19 вішають бафи на монстра, іконки і печаті доходять до клієнтів, швидкість після кастів та сама, печать у стані гравця, квестовий баф через 0x15). `BUFF_SURVEY=1 … -run TestBuffSurveySkillhost` перебирає вміння 6 класів і пише, які бафи вони дають.
+
+### Вивчення вмінь (2026-12-19, `internal/gogs/learn.go`, `skillhost/learn.cpp`)
+
+C2S `learn_skill` (50, `{u16 skill, u8 op, u8 flag}`, разом з командою 6 байтів) і `batch_learn_skill` (51, 2 байти). У gs це `PlayerImpl::PlayerLearnSkill(skill, op, flag, false)` і `PlayerImpl::BatchLearnSkill`; перевірки й зміну рівня робить сам libskill (`SkillInterface::Learn` → `SkillStub::CanLearn` / `DoLearnCost`). skillhost тепер дає йому ціну:
+- `GetMoney`, `DecMoney` (у gs `DecMoneyAmount` → `spend_money`), `CheckItemAtBackpack`, `TakeOutItem` (у gs `player_drop_item` тип 1) працюють із грошима й предметами рюкзаків, які gogs шле разом із запитом: op 0x16 `{i64 role, u8 kind (0 одне, 1 пакетом), u16 skill, u8 op, u8 flag, i64 гроші, u16 n, n × {u32 tid, u32 кількість}}`;
+- відповідь 0x95 `{i64 role, i64 витрачено, u16 n, n × {u32 tid, u32 забрано}, i32 error_message спершу (0 нема), u16 m, m × {i8 ret, u16 skill, u8 рівень}}`: gogs знімає гроші й предмети і шле пакети в порядку gs (`spend_money` / `player_drop_item`, `error_message`, `learn_skill` 41 `{i8 ret, u16 skill, u8 base_level, u8 0}`);
+- `Learn(skill, oi, op != 1, flag)`: op 1 може створити нове вміння, op 0 лише піднімає наявне (інакше `error_message` 0x38 і `learn_skill` з ret 0x38);
+- пакетне вивчення як у gs: 5 вмінь набору професії й гілки (`PlayerTemplate::GetProfSkillSet`) по колу, по рівню, доки всі не дійдуть до рівня гравця або одне не вийде (тоді `learn_skill` 0x38 для нього); далі `learn_skill` з рівнями всіх п'яти;
+- після вивчення `RefreshEquipment` (вміння зі спорядження доходять до нового) і `OnTaskLearnSkill` для квестів;
+- квестове `DeliverSkill` тепер теж працює: `AddSkill` рівня 1 і `learn_skill` (раніше gogs лише писав у лог).
+
+Збереження: коли вміння змінились, skillhost шле 0x96 `{i64 role, u32 n, SkillInterface::Save}`. gogs тримає останні дані: `PutRole` пише їх у `RoleDetail.SkillData`, ADD_PLAYER (повторна реєстрація, handoff інстансу) і `branch_skill_data` беруть їх же. `Save` не пише вміння з маскою (спорядження, вроджені): `Load` сам додає вроджені.
+
+Гілка: ADD_PLAYER має новий хвіст після `BuffData`: `u8 RoleDetail.Branch`. `ObjectInterface::GetBranch` тепер як у gs (`active_prop::Branch`: 1, якщо не 1 і не 2), `GetBranchMaskIdx` = (професія − 1) × 2 + гілка − 1, для NPC 12. Раніше було 0.
+
+`PlayerTemplate` для libskill: якщо в skillhost завантажилась предметна система gs, libskill читає копію `PlayerTemplate` з образу gs (`PlayerTemplate::Load`: data_base і xml професій). Образи `prof_data` від gogs не мали наборів вмінь гілок, тому `SkillFactory::IsFirstStageSkill` нічого не знаходив і `Learn` завжди повертав -1.
+
+Не зроблено: кров'яні рунні вміння (`PlayerBloodSkill`: відмова 0x38 з записом у лог), активація руни при op 1 (`PlayerActivateRune`), вміння гільдії (внесок гільдії), `RefreshFightValue`. Ціна предметами не перевірена на справжньому вмінні (у тестовому наборі професії ціна лише грошима).
+
+Тест: `TestLearnSkillhost` (воїн 30: вміння 4 з op 1 безкоштовно, рівень 2 за 25 монет, op 0 для невивченого 23 відмова, пакетне до першої відмови, без грошей відмова, `PutRole` і повторний вхід зі збереженим рівнем 3 і вродженими вміннями).

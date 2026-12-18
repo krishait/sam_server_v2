@@ -72,7 +72,7 @@ enum TaskAct {
   TACT_TITLE = 6,       // i32 title, u8 1 give / 0 take away
   TACT_CASH = 7,        // i32 cash delta, i32 bind cash delta, u32 task
   TACT_MAIL = 8,        // u32 mail id (SendSystemMail)
-  TACT_SKILL = 9,       // u32 skill, u32 level (DeliverSkill)
+  TACT_SKILL = 9,       // u32 skill, u32 level (DeliverSkill; no longer sent: learn.cpp learns it)
   TACT_REPU = 10,       // i32 id, i32 new value, u8 notify, u16 n, reputation_data after it
   TACT_ACHIEVE = 11,    // u32 achievement points now (DeliverAchievementPoint)
   TACT_USE_ITEM = 12,   // u8 where, u16 index, u32 tid, i32 result (0 used, else error_message code)
@@ -96,6 +96,8 @@ int host_buff_time_left(int64_t role, int id);
 void host_buff_remove(int64_t role, int id);
 void host_buff_deliver(int64_t role, unsigned skillBuffID);  // SkillInterface::AddSkillBuff
 uint64_t host_now_ms();
+void learn_deliver(int64_t role, unsigned skill);  // learn.cpp: TaskInterface::DeliverSkill
+void tasks_learn_skill(int64_t role, unsigned skill, unsigned level);  // OnTaskLearnSkill (learn.cpp)
 
 // Loads libtask's quest templates (gs.conf [Data] task_data) and wires
 // TaskInterface. Needs the gs item system (items_init) first. false: no quests.
