@@ -475,3 +475,94 @@ func TestEquipSkillSkillhost(t *testing.T) {
 		t.Fatalf("player_extra_skill at login %v", extra)
 	}
 }
+
+// TestBuffDrop: the instance buffs (mask 0x4010000) leave BuffData, the rest
+// stays; data that does not parse stays as it is.
+func TestBuffDrop(t *testing.T) {
+	entry := func(id, mask uint32) []byte {
+		d := make([]byte, 18) // i32 timeout, u8, u8, i32 mask, i64 sender
+		binary.LittleEndian.PutUint32(d[6:], mask)
+		e := binary.LittleEndian.AppendUint32(nil, id)
+		e = binary.LittleEndian.AppendUint32(e, uint32(len(d)))
+		return append(e, d...)
+	}
+	b := binary.LittleEndian.AppendUint32(nil, 2)
+	b = binary.LittleEndian.AppendUint32(b, 1797600000)
+	b = binary.LittleEndian.AppendUint32(b, 3)
+	b = append(b, entry(10, 0x100000)...)
+	b = append(b, entry(11, 0x100000|0x10000)...)
+	b = append(b, entry(12, 0x4000000|0x100000)...)
+	got := buffDrop(b, buffInstanceOnly)
+	m, ok := savedBuffs(got)
+	if !ok || len(m) != 1 {
+		t.Fatalf("after drop %v %x", m, got)
+	}
+	if _, ok := m[10]; !ok {
+		t.Fatalf("buff 10 gone: %v", m)
+	}
+	bad := append([]byte(nil), b[:len(b)-1]...)
+	if r := buffDrop(bad, buffInstanceOnly); len(r) != len(bad) {
+		t.Fatal("cut data changed")
+	}
+}
+
+// TestSkillMoveSkillhost: a skill that moves its caster (ObjectInterface::
+// SkillMove; archer skill 448 jumps back from the target) moves the player
+// in gogs' world too (event 0x94).
+func TestSkillMoveSkillhost(t *testing.T) {
+	var mu sync.Mutex
+	var skills []int64
+	s := startSkillhostTest(t, func(actor int64, m *gsproto.Msg) {
+		if m.Name != "skill_data" {
+			return
+		}
+		v, _ := m.Fields.Get("items")
+		mu.Lock()
+		defer mu.Unlock()
+		skills = []int64{}
+		l, _ := v.([]any)
+		for _, it := range l {
+			if id, ok := it.(gsproto.Obj).Int("idSkill"); ok {
+				skills = append(skills, id)
+			}
+		}
+	}, nil)
+	n := s.npcs
+	n.mu.Lock()
+	var mon *NPC
+	for _, o := range n.world(2).npcs {
+		if o.cb.raw != nil && (mon == nil || o.MaxHP > mon.MaxHP) {
+			mon = o
+		}
+	}
+	mon.mv.on = false
+	mx, my, mz, monID := mon.X, mon.Y, mon.Z, mon.ID
+	n.mu.Unlock()
+
+	const id = int64(3401)
+	p := &Player{RoleID: id, Prof: 3, Level: 60, WorldTid: 2, X: mx + 3, Y: my, Z: mz, info: &roleData{}, visible: map[int64]bool{}}
+	p.info.Detail = uproto.RoleDetail{Prof: 3, Level: 60}
+	s.world.add(p)
+	s.world.markReady(p)
+	s.refreshNPCs(p)
+	s.combatEnter(p)
+	waitFor(t, "skill_data", func() bool { mu.Lock(); defer mu.Unlock(); return len(skills) > 0 })
+	mu.Lock()
+	has := false
+	for _, sk := range skills {
+		has = has || sk == 448
+	}
+	mu.Unlock()
+	if !has {
+		t.Skip("no skill 448 for an archer at level 60 in this data")
+	}
+	s.handleCombatCmd(p, "select_target", gsproto.Obj{{K: "id", V: monID}})
+	s.handleCombatCmd(p, "cast_skill", gsproto.Obj{{K: "skill_id", V: uint16(448)}, {K: "target_id", V: monID},
+		{K: "pos_x", V: mx}, {K: "pos_y", V: my}, {K: "pos_z", V: mz}, {K: "param", V: int8(0)}})
+	waitFor(t, "skill move", func() bool { return s.Stats()["combat.skill_moves"] > 0 })
+	v := s.world.snap(p)
+	if d := (v.X-mx)*(v.X-mx) + (v.Z-mz)*(v.Z-mz); d <= 9.5 {
+		t.Fatalf("player at %.1f %.1f, monster %.1f %.1f: not moved away", v.X, v.Z, mx, mz)
+	}
+	t.Logf("player %.1f %.1f -> %.1f %.1f", mx+3, mz, v.X, v.Z)
+}

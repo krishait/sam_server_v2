@@ -63,6 +63,8 @@ struct ActiveImpl {
   UESKILL::SkillInterface skill;
   XID target;
   std::map<int, uint64_t> cd;  // cooldown id -> ms when free
+  uint64_t knockUntil = 0;     // KnockBackSession (marks 0 / 1): no second knock back meanwhile
+  std::map<int, int> subCd;    // ActiveImpl::InsertSubCoolDown (skill id -> ms off its cooldown)
   Cast cast;
   std::deque<SKILL::Data> queued;
 

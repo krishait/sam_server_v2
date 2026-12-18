@@ -23,7 +23,8 @@ import (
 // {i32 2, u32 save time, u32 n, n x {i32 id, u32 size, Buff::Save}}. It goes
 // to skillhost in the ADD_PLAYER tail (BuffMan::Load: the time offline does
 // not count), skillhost sends the set back as 0x93 whenever it changes, and
-// PutRole writes the last one with the save time of now.
+// PutRole writes the last one with the save time of now; written from
+// inside an instance, without the instance buffs (mask 0x4010000).
 
 const (
 	sealRoot   = uint64(0x10000000)
@@ -137,6 +138,46 @@ func (s *Server) buffSave(p *Player, v *roleData) {
 	if b, ok := s.buffSaves.Load(p.RoleID); ok {
 		v.Detail.BuffData = buffStamp(b.([]byte))
 	}
+	// InstancePlayerImpl::PlayerLeaveMap: BuffMan::ClearSpecBuff(0x4010000);
+	// what is written from inside an instance is what the player leaves with
+	if s.instOfKey(s.world.snap(p).WorldTid) != nil {
+		v.Detail.BuffData = buffDrop(v.Detail.BuffData, buffInstanceOnly)
+	}
+}
+
+// buffInstanceOnly: buffs that end when the player leaves an instance.
+const buffInstanceOnly = 0x4010000
+
+// buffDrop takes the buffs with any of the mask bits out of BuffData (the
+// mask is the int at byte 6 of Buff::Save: i32 timeout, u8 attached, u8
+// dispelled, i32 mask, ...). Data it cannot read stays as it is.
+func buffDrop(b []byte, mask uint32) []byte {
+	if len(b) < 12 || binary.LittleEndian.Uint32(b) != 2 {
+		return b
+	}
+	n := int(binary.LittleEndian.Uint32(b[8:]))
+	out := append([]byte(nil), b[:12]...)
+	kept, off := 0, 12
+	for i := 0; i < n; i++ {
+		if off+8 > len(b) {
+			return b
+		}
+		sz := int(binary.LittleEndian.Uint32(b[off+4:]))
+		end := off + 8 + sz
+		if sz < 10 || end > len(b) {
+			return b
+		}
+		if binary.LittleEndian.Uint32(b[off+8+6:])&mask == 0 {
+			out = append(out, b[off:end]...)
+			kept++
+		}
+		off = end
+	}
+	if off != len(b) {
+		return b
+	}
+	binary.LittleEndian.PutUint32(out[8:], uint32(kept))
+	return out
 }
 
 func buffStamp(b []byte) []byte {
@@ -149,3 +190,33 @@ func buffStamp(b []byte) []byte {
 
 // buffLeave forgets the buffs of a role that left the line (after PutRole).
 func (s *Server) buffLeave(roleID int64) { s.buffSaves.Delete(roleID) }
+
+// onSkillMove is skillhost event 0x94 {i64 id, f32 x, y, z}: a skill moved
+// the actor (ObjectInterface::SkillMove, KnockBack; the clients got
+// skill_move_notify). gogs keeps the place: an NPC on the ground in its grid
+// cell, a player in the world with the view updated.
+func (s *Server) onSkillMove(r *skillR) {
+	id, x, y, z := r.i64(), r.f32(), r.f32(), r.f32()
+	if r.bad {
+		return
+	}
+	s.count("combat.skill_moves")
+	if isNPCID(id) {
+		n := s.npcs
+		n.mu.Lock()
+		if w, o := n.find(id); o != nil {
+			n.setNPCPos(w, o, x, z)
+			o.mv.moved = false
+		}
+		n.mu.Unlock()
+		return
+	}
+	p := s.world.Get(id)
+	if p == nil {
+		return
+	}
+	v := s.world.snap(p)
+	d := s.world.move(p, 0, x, y, z, v.Dir)
+	s.applyDiff(p, d, nil)
+	s.refreshNPCs(p)
+}

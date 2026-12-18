@@ -1010,6 +1010,9 @@ static void setSeal(ActiveImpl* a, int idx, bool on, uint64_t bit) {
   o.i64(a->id.id).u64(a->sealState).u64(bit).u8(now ? 1 : 0);
   sendFrame(0x92, o);
 }
+void buffs_set_idle(ActiveImpl* a, bool on) {
+  if (ours(a)) setSeal(a, SEAL_IDLE, on, 0x80000000ull);
+}
 void ObjectInterface::SetSilentSeal(bool on) {
   if (!ours(_imp)) return;
   setSeal(A, SEAL_SILENT, on, 0x20000000ull); }

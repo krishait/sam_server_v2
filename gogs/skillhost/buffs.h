@@ -24,3 +24,5 @@ void buffs_cast_skill(ActiveImpl* a, unsigned short skill);
 bool buffs_dizzy(ActiveImpl* a);
 bool buffs_silent(ActiveImpl* a);
 bool buffs_idle(ActiveImpl* a);
+// active_seal::SetIdle (NPCImpl::KnockBack / NPCKnockbackSession)
+void buffs_set_idle(ActiveImpl* a, bool on);

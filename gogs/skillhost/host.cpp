@@ -267,6 +267,87 @@ void ObjectInterface::SetCoolDown(int id, int ms) {
     sendS2C(S2C_SELF, A->id, p);
   }
 }
+// PlayerImpl::SubCoolDown -> cd_manager::SubCoolDown: the cooldown ends ms
+// sooner (or now), then set_cooldown with what is left; none running: nothing.
+void ObjectInterface::SubCoolDown(int id, int ms) {
+  auto it = A->cd.find(id);
+  if (it == A->cd.end() || it->second <= g_now) return;
+  int left = (int)(it->second - g_now);
+  if (ms >= left) {
+    A->cd.erase(it);
+    left = 0;
+  } else {
+    it->second -= ms;
+    left -= ms;
+  }
+  if (!A->npc) {
+    Out p;
+    p.u16(54).u16((uint16_t)id).i32(left);
+    sendS2C(S2C_SELF, A->id, p);
+  }
+}
+// ActiveImpl sub cooldowns (std::map<int, int>): libskill keeps them per skill
+void ObjectInterface::InsertSubCoolDown(int id, int ms) { A->subCd[id] = ms; }
+void ObjectInterface::RemoveSubCoolDown(int id) { A->subCd.erase(id); }
+int ObjectInterface::GetSubCoolDown(int id) {
+  auto it = A->subCd.find(id);
+  return it == A->subCd.end() ? 0 : it->second;
+}
+// ---- moves by skills: Dispatcher::skill_move -> skill_move_notify (47)
+// {i64 who, u16 ms, u8 type, f32 x, y, z, f32 height} to everyone around; the
+// new place goes to gogs as 0x94 {i64 id, f32 x, y, z} (world / NPC grid).
+static std::multimap<uint64_t, int64_t> g_knockEnds;  // NPCKnockbackSession ends: idle seal off
+static void skillMoved(ActiveImpl* a, const Vector3& pos, int ms, int type, float height) {
+  a->pos = pos;
+  Out o;
+  o.i64(a->id.id).vec(pos);
+  sendFrame(0x94, o);
+  if (type == 0x7f) return;
+  Out p;
+  p.u16(47).i64(a->id.id).u16((uint16_t)ms).u8((uint8_t)type).vec(pos).f32(height);
+  sendS2C(S2C_AROUND, a->id, p);
+}
+// ObjectInterface::SkillMove: StepMove to pos, ClearNextSession, notify
+// unless type 0x7f
+void ObjectInterface::SkillMove(const Vector3& pos, char type, short ms, unsigned short, float height) {
+  if (!actor_ours(A) || A->dead) return;
+  A->queued.clear();
+  skillMoved(A, pos, ms, type, height);
+}
+// PlayerImpl / NPCImpl::KnockBack: dist metres along from - pos (own
+// direction when from is the own place), notify type 0 with ms and height,
+// then a session of ms: no second knock back, an NPC is idle meanwhile.
+// gs traces the way through the terrain (GetKnockBackPos); skillhost has no
+// terrain, gogs puts an NPC onto the ground.
+void ObjectInterface::KnockBack(const Vector3& from, float dist, int ms, int height) {
+  if (!actor_ours(A) || A->dead || A->knockUntil > g_now) return;
+  Vector3 v{from.x - A->pos.x, 0, from.z - A->pos.z};
+  float len2 = v.x * v.x + v.z * v.z;
+  if (len2 < 1e-6f) {
+    v = A->dirv;
+    v.y = 0;
+    len2 = v.x * v.x + v.z * v.z;
+  }
+  Vector3 to = A->pos;
+  if (len2 > 1e-6f && dist > 0) {
+    float k = dist / std::sqrt(len2);
+    to.x += v.x * k;
+    to.z += v.z * k;
+  }
+  A->knockUntil = g_now + (ms > 0 ? ms : 0);
+  if (A->npc && ms > 0) {
+    buffs_set_idle(A, true);
+    g_knockEnds.emplace(A->knockUntil, A->id.id);
+  }
+  skillMoved(A, to, ms, 0, (float)height);
+}
+static void knockTick() {
+  while (!g_knockEnds.empty() && g_knockEnds.begin()->first <= g_now) {
+    int64_t id = g_knockEnds.begin()->second;
+    g_knockEnds.erase(g_knockEnds.begin());
+    if (ActiveImpl* a = findID(id)) buffs_set_idle(a, false);
+  }
+}
 bool ObjectInterface::IsMoveStoped() const { return true; }
 float ObjectInterface::GetTerrainHeightAt(const Vector3& p) const { return p.y; }
 bool ObjectInterface::IsWalkable(const Vector3&) { return true; }
@@ -1439,6 +1520,7 @@ int main(int argc, char** argv) {
       lastTick = g_now;
       tickCasts();
       buffs_tick();
+      knockTick();
       tasks_tick();
       taskLevelUps();
       buffs_flush();

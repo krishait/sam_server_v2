@@ -202,6 +202,12 @@ class ObjectInterface {
   bool QueryObjectPosition(const XID&, Vector3&) const;
   bool TestCoolDown(int);
   void SetCoolDown(int, int);
+  void SubCoolDown(int id, int ms);
+  void KnockBack(const Vector3& from, float dist, int ms, int height);
+  void SkillMove(const Vector3& pos, char type, short ms, unsigned short, float height);
+  void InsertSubCoolDown(int id, int ms);
+  void RemoveSubCoolDown(int id);
+  int GetSubCoolDown(int id);
   bool IsMoveStoped() const;
   float GetTerrainHeightAt(const Vector3&) const;
   bool IsWalkable(const Vector3&);

@@ -500,6 +500,8 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onSeal(r)
 	case 0x93: // buff.go: buffs to save
 		s.onBuffSave(r)
+	case 0x94: // buff.go: moved by a skill
+		s.onSkillMove(r)
 	case 0x8A: // npc_policy.go: policy skill answer
 		id, skill, ret, rng := r.i64(), r.i32(), r.i32(), r.f32()
 		if !r.bad {
