@@ -176,6 +176,9 @@ func (s *Server) syncNPCs(p *Player) {
 				i32(cb.hp).u8(1).u16(uint16(len(ext))).raw(ext)
 			npcAddTail(w, cb.raw, o.Strong) // npc_ai.go
 			npcRewardTail(w, cb.raw)        // reward.go
+			if o.sm != nil {                // summon.go: master, u8 bit 0 its damage counts for the master, bit 1 not attackable
+				w.i64(o.sm.master).u8(uint8(b2i(o.sm.killToMaster) | b2i(!o.sm.attackable)<<1))
+			}
 			adds = append(adds, w)
 			added = append(added, o.ID)
 			cb.reg = true

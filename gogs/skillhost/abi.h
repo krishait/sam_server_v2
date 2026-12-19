@@ -2,6 +2,7 @@
 // signatures come from gs DWARF (gdb ptype /o). Only what skillhost calls or
 // implements is declared; mangled names must match gs exactly.
 #pragma once
+#include <vector>
 #include <cstdint>
 #include <cstddef>
 
@@ -180,6 +181,8 @@ class ObjectInterface {
   void SendFightBubble(int64_t target, short bubble);
   void Sneak(bool on);
   void Transform(int id);  // transform.cpp: ActiveImpl::SkillChangeShape
+  // host.cpp: summons (gs ObjectInterface::CreateMinors: SUMMON_MONSTER_NPC_PACK_CONFIG id)
+  void CreateMinors(unsigned int pack, std::vector<long>* out, bool atPos, const Vector3& pos, float height, float a);
   void SetFloat(bool on);
 
   struct RegionEnchant1Param { Vector3 pos; float radius; size_t max_count; bool exclude_self; int affect_type; int enemy_faction; char force_attack; unsigned int world_id; char target_type; XID target; };

@@ -458,7 +458,7 @@ gogs (`buff.go`): зберігає печаті актора; гравцю `self
 - рух від вмінь. `SkillMove` (ривки, відскоки): нове місце, `ClearNextSession`, `skill_move_notify` (47), якщо тип не 0x7f. `KnockBack`: dist метрів у напрямку from − pos, `skill_move_notify` тип 0, сесія на ms; NPC на цей час у бездії. skillhost шле gogs 0x94 `{i64 id, f32 x, y, z}`, gogs переставляє гравця у світі (з оновленням огляду) або NPC (висота з рельєфу). На відміну від gs, шлях не перевіряється трасуванням крізь рельєф;
 - видимі стани (`update_visual_state`) gs шле лише при зміні й при вході гравця у світ. Тому той, хто підійшов пізніше, їх не бачить, і в gogs так само.
 
-Не зроблено: міньйони / виклики (`CreateMinors`). Перетворення див. «Перетворення від вмінь». Невидимість і зависання в повітрі див. «Невидимість, зависання та інші дрібниці вмінь», вміння, що беруть предмети чи гроші, — «Вивчення вмінь».
+Міньйони / виклики див. «Виклики від вмінь». Перетворення див. «Перетворення від вмінь». Невидимість і зависання в повітрі див. «Невидимість, зависання та інші дрібниці вмінь», вміння, що беруть предмети чи гроші, — «Вивчення вмінь».
 
 Тести: `TestBuffSaveSkillhost` (квестовий баф 602 → баф 4697 на годину: 0x93, `PutRole`, повернення після 4000 с офлайн з тим самим залишком часу, баф, що скінчився, відкидається), `TestBuffDrop`, `TestSkillMoveSkillhost` (відскок лучника 448 переставляє гравця в gogs), `TestEquipSkillSkillhost` (предмет 2125 вчить вміння 1024: `player_extra_skill` при вдяганні, при заміні та під час входу), `TestBuffSkillhost` (воїн 60: вміння 16 дає собі баф 340 і він сам закінчується; 7, 8, 19 вішають бафи на монстра, іконки і печаті доходять до клієнтів, швидкість після кастів та сама, печать у стані гравця, квестовий баф через 0x15). `BUFF_SURVEY=1 … -run TestBuffSurveySkillhost` перебирає вміння 6 класів і пише, які бафи вони дають.
 
@@ -498,7 +498,7 @@ C2S `learn_skill` (50, `{u16 skill, u8 op, u8 flag}`, разом з команд
 - `GetPropertyAttack(i)` = `active_prop::GetPropDmg(i)` (шкода стихії 0..4), раніше 0;
 - `SendFightBubble`: `fight_bubble_notify` (202) `{i64 хто, u8 бульбашка}` цілі-гравцю, інакше самому гравцю.
 
-Лишились заглушками: `CreateMinors` / `VictimCreateMinors`, `CreateSubObject` і `SendTriggerSubobject`, `SetDart`, `SetOverWhelmingMode`, `SetDying`, `TryLeaveBindState`, команда й гільдія (`IsInTeam` = ні, тому `TeamEnchant` не викликається), табір, слуги, `GetSkillPlus` (кров), `SendClientSkillNotify` і `SendClientSkillAddon` (клієнт їх не знає).
+Лишились заглушками: `VictimCreateMinors` (`CreateMinors` див. «Виклики від вмінь»), `CreateSubObject` і `SendTriggerSubobject`, `SetDart`, `SetOverWhelmingMode`, `SetDying`, `TryLeaveBindState`, команда й гільдія (`IsInTeam` = ні, тому `TeamEnchant` не викликається), табір, слуги, `GetSkillPlus` (кров), `SendClientSkillNotify` і `SendClientSkillAddon` (клієнт їх не знає).
 
 Тести: `TestSneakSkillhost` (баф 52: зникнення для іншого, новий гравець поруч не бачить невидимого, рухи не йдуть, після кінця невидимості видно знову; баф 357: зависання іншим і в `state`), `TestNPCAIAggressive` (невидимого агресивний монстр не бере). `SNEAK_SURVEY=1 … -run TestSneakSurveySkillhost` пише, що шлють бафи з цими фільтрами.
 
@@ -520,3 +520,23 @@ C2S `learn_skill` (50, `{u16 skill, u8 op, u8 flag}`, разом з команд
 Не зроблено: зв'язка пари (`LeaveBindState`, на лінії її нема), `forbid_prof_skill` ніде не перевіряється (libskill його не питає), перетворення з колекції (`PlayerImpl::PlayerChangeShape` / `MutantSet`, окрема функція), `is_unsummon_pet` (слуг на лінії нема).
 
 Тести: `TestShapeSkillhost` (баф 249 → форма 4827: 38 собі й іншому, вміння форми, стан 2 і `idChanged` у `player_info`, злазить з маунта і не сідає; баф 250 повертає звичайний вигляд, вміння форми рівня 0, маунт знову можна). `SHAPE_SURVEY=1 … -run TestShapeSurveySkillhost` перебирає 55 бафів (більшість дає форму; 61, 472-474 у тесті ні).
+
+### Виклики від вмінь (2026-12-19, `internal/gogs/summon.go`, `skillhost/host.cpp`)
+
+libskill `Skill::CreateMinors` викликає `ObjectInterface::CreateMinors(pack, nullptr, atPos, pos, …)` з id `SUMMON_MONSTER_NPC_PACK_CONFIG`. Вміння гравців, що так роблять: 702 / 705 (руни танцівниці, пакети 8488 / 8492: один помічник 8487 / 8490 на 15 с, іде за господарем і б'є те, що б'є він, сам невразливий) і 1026 / 1028 (вміння форми бойової машини, 8039 / 8035: 1 і 4 агресивні 8037 / 8036 на 10 / 20 с рівня господаря). Решта з 94 вмінь із пакетами — вміння монстрів і слуг.
+
+skillhost шле gogs 0x99 `{i64 господар, u32 пакет, u8 у точці, vec точка}` (лише для гравців). gogs, як gs (`ObjectInterface::CreateMinors`, `SummonManager`, `MercenaryImpl`):
+- `num` одиниць; шаблон кожної — `MONSTER_NPC_PACK_CONFIG` `monster_npc_pack_id` (`generate_monster_from_package`: нічого, якщо Rand > `active_rate`, інакше вибір за ймовірностями);
+- місце: точка вміння, якщо `is_summon_to_specific_pos`, інакше місце господаря (`summon_range_type` 0) або коло радіуса `summon_range`; напрямок за `summon_direction_type`;
+- рівень: `level_mode` 0 — шаблону, 1 / 2 — господаря;
+- ліміт: `SUMMON_CATEGORY_CONFIG` `max_count[summon_category]` (усього 50); у повній категорії найстаріший зникає;
+- `npc_info` має стан 0x10000000000 з `idSummonedMaster`, `idSummonedTeam`, `idSummonedLeague`, `tidSummonPack`;
+- живе `exist_time` секунд, зникає (`object_disappear`, без трупа й відродження) і коли господар виходить з лінії чи переходить в інший світ. У gs `SummonManager::ClearAll` кличе лише `NPCImpl::Reborn`, тому смерть господаря їх не прибирає.
+
+skillhost: NPC з господарем на боці гравців (`isEnemy` / `isFriend`), ADD_NPC має хвіст `{i64 господар, u8 прапори}` (біт 0 `link_kill_to_master`: шкода і вбивство йдуть господареві — досвід, дроп, квести; біт 1 — `can_be_attack` 0 у `MONSTER_CONFIG`, його не можна бити).
+
+AI (`summonBeat` в кожному такті AI): ціль — перший живий зі списку агро (`follow_attack`: монстр, якого б'є господар, `SummonManager::NotifyStartAttack`; монстр, що б'є виклик), для агресивного шаблону ще найближчий монстр у `sight_range`; бій як у монстрів (переслідування, звичайна атака). Без цілі йде за господарем (2,5 м; далі 30 м — переноситься). Монстри відповідають викликам, яких можна бити. Атака 1036 бойової машини б'є десь через 8 с після початку (час libskill).
+
+Не зроблено: `summon_prop_inherit_mask` (властивості господаря), `master_cast_skill_on_summon`, окремий інтерфейс викликів, видимість лише господареві, виклики слуг (`summon_param_servant_id`), `VictimCreateMinors`.
+
+Тест: `TestSummonSkillhost` (танцівниця 60 кастує 702 на монстра: виклик 8487 на 13–15 с, стан і пакет 8488 у `npc_info`, б'є монстра господаря, зникає після часу; пакет 8039: 8037 рівня 60 сам знаходить монстра, монстр б'є його у відповідь, вихід господаря прибирає виклик).

@@ -266,6 +266,17 @@ void ObjectInterface::SetFloat(bool on) {
   o.i64(A->id.id).u8(2).u8(on ? 1 : 0);
   sendFrame(0x97, o);
 }
+// gs ObjectInterface::CreateMinors(pack, ...): the summons of a skill
+// (Skill::CreateMinors, SUMMON_MONSTER_NPC_PACK_CONFIG). gogs makes the NPCs
+// (0x99 {i64 master, u32 pack, u8 at pos, vec pos}); libskill gets no ids
+// back (its callers pass none). Players only: monsters do not cast these here.
+void ObjectInterface::CreateMinors(unsigned int pack, std::vector<long>* out, bool atPos, const Vector3& pos, float, float) {
+  if (!actor_ours(A) || A->npc || !pack) return;
+  Out o;
+  o.i64(A->id.id).u32(pack).u8(atPos ? 1 : 0).vec(pos);
+  sendFrame(0x99, o);
+  LOGV("skillhost: %lld summons pack %u\n", (long long)A->id.id, pack);
+}
 // gs: NPCImpl::GetDiversePrayTime for NPCs (i <= 3), else 0
 int ObjectInterface::GetDiversePrayTime(unsigned char i) const { return A->npc && i <= 3 ? A->pray[i] : 0; }
 // Aggro (gogs keeps the aggro lists). SkillInterface::BeAttacked (damage) and
@@ -459,14 +470,18 @@ static std::list<Pending> g_pending;
 // 0x10 friend NPC, 0x20 enemy NPC; pets, couple, master and specific NPC
 // (0x80, 0x100, 0x400, 0x200, 0x40) do not exist here. Enemy/friend is
 // ActiveObject::IsEnemyObject: never self, players vs monsters (no PvP yet).
+// Summons (NPCs with a master, gs MercenaryImpl: faction of the leader) are on
+// the players' side: they hit monsters, monsters hit them.
+static inline bool playerSide(const ActiveImpl* a) { return !a->npc || a->master != 0; }
 static bool isEnemy(ActiveImpl* att, ActiveImpl* t) {
-  if (t == att) return false;
-  if (!att->npc) return t->npc && t->monster;
-  return !t->npc;
+  if (t == att || (t->master && t->unhittable)) return false;
+  if (playerSide(att)) return t->npc && t->monster && !t->master;
+  if (!att->monster) return !t->npc;  // other NPCs: players only, as before
+  return playerSide(t);
 }
 static bool isFriend(ActiveImpl* att, ActiveImpl* t) {
   if (t == att) return false;
-  return att->npc == t->npc && !isEnemy(att, t);
+  return playerSide(att) == playerSide(t) && !isEnemy(att, t);
 }
 static bool dofilter(ActiveImpl* t, ActiveImpl* att, int affect) {
   if (!att) return false;
@@ -575,6 +590,7 @@ static void onKilled(ActiveImpl* npc);  // reward part below
 static void addHurt(ActiveImpl* t, const XID& att, int dmg) {
   if (!t->npc || dmg <= 0) return;
   ActiveImpl* a = find(att);
+  if (a && a->npc && a->master && a->killToMaster) a = findID(a->master);  // link_kill_to_master
   if (!a || a->npc) return;
   ActiveImpl::Hurt& h = t->hurt[a->id.id];
   h.dmg += dmg;
@@ -1160,6 +1176,12 @@ static void opAddNPC(In& in) {
   int64_t npcExp = 0;  // optional: i64 kill exp, u8 exp_mode (reward)
   int expMode = 0;
   if (in.off + 9 <= in.n) { npcExp = in.get<int64_t>(); expMode = in.get<uint8_t>(); }
+  if (in.off + 9 <= in.n) {  // summon: master, u8 bit 0 link_kill_to_master, bit 1 not attackable
+    a->master = in.get<int64_t>();
+    int f = in.get<uint8_t>();
+    a->killToMaster = f & 1;
+    a->unhittable = f & 2;
+  }
   *(float*)(a->prop + 4804) = 20.f;
   updateProps(a);
   a->hp() = hp > 0 ? std::min(hp, a->maxHP()) : a->maxHP();

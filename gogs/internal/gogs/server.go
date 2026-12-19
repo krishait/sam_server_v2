@@ -347,6 +347,7 @@ func (s *Server) leave(roleID int64) {
 	s.rewardLeave(roleID)
 	s.buffLeave(roleID)
 	s.skillLeave(roleID)
+	s.summonLeave(roleID) // summon.go
 	s.exchLeave(roleID)
 	s.instLeave(roleID)
 	s.taskLeave(roleID)

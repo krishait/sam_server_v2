@@ -97,10 +97,14 @@ func (s *Server) sealOf(id int64) uint64 {
 
 // npcState is the state flags of an NPC in npc_info: its seals. Caller holds n.mu.
 func npcState(o *NPC) uint64 {
+	v := o.cb.seal
 	if o.cb.shape != 0 {
-		return o.cb.seal | stateShape // shape.go
+		v |= stateShape // shape.go
 	}
-	return o.cb.seal
+	if o.sm != nil {
+		v |= stateSummon // summon.go
+	}
+	return v
 }
 
 // onBuffSave is skillhost event 0x93 {i64 role, u32 n, n bytes}.

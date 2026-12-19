@@ -64,9 +64,10 @@ type NPC struct {
 	AreaID  int32
 	cell    cellKey
 
-	mv npcMover  // npc_move.go: wandering around the spawn point
-	cb npcCombat // npc_combat.go: HP, death and respawn
-	ai *npcAI    // npc_ai.go: the fight, nil when idle
+	mv npcMover   // npc_move.go: wandering around the spawn point
+	cb npcCombat  // npc_combat.go: HP, death and respawn
+	ai *npcAI     // npc_ai.go: the fight, nil when idle
+	sm *npcSummon // summon.go: summoned by a player, nil for the others
 }
 
 type npcTmpl struct {
@@ -127,6 +128,8 @@ type npcSystem struct {
 	rnd      *rand.Rand
 	stop     chan struct{} // npc_move.go heartbeat
 	ext      *npcExt       // npc_policy.go: policies, scene data, aggro events
+
+	summonSeq int // summon.go: last summon index
 }
 
 // newNPCSystem reads gs.conf (and the line's extN.conf). It returns nil
@@ -477,6 +480,10 @@ func npcInfo(o *NPC) map[string]any {
 		"faction": o.Faction, "incombat": 0, "portrait_roleId": 0, "state": npcState(o)}
 	if o.cb.shape != 0 {
 		m["idChanged"] = uint16(o.cb.shape) // shape.go
+	}
+	if o.sm != nil { // summon.go
+		m["idSummonedMaster"], m["idSummonedTeam"], m["idSummonedLeague"] = o.sm.master, int64(0), int64(0)
+		m["tidSummonPack"] = o.sm.pack
 	}
 	return m
 }

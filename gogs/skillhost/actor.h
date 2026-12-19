@@ -57,6 +57,9 @@ struct ActiveImpl {
   int pray[4] = {};        // NPC: MONSTER_CONFIG diverse_pray_time (normal attack perform times)
   float body = 0;          // gs Object body size: NPC MONSTER_CONFIG size * strong factor, player 0
   bool dead = false;
+  int64_t master = 0;      // NPC: summoned by this player (gs MercenaryImpl leader), fights on its side
+  bool killToMaster = false;  // SUMMON_MONSTER_NPC_PACK_CONFIG link_kill_to_master: its damage counts for the master
+  bool unhittable = false;    // summon: MONSTER_CONFIG can_be_attack 0
   uint64_t combatUntil = 0;   // ms; gs combat timer: 10 heartbeats after a hit given or taken
   int sentHP = -1, sentMP = -1;  // last values sent to gogs
   alignas(16) unsigned char prop[4832];  // gs active_prop (ActiveImpl + 0x148)

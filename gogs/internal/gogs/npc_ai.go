@@ -188,9 +188,23 @@ func (s *Server) npcHurt(id, role int64, dmg int32) {
 // addAggro puts rage on a role; the first one starts the fight. Caller
 // holds n.mu.
 func (n *npcSystem) addAggro(o *NPC, role int64, rage int32, now time.Time) bool {
-	p := npcAIParamsOf(o.cb.raw)
-	if !p.attacks || o.cb.dead || isNPCID(role) {
+	if o.sm != nil { // summon.go: a monster hit the summon
+		if _, t := n.find(role); t != nil && t.sm == nil && !t.cb.dead && o.ai != nil && rage > 0 {
+			if _, ok := o.ai.aggro[role]; !ok {
+				o.ai.order = append(o.ai.order, role)
+			}
+			o.ai.aggro[role] += rage
+		}
 		return false
+	}
+	p := npcAIParamsOf(o.cb.raw)
+	if !p.attacks || o.cb.dead {
+		return false
+	}
+	if isNPCID(role) { // only an attackable summon (summon.go)
+		if _, t := n.find(role); t == nil || t.sm == nil || !t.sm.attackable {
+			return false
+		}
 	}
 	if rage <= 0 { // less rage (AggroList::AddRage, at least 1 stays)
 		if o.ai != nil {
@@ -238,8 +252,12 @@ func (s *Server) npcAggro(id, who int64, rage int32) {
 		n.ext.aggroEv.Store(true)
 	}
 	n.mu.Lock()
+	now := time.Now()
 	if _, o := n.find(id); o != nil {
-		n.addAggro(o, who, rage, time.Now())
+		n.addAggro(o, who, rage, now)
+		if !isNPCID(who) && rage > 0 && o.sm == nil {
+			n.summonFollowAggro(who, id, now) // summon.go
+		}
 	}
 	n.mu.Unlock()
 }
@@ -301,12 +319,13 @@ type npcAIPlayer struct {
 
 // npcAIOut is what one AI beat sends.
 type npcAIOut struct {
-	moves   map[int64][]npcMoveMsg // role -> object_move
-	pos     []*skillW              // POS (0x05) to skillhost
-	attacks [][2]int64             // npc, target (0x0A)
-	healed  []int64                // back home: full HP (0x09)
-	needReg []int64                // roles whose monsters must be registered first
-	casts   []npcCastReq           // policy skills (0x0B)
+	moves    map[int64][]npcMoveMsg // role -> object_move
+	pos      []*skillW              // POS (0x05) to skillhost
+	attacks  [][2]int64             // npc, target (0x0A)
+	healed   []int64                // back home: full HP (0x09)
+	needReg  []int64                // roles whose monsters must be registered first
+	casts    []npcCastReq           // policy skills (0x0B)
+	unsummon []int64                // summon.go: summons that go
 }
 
 // startNPCAI runs the fight beat until stop is closed.
@@ -363,6 +382,9 @@ func (s *Server) npcAIBeat() {
 	for _, r := range out.casts {
 		c.link.send(0x0B, (&skillW{}).i64(r.npc).i64(r.target).i32(r.skill).i32(r.level))
 	}
+	for _, id := range out.unsummon { // summon.go
+		s.npcRemove(id)
+	}
 	for role, msgs := range out.moves {
 		p := s.world.Get(role)
 		if p == nil {
@@ -393,10 +415,31 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 		}
 	}
 	needReg := map[int64]bool{}
+	masters := players
+	players = make(map[int64]npcAIPlayer, len(masters))
+	for k, v := range masters {
+		players[k] = v
+	}
+	n.summonTargets(players) // summon.go: monsters fight them like players
 	for _, w := range n.worlds {
 		for _, o := range w.npcs {
 			if o.cb.dead || o.cb.raw == nil {
-				o.ai = nil
+				if o.sm == nil {
+					o.ai = nil
+				}
+				continue
+			}
+			if o.sm != nil { // summon.go
+				before := [4]float32{o.X, o.Y, o.Z, float32(o.Dir)}
+				if msgs := n.summonBeat(w, o, masters, now, &out); len(msgs) > 0 {
+					for _, role := range watchers[o.ID] {
+						out.moves[role] = append(out.moves[role], msgs...)
+					}
+				}
+				if o.cb.reg && before != [4]float32{o.X, o.Y, o.Z, float32(o.Dir)} {
+					out.pos = append(out.pos, (&skillW{}).i64(o.ID).i32(o.World).f32(o.X).f32(o.Y).f32(o.Z).u8(o.Dir))
+					o.cb.world, o.cb.x, o.cb.y, o.cb.z, o.cb.dir = o.World, o.X, o.Y, o.Z, o.Dir
+				}
 				continue
 			}
 			pc := &aiCtx{w: w, o: o, players: players, now: now}

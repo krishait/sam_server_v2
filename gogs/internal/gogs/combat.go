@@ -500,6 +500,8 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onObjMode(r)
 	case 0x98: // shape.go: skill shape changed
 		s.onObjShape(r)
+	case 0x99: // summon.go: a skill summons NPCs
+		s.onSummon(r)
 	case 0x95: // learn.go: a skill learned (or refused)
 		s.onLearnResult(r)
 	case 0x96: // learn.go: the skills to keep
