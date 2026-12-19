@@ -192,6 +192,7 @@ func (s *Server) handleMountCmd(p *Player, name string, f gsproto.Obj) bool {
 	oper, _ := f.Int("oper")
 	m := s.mountOf(p)
 	dead := s.isDead(p)
+	forbid := s.shapeForbidsMount(p.RoleID)
 	s.mounts.mu.Lock()
 	var send bool
 	var id, lvl int32
@@ -206,7 +207,8 @@ func (s *Server) handleMountCmd(p *Player, name string, f gsproto.Obj) bool {
 		if t == 0 {
 			t = m.data.switch_
 		}
-		if l, ok := m.data.level(t); ok && t != 0 && !dead {
+		// PlayerImpl::IsForbidMount: not in a shape of type 1 (shape.go)
+		if l, ok := m.data.level(t); ok && t != 0 && !dead && !forbid {
 			m.id, m.level = t, l
 			id, lvl, send = t, l, true
 		}
@@ -217,9 +219,15 @@ func (s *Server) handleMountCmd(p *Player, name string, f gsproto.Obj) bool {
 	}
 	s.mounts.mu.Unlock()
 	s.count("mount." + map[bool]string{true: "ok", false: "refused"}[send || oper == 2])
-	if !send {
-		return true
+	if send {
+		s.sendMounting(p, id, lvl)
 	}
+	return true
+}
+
+// sendMounting: player_mounting to the player and everyone around, then the
+// properties with or without the mount speed.
+func (s *Server) sendMounting(p *Player, id, lvl int32) {
 	var typ int8
 	if id != 0 {
 		typ = 1
@@ -230,7 +238,20 @@ func (s *Server) handleMountCmd(p *Player, name string, f gsproto.Obj) bool {
 		s.sendCmd(o, "player_mounting", pkt)
 	}
 	s.mountResendProps(p) // mount_speed.go
-	return true
+}
+
+// mountOff gets the player off its mount (gs BuffMan::RemoveBuff of the
+// MountBuff, id 3), as a transformation from skills does.
+func (s *Server) mountOff(p *Player) {
+	m := s.mountOf(p)
+	s.mounts.mu.Lock()
+	was := m.id != 0
+	m.id, m.level = 0, 0
+	s.mounts.mu.Unlock()
+	if was {
+		s.count("mount.off_by_shape")
+		s.sendMounting(p, 0, 0)
+	}
 }
 
 func (s *Server) isDead(p *Player) bool {

@@ -50,6 +50,7 @@ type npcCombat struct {
 
 	atkRange float32 // npc_ai.go: normal attack range from skillhost
 	seal     uint64  // buff.go: silent / root / idle seals
+	shape    int32   // shape.go: skill shape
 }
 
 // spawnInfo keeps what the respawn needs. Caller holds n.mu.

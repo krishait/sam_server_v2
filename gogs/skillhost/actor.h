@@ -93,6 +93,10 @@ struct ActiveImpl {
   std::vector<unsigned char> buffSaved;  // last BuffMan::Save sent to gogs
   std::vector<unsigned char> skillSaved; // learn.cpp: last SkillInterface::Save gogs has
   bool sneak = false;         // ActiveImpl::IsSneakMode (players)
+  // transform.cpp: gs ActiveImpl::ChangeShape (Object shape, ActiveImpl + 0xf0 / 0xf4 / 0xf8)
+  int shape = 0, shapeType = 0;
+  bool shapeForbid = false;   // BODY_TRANSFORM_CONFIG forbid_prof_skill (IsShapeForbidProfSkill)
+  bool mutant = false;        // ActiveImpl + 0x10e: a MutantBuff is on
   float decayRatio = 0;       // buff decay (ActiveImpl + 0x2518..0x2524)
   int decayTime = 0, decayTimes = 0, decayTimeout = 0;
 

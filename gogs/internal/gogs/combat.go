@@ -60,6 +60,8 @@ type combatActor struct {
 	dir        uint8
 	seal       uint64 // buff.go: silent / root / idle seals
 	mode       uint64 // sneak.go: object state of sneak / float
+	shape      int32  // shape.go: skill shape (0 normal)
+	shapeType  int32  // shape.go: BODY_TRANSFORM_CONFIG transform_type
 }
 
 type combatSys struct {
@@ -496,6 +498,8 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onDrop(r)
 	case 0x97: // sneak.go: sneak / float on or off
 		s.onObjMode(r)
+	case 0x98: // shape.go: skill shape changed
+		s.onObjShape(r)
 	case 0x95: // learn.go: a skill learned (or refused)
 		s.onLearnResult(r)
 	case 0x96: // learn.go: the skills to keep

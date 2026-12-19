@@ -179,6 +179,7 @@ class ObjectInterface {
   int GetPropertyAttack(int i);
   void SendFightBubble(int64_t target, short bubble);
   void Sneak(bool on);
+  void Transform(int id);  // transform.cpp: ActiveImpl::SkillChangeShape
   void SetFloat(bool on);
 
   struct RegionEnchant1Param { Vector3 pos; float radius; size_t max_count; bool exclude_self; int affect_type; int enemy_faction; char force_attack; unsigned int world_id; char target_type; XID target; };

@@ -157,10 +157,9 @@ func TestSneakSkillhost(t *testing.T) {
 	// sneak ends (Invisible::UndoEffect -> Sneak(false)): shown again
 	all = nil
 	s.onObjMode(&skillR{b: (&skillW{}).i64(a.RoleID).u8(1).u8(0).b})
-	collect()
-	if !has(b.RoleID, "player_enter_slice", a.RoleID) || !has(c.RoleID, "player_enter_slice", a.RoleID) || !has(a.RoleID, "object_sneak", a.RoleID) {
-		t.Fatalf("after sneak: %+v", all)
-	}
+	waitPkt("b sees a again", b.RoleID, "player_enter_slice", a.RoleID)
+	waitPkt("c sees a", c.RoleID, "player_enter_slice", a.RoleID)
+	waitPkt("object_sneak off to a", a.RoleID, "object_sneak", a.RoleID)
 	if s.world.isSneak(a) || len(s.world.watchers(a)) != 2 {
 		t.Fatal("still sneaking")
 	}

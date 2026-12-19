@@ -458,7 +458,7 @@ gogs (`buff.go`): зберігає печаті актора; гравцю `self
 - рух від вмінь. `SkillMove` (ривки, відскоки): нове місце, `ClearNextSession`, `skill_move_notify` (47), якщо тип не 0x7f. `KnockBack`: dist метрів у напрямку from − pos, `skill_move_notify` тип 0, сесія на ms; NPC на цей час у бездії. skillhost шле gogs 0x94 `{i64 id, f32 x, y, z}`, gogs переставляє гравця у світі (з оновленням огляду) або NPC (висота з рельєфу). На відміну від gs, шлях не перевіряється трасуванням крізь рельєф;
 - видимі стани (`update_visual_state`) gs шле лише при зміні й при вході гравця у світ. Тому той, хто підійшов пізніше, їх не бачить, і в gogs так само.
 
-Не зроблено: міньйони / виклики (`CreateMinors`), перетворення (`Transform`). Невидимість і зависання в повітрі див. «Невидимість, зависання та інші дрібниці вмінь», вміння, що беруть предмети чи гроші, — «Вивчення вмінь».
+Не зроблено: міньйони / виклики (`CreateMinors`). Перетворення див. «Перетворення від вмінь». Невидимість і зависання в повітрі див. «Невидимість, зависання та інші дрібниці вмінь», вміння, що беруть предмети чи гроші, — «Вивчення вмінь».
 
 Тести: `TestBuffSaveSkillhost` (квестовий баф 602 → баф 4697 на годину: 0x93, `PutRole`, повернення після 4000 с офлайн з тим самим залишком часу, баф, що скінчився, відкидається), `TestBuffDrop`, `TestSkillMoveSkillhost` (відскок лучника 448 переставляє гравця в gogs), `TestEquipSkillSkillhost` (предмет 2125 вчить вміння 1024: `player_extra_skill` при вдяганні, при заміні та під час входу), `TestBuffSkillhost` (воїн 60: вміння 16 дає собі баф 340 і він сам закінчується; 7, 8, 19 вішають бафи на монстра, іконки і печаті доходять до клієнтів, швидкість після кастів та сама, печать у стані гравця, квестовий баф через 0x15). `BUFF_SURVEY=1 … -run TestBuffSurveySkillhost` перебирає вміння 6 класів і пише, які бафи вони дають.
 
@@ -498,6 +498,25 @@ C2S `learn_skill` (50, `{u16 skill, u8 op, u8 flag}`, разом з команд
 - `GetPropertyAttack(i)` = `active_prop::GetPropDmg(i)` (шкода стихії 0..4), раніше 0;
 - `SendFightBubble`: `fight_bubble_notify` (202) `{i64 хто, u8 бульбашка}` цілі-гравцю, інакше самому гравцю.
 
-Лишились заглушками: `Transform`, `CreateMinors` / `VictimCreateMinors`, `CreateSubObject` і `SendTriggerSubobject`, `SetDart`, `SetOverWhelmingMode`, `SetDying`, `TryLeaveBindState`, команда й гільдія (`IsInTeam` = ні, тому `TeamEnchant` не викликається), табір, слуги, `GetSkillPlus` (кров), `SendClientSkillNotify` і `SendClientSkillAddon` (клієнт їх не знає).
+Лишились заглушками: `CreateMinors` / `VictimCreateMinors`, `CreateSubObject` і `SendTriggerSubobject`, `SetDart`, `SetOverWhelmingMode`, `SetDying`, `TryLeaveBindState`, команда й гільдія (`IsInTeam` = ні, тому `TeamEnchant` не викликається), табір, слуги, `GetSkillPlus` (кров), `SendClientSkillNotify` і `SendClientSkillAddon` (клієнт їх не знає).
 
 Тести: `TestSneakSkillhost` (баф 52: зникнення для іншого, новий гравець поруч не бачить невидимого, рухи не йдуть, після кінця невидимості видно знову; баф 357: зависання іншим і в `state`), `TestNPCAIAggressive` (невидимого агресивний монстр не бере). `SNEAK_SURVEY=1 … -run TestSneakSurveySkillhost` пише, що шлють бафи з цими фільтрами.
+
+### Перетворення від вмінь (2026-12-19, `internal/gogs/shape.go`, `skillhost/transform.cpp`)
+
+55 бафів libskill мають `UESKILL::Morph`: `TakeEffect` викликає `ObjectInterface::Transform(id)`, `UndoEffect` — `Transform(0)`. У gs це `ActiveImpl::SkillChangeShape`:
+- `id` 0: `BuffMan::RemoveBuff(0x2c)`;
+- інакше `BODY_TRANSFORM_CONFIG` з цим id (нема — нічого), `RemoveBuff(3)` (маунт), `RemoveBuff(0x10)`, `RemoveBuff(0x2c)` і новий `MutantBuff` (id 0x2c, маска 0x1400000: заміняє старий, не зберігається, без часу).
+
+`MutantBuff` у gs працює з полями gs `ActiveImpl`, тому skillhost має свій з розкладкою gs `Buff` і vtable у порядку слотів gs (BuffMan кличе бафи за слотами); решта слотів як у gs `Buff` (`GetPileNum` 1, інші 0).
+- Вміння форми: `PlayerTemplate::GetSkillSet(addon_skill_macro)` — 3 вміння рівня `addon_normal_skill_level`, рунні `[4][6][5]` (перше з п'яти рівня `addon_rune_skill_level[i]`, інші 1) і два `passive_skills`.
+- `OnAttach`: `ChangeShape(id, transform_type, forbid_prof_skill)`, `InsertSkill(вміння, рівень, маска 4)` для кожного (клієнт отримує `player_extra_skill`), перерахунок властивостей.
+- `OnDetach`: `ChangeShape(0, 0, false)`, `RemoveSkill` для кожного (`player_extra_skill` рівня 0), перерахунок. libskill знімає лише вміння з маскою, власні вміння гравця лишаються. `SkillInterface::Save` маскових не пише.
+
+`ChangeShape` (gs `ActiveImpl::ChangeShape` + `Dispatcher::change_shape`): форма об'єкта = id, біт 2 у стані об'єкта, `object_change_shape` (38) `{i64 id, u32 форма}` йому й усім, хто його бачить. skillhost шле gogs 0x98 `{i64 id, i32 форма, i32 transform_type}`; gogs шле 38, а в `player_info` / `player_enter_slice` / `self_info` і `npc_info_list` / `npc_enter_slice` ставить стан 2 з `idChanged` = форма.
+
+Маунт: як у gs, гравець при перетворенні злазить з маунта (`player_mounting` 0 собі й іншим), а у формі з `transform_type` 1 сісти не може (`PlayerImpl::IsForbidMount`, відмова без повідомлення, як інші відмови маунта в gogs).
+
+Не зроблено: зв'язка пари (`LeaveBindState`, на лінії її нема), `forbid_prof_skill` ніде не перевіряється (libskill його не питає), перетворення з колекції (`PlayerImpl::PlayerChangeShape` / `MutantSet`, окрема функція), `is_unsummon_pet` (слуг на лінії нема).
+
+Тести: `TestShapeSkillhost` (баф 249 → форма 4827: 38 собі й іншому, вміння форми, стан 2 і `idChanged` у `player_info`, злазить з маунта і не сідає; баф 250 повертає звичайний вигляд, вміння форми рівня 0, маунт знову можна). `SHAPE_SURVEY=1 … -run TestShapeSurveySkillhost` перебирає 55 бафів (більшість дає форму; 61, 472-474 у тесті ні).
