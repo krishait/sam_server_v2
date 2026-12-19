@@ -49,6 +49,7 @@ func (s *Server) addAppearState(p *Player, st map[string]any) map[string]any {
 	v |= s.sealOf(p.RoleID) // buff.go
 	v |= s.modeOf(p.RoleID) // sneak.go
 	v = addShapeState(st, v, s.shapeOf(p.RoleID))
+	v |= s.teamBits(p.RoleID) // team.go
 	if info := p.info; info != nil {
 		if info.LeagueId != 0 {
 			v |= stateLeague

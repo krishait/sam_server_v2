@@ -115,6 +115,8 @@ type Server struct {
 	exchOnce sync.Once
 	inst     *instState // instance.go
 	instOnce sync.Once
+	team     *teamState // team.go
+	teamOnce sync.Once
 }
 
 // New makes a line; Start connects it.
@@ -162,6 +164,7 @@ func (s *Server) Start() {
 func (s *Server) Close() {
 	s.stopNPCMoves()
 	s.stopTaskBeat() // task.go
+	s.stopTeamBeat() // team.go
 	s.combat.close()
 	for _, g := range s.gates {
 		g.close()
@@ -266,7 +269,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		}
 	case uproto.TypeKeepAlive:
 	default:
-		if !s.onInstanceCtrl(typeID, payload) { // instance.go
+		if !s.onInstanceCtrl(typeID, payload) && !s.onTeamCtrl(typeID, payload) { // instance.go, team.go
 			s.count(fmt.Sprintf("ctrl.%d", typeID))
 		}
 	}
@@ -317,6 +320,7 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	if p.Level == 0 {
 		p.Level = 1
 	}
+	s.teamLogin(p.RoleID, m.TeamID) // team.go
 	s.world.add(p)
 	re.Gender, re.Prof, re.Branch, re.Level = p.Gender, p.Prof, d.Branch, p.Level
 	re.LeagueID, re.LeagueJoinTime = info.LeagueId, info.LeagueJoinTime
@@ -348,6 +352,7 @@ func (s *Server) leave(roleID int64) {
 	s.buffLeave(roleID)
 	s.skillLeave(roleID)
 	s.summonLeave(roleID) // summon.go
+	s.teamLeave(roleID)   // team.go
 	s.exchLeave(roleID)
 	s.instLeave(roleID)
 	s.taskLeave(roleID)
@@ -561,6 +566,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.refreshNPCs(p)
 		s.sendWorldStatus(p) // entry.go: the client creates its HUD on this
 		s.combatEnter(p)
+		s.teamEnter(p) // team.go
 	}
 	id := binary.LittleEndian.Uint16(m.Data)
 	msg := s.spec.Decode(gsproto.C2S, m.Data)
@@ -596,7 +602,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

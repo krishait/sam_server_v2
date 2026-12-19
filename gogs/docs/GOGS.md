@@ -498,7 +498,7 @@ C2S `learn_skill` (50, `{u16 skill, u8 op, u8 flag}`, разом з команд
 - `GetPropertyAttack(i)` = `active_prop::GetPropDmg(i)` (шкода стихії 0..4), раніше 0;
 - `SendFightBubble`: `fight_bubble_notify` (202) `{i64 хто, u8 бульбашка}` цілі-гравцю, інакше самому гравцю.
 
-Лишились заглушками: `VictimCreateMinors` (`CreateMinors` див. «Виклики від вмінь»), `CreateSubObject` і `SendTriggerSubobject`, `SetDart`, `SetOverWhelmingMode`, `SetDying`, `TryLeaveBindState`, команда й гільдія (`IsInTeam` = ні, тому `TeamEnchant` не викликається), табір, слуги, `GetSkillPlus` (кров), `SendClientSkillNotify` і `SendClientSkillAddon` (клієнт їх не знає).
+Лишились заглушками: `VictimCreateMinors` (`CreateMinors` див. «Виклики від вмінь»), `CreateSubObject` і `SendTriggerSubobject`, `SetDart`, `SetOverWhelmingMode`, `SetDying`, `TryLeaveBindState`, гільдія (команду див. «Команди: етап 1»), `IsInTeamInstance`, табір, слуги, `GetSkillPlus` (кров), `SendClientSkillNotify` і `SendClientSkillAddon` (клієнт їх не знає).
 
 Тести: `TestSneakSkillhost` (баф 52: зникнення для іншого, новий гравець поруч не бачить невидимого, рухи не йдуть, після кінця невидимості видно знову; баф 357: зависання іншим і в `state`), `TestNPCAIAggressive` (невидимого агресивний монстр не бере). `SNEAK_SURVEY=1 … -run TestSneakSurveySkillhost` пише, що шлють бафи з цими фільтрами.
 
@@ -540,3 +540,16 @@ AI (`summonBeat` в кожному такті AI): ціль — перший ж�
 Не зроблено: `summon_prop_inherit_mask` (властивості господаря), `master_cast_skill_on_summon`, окремий інтерфейс викликів, видимість лише господареві, виклики слуг (`summon_param_servant_id`), `VictimCreateMinors`.
 
 Тест: `TestSummonSkillhost` (танцівниця 60 кастує 702 на монстра: виклик 8487 на 13–15 с, стан і пакет 8488 у `npc_info`, б'є монстра господаря, зникає після часу; пакет 8039: 8037 рівня 60 сам знаходить монстра, монстр б'є його у відповідь, вихід господаря прибирає виклик).
+
+### Команди: етап 1, команда на лінії (2026-12-19, `internal/gogs/team.go`)
+
+Саму команду (запрошення, заявки, вихід, лідер, список у клієнті) веде ctrl (`net_v2/internal/ctrl/team_manager.go`). gs на кожній лінії робить свою частину, і тепер gogs теж:
+- ctrl шле всім лініям `TeamStatus` (615 `{team, leader, role, type, status, size, extra}`): 0 створення, 1 вступ, 2 вихід, 3 розпуск, 4 новий лідер (gs `team_status` → `TeamManager::PlayerJoinTeam` / `PlayerLeaveTeam` / `DisbandTeam` / `ChangeLeader`). `PlayerLogin.TeamID` дає команду ролі, що входить на лінію;
+- стан об'єкта 0x10000 у команді, 0x20000 лідер (у `self_info`, `player_info`, `player_enter_slice`), а коли одне з двох змінюється, `player_in_team` (112 `{id, u8 у команді + лідер}`) самому гравцю й тим, хто поруч (gs `player_team::HandleTeamManOperationMsg`);
+- раз на секунду (gs `player_team::OnHeartbeat` → `TeamManager::OnPlayerSyncData`) `GTeamMemberInfo` (621) до ctrl, але лише коли член команди щойно вступив або змінились його дані: бій (10 с після удару), HP, MP, max HP/MP, світ (шаблон карти), позиція. ctrl передає їх членам команди, тож оживають смужки й місця в панелі команди. Рівень втоми й PK тут 0;
+- `team_get_teammate_pos` (C2S 47, до 4 id) → `teammate_pos` (113 `{team, id, pos, світ}`) для членів команди на цій лінії (світ інстансу — його id);
+- libskill: `IsInTeam` і `TeamEnchant` (gs `PlayerImpl::SendMsgToTeam`). skillhost op 0x17 `{i64 role, i64 team}` дає команду гравця. Вміння з перформом `P_SelfBall` і типом дії 3 (сам і команда: 71, 262, 331, 710–712, 739, 769–771, 810, 856, 862) або 2 (лише команда) накладають ефект на членів команди в тому ж світі в радіусі (у gs `TranslateAttack`, потім `player_team::SendMessage` / `SendAllMessage`). Без команди тип 3 діє лише на себе, тип 2 нічого не робить. `dofilter` тепер знає біт 2 (союзник по команді), а `FillAttackMsg` пише `team_id`.
+
+Не зроблено (наступні етапи): спільний досвід і дроп команди (`NPCImpl::DispatchExp` за командою, `team_share_drop`, `GTeamPickup`), командні квести (функції команди в libtask), командні інстанси (`IsInTeamInstance`, `GInstanceTeamInfo`, виганяння не-членів).
+
+Тести: `TestTeamSkillhost` (два гравці в команді, третій поруч поза нею: біти стану, `player_in_team` при вступі, зміні лідера й розпуску, `GTeamMemberInfo` при вступі і після руху, але не без змін, `teammate_pos`, вміння 769 дає баф 4763 / 4764 (іконки 668 / 669) лідеру й союзнику, але не третьому). `TEAM_SURVEY=1 GOGS_SKILLHOST_V=1 … -run TestTeamSurveySkillhost -v` перебирає вміння й показує, які йдуть на команду.

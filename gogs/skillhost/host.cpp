@@ -434,6 +434,7 @@ void ObjectInterface::FillAttackMsg(const XID&, AttackMSG& m) {
   m.ainfo.level = A->level();
   m.ainfo.aggro_attacker = A->id;
   m.ainfo.master = XID();
+  m.ainfo.team_id = A->npc ? 0 : A->team;
   m.ainfo.pos = A->pos;
   m.ainfo.dir = A->dir;
   m.target_faction = 1;  // GetEnemyFaction(): who may be hit is decided in deliver()
@@ -483,9 +484,14 @@ static bool isFriend(ActiveImpl* att, ActiveImpl* t) {
   if (t == att) return false;
   return playerSide(att) == playerSide(t) && !isEnemy(att, t);
 }
+// teammates: players of the same team (gs PlayerImpl::IsMember)
+static inline bool isTeammate(const ActiveImpl* a, const ActiveImpl* t) {
+  return a != t && !a->npc && !t->npc && a->team != 0 && a->team == t->team;
+}
 static bool dofilter(ActiveImpl* t, ActiveImpl* att, int affect) {
   if (!att) return false;
   if ((affect & 1) && t == att) return true;
+  if ((affect & 2) && isTeammate(att, t)) return true;
   if (!t->npc) {
     if ((affect & 8) && isEnemy(att, t)) return true;
     if ((affect & 4) && isFriend(att, t)) return true;
@@ -535,6 +541,33 @@ void ObjectInterface::Enchant(const XID& target, AttackMSG& m, int delay) {
 static float dist2(const Vector3& a, const Vector3& b) {
   float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
   return dx * dx + dy * dy + dz * dz;
+}
+
+// ObjectInterface::IsInTeam / TeamEnchant (gs PlayerImpl::SendMsgToTeam):
+// libskill P_SelfBall gives a team skill (affect teammates only: excludeSelf,
+// self and teammates: not) to the members within range. gs: TranslateAttack,
+// then player_team::SendMessage (others) / SendAllMessage (self too); a
+// member gets it when it is on this line, in the same world and within range
+// (noRange: wherever it is on the line).
+bool ObjectInterface::IsInTeam() { return !A->npc && A->team != 0; }
+void ObjectInterface::TeamEnchant(AttackMSG& m, float range, bool excludeSelf, bool noRange) {
+  ActiveImpl* att = A;
+  if (att->npc || !att->team) return;
+  buffs_translate_send(att, XID(), m);  // PlayerImpl::TranslateAttack(XID(-1))
+  float r2 = range * range;
+  std::vector<ActiveImpl*> to;
+  for (auto& kv : g_actors) {
+    ActiveImpl* t = kv.second;
+    if (t->npc || t->team != att->team || t->dead) continue;
+    if (t == att) {
+      if (!excludeSelf) to.push_back(t);
+      continue;
+    }
+    if (!noRange && (t->world != att->world || dist2(t->pos, att->pos) > r2)) continue;
+    to.push_back(t);
+  }
+  LOGV("skillhost: %lld TeamEnchant skill %u -> %zu members\n", (long long)att->id.id, m.skill_id, to.size());
+  for (auto t : to) deliver(att->id.id, att->pos, t, m);
 }
 
 template <class F>
@@ -1391,6 +1424,14 @@ static void handle(uint8_t op, In& in) {
         r.items.push_back({tid, count});
       }
       if (!in.bad && g_inited) learn_run(r);
+      break;
+    }
+    case 0x17: {  // team: {i64 role, i64 team id (0: none)} (gs team_status -> player_team)
+      int64_t id = in.get<int64_t>(), team = in.get<int64_t>();
+      ActiveImpl* a = findID(id);
+      if (in.bad || !a || a->npc) break;
+      a->team = team;
+      LOGV("skillhost: player %lld team %lld\n", (long long)id, (long long)team);
       break;
     }
     case 0x15: {  // a buff like the quest award DeliverBuff (tests, GM): {i64 role, u16 skill buff id}

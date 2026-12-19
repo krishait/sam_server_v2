@@ -58,10 +58,11 @@ type combatActor struct {
 	world      int32 // last position sent (NPCs)
 	x, y, z    float32
 	dir        uint8
-	seal       uint64 // buff.go: silent / root / idle seals
-	mode       uint64 // sneak.go: object state of sneak / float
-	shape      int32  // shape.go: skill shape (0 normal)
-	shapeType  int32  // shape.go: BODY_TRANSFORM_CONFIG transform_type
+	seal       uint64    // buff.go: silent / root / idle seals
+	mode       uint64    // sneak.go: object state of sneak / float
+	shape      int32     // shape.go: skill shape (0 normal)
+	shapeType  int32     // shape.go: BODY_TRANSFORM_CONFIG transform_type
+	combatAt   time.Time // team.go: last hit given or taken (gs combat timer)
 }
 
 type combatSys struct {
@@ -184,6 +185,9 @@ func (c *combatSys) addPlayer(p *Player) {
 	c.s.buffTail(p, w)   // buff.go
 	c.s.branchTail(p, w) // learn.go
 	c.link.send(0x02, w)
+	if t := c.s.teamOf(p.RoleID); t != 0 { // team.go: skillhost op 0x17
+		c.link.send(0x17, (&skillW{}).i64(p.RoleID).i64(t))
+	}
 	c.s.taskLoad(p) // task.go: the quests after the actor
 }
 
@@ -437,6 +441,15 @@ func (c *combatSys) onEvent(e skillEvent) {
 				dmg = a.hp - hp
 			}
 			a.hp, a.maxHP, a.known = hp, maxHP, true
+		}
+		if attacker != 0 && attacker != id { // gs SetCombatStateWhileAttack / WhileBeAttack
+			now := time.Now()
+			if a != nil {
+				a.combatAt = now
+			}
+			if b := c.actors[attacker]; b != nil {
+				b.combatAt = now
+			}
 		}
 		c.mu.Unlock()
 		s.onHP(id)
