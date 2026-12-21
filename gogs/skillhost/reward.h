@@ -39,12 +39,13 @@ struct Drop {
 // DropMananger::GenerateRewardForPlayer for one player (no team, no league,
 // no fatigue or anti-wallow, not an instance): PlayerItemMatter (monster drop
 // tables, then ItemMatterFromConfig) and PlayerMoneyMatter.
-void rw_drop(int monsterTid, int ownerLevel, int ownerProf, Drop& out);
+void rw_drop(int monsterTid, int ownerLevel, int ownerProf, int difficulty, bool teamInst, Drop& out);
 
 // DropMananger::GenerateRewardForTeam for the members in reach
 // (Team::CollectDispatchList): the drop of each member that gets one.
 struct TeamMember { int64_t id; int level, prof; };
-void rw_team_drop(int monsterTid, int npcLevel, bool unique, const std::vector<TeamMember>& members,
+void rw_team_drop(int monsterTid, int npcLevel, bool unique, int difficulty, bool teamInst,
+                  const std::vector<TeamMember>& members,
                   std::map<int64_t, Drop>& out);
 
 // MineMatterImpl::PlayerGatherMine: the items of a mine's drop tables.

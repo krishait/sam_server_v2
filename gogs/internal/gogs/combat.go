@@ -175,11 +175,12 @@ func (c *combatSys) ensureWorldMap(worldKey int32) {
 	}
 	c.worldMaps[worldKey] = mapTid
 	c.mu.Unlock()
-	typ := int32(0)
+	typ, diff := int32(0), int32(0)
 	if inst := c.s.instOfKey(worldKey); inst != nil {
-		typ = inst.t.typ
+		typ, diff = inst.t.typ, inst.t.difficulty
 	}
-	c.link.send(0x18, (&skillW{}).i32(worldKey).i32(mapTid).u8(uint8(typ))) // u8: World::GetInstanceType
+	// u8 World::GetInstanceType, u8 GetInstanceDifficulty (drop tables)
+	c.link.send(0x18, (&skillW{}).i32(worldKey).i32(mapTid).u8(uint8(typ)).u8(uint8(diff)))
 }
 
 // forgetWorldMap: the instance copy is closed, its key may be used again.

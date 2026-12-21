@@ -166,23 +166,24 @@ bool rw_unique_world(int worldTid) {  // World::IsUniqueWorld: type 1
   return it != g_worldConf.end() && it->second.type == 1;
 }
 
-void rw_drop(int monsterTid, int ownerLevel, int ownerProf, Drop& out) {
+void rw_drop(int monsterTid, int ownerLevel, int ownerProf, int difficulty, bool teamInst, Drop& out) {
   if (!reward_ready()) return;
   void* dm = items_dataman();
   // GenerateRewardForPlayer: drop punishment is set to 1.0; fatigue drop ratio 1.0
-  // (RandUniform() <= 1.0 always); not an instance (difficulty 0); no map owner.
+  // (RandUniform() <= 1.0 always); difficulty 0 outside instances, teamInst: a type 1
+  // instance; no map owner.
   float bind = BindAdjust(0);  // task activity 0
   DropInfo l[kDropMax];
   memset(l, 0, sizeof l);
-  int n = GenFromMonster(dm, monsterTid, bind, l, kDropMax, (unsigned char)ownerProf, 0.f, 1.f, 0, false, 1.f);
+  int n = GenFromMonster(dm, monsterTid, bind, l, kDropMax, (unsigned char)ownerProf, 0.f, 1.f, difficulty, teamInst, 1.f);
   if (n > 0) makeItems(l, n, out);
   memset(l, 0, sizeof l);  // ItemMatterFromConfig
-  n = GenFromConfig(dm, (unsigned)monsterTid, bind, ownerLevel, l, kDropMax, (unsigned char)ownerProf, 0.f, 1.f, 0, false, 1.f);
+  n = GenFromConfig(dm, (unsigned)monsterTid, bind, ownerLevel, l, kDropMax, (unsigned char)ownerProf, 0.f, 1.f, difficulty, teamInst, 1.f);
   if (n > 0) makeItems(l, n, out);
   // PlayerMoneyMatter (fatigue money ratio 1.0)
   long money[kDropMax];
   unsigned long m = 0;
-  if (GenMoney(dm, (unsigned)monsterTid, money, kDropMax, m, 1.f, 0, 1))
+  if (GenMoney(dm, (unsigned)monsterTid, money, kDropMax, m, 1.f, difficulty, 1))
     for (unsigned long i = 0; i < m && i < (unsigned long)kDropMax; i++)
       if (money[i] > 0) out.money.push_back(money[i]);
   out.moneyDelay = (unsigned char)g_cfg[0x4c / 4];  // MoneyMatterImpl _pickup_delay_sec
@@ -226,7 +227,8 @@ bool rw_gen_item(int tid, int count, bool bind, int expire, ItemRec& out) {
 // its profession limit allows; otherwise each member's own drop with its
 // profession), DropTeamMemberItemMatter (ItemMatterFromConfig for each member)
 // and TeamMoneyMatter (each member's money, generated for the team size).
-void rw_team_drop(int monsterTid, int npcLevel, bool unique, const std::vector<TeamMember>& m,
+void rw_team_drop(int monsterTid, int npcLevel, bool unique, int difficulty, bool teamInst,
+                  const std::vector<TeamMember>& m,
                   std::map<int64_t, Drop>& out) {
   if (!reward_ready() || m.empty()) return;
   void* dm = items_dataman();
@@ -241,7 +243,7 @@ void rw_team_drop(int monsterTid, int npcLevel, bool unique, const std::vector<T
   if (unique) {
     // the lowest task activity (all 0 here), at least 100
     memset(l, 0, sizeof l);
-    int n = GenFromMonster(dm, monsterTid, BindAdjust(100), l, kDropMax, 0, 0.f, punish, 0, false, 1.f);
+    int n = GenFromMonster(dm, monsterTid, BindAdjust(100), l, kDropMax, 0, 0.f, punish, difficulty, false, 1.f);
     for (int i = 0; i < n && i < kDropMax; i++) {
       if (l[i].tid <= 0) continue;
       // ItemMatterImpl::InitOwner(ids, profs, n): the members the item's
@@ -258,13 +260,13 @@ void rw_team_drop(int monsterTid, int npcLevel, bool unique, const std::vector<T
   } else {
     for (auto& x : m) {
       memset(l, 0, sizeof l);
-      int n = GenFromMonster(dm, monsterTid, BindAdjust(0), l, kDropMax, (unsigned char)x.prof, 0.f, punish, 0, false, 1.f);
+      int n = GenFromMonster(dm, monsterTid, BindAdjust(0), l, kDropMax, (unsigned char)x.prof, 0.f, punish, difficulty, teamInst, 1.f);
       if (n > 0) makeItems(l, n, out[x.id]);
     }
   }
   for (auto& x : m) {
     memset(l, 0, sizeof l);
-    int n = GenFromConfig(dm, (unsigned)monsterTid, BindAdjust(0), x.level, l, kDropMax, (unsigned char)x.prof, 0.f, 1.f, 0, false, 1.f);
+    int n = GenFromConfig(dm, (unsigned)monsterTid, BindAdjust(0), x.level, l, kDropMax, (unsigned char)x.prof, 0.f, 1.f, difficulty, teamInst, 1.f);
     if (n > 0) makeItems(l, n, out[x.id]);
   }
   int moneyDelay = (unsigned char)g_cfg[0x4c / 4];  // as rw_drop
@@ -272,7 +274,7 @@ void rw_team_drop(int monsterTid, int npcLevel, bool unique, const std::vector<T
   for (auto& x : m) {
     long money[kDropMax];
     unsigned long k = 0;
-    if (GenMoney(dm, (unsigned)monsterTid, money, kDropMax, k, 1.f, 0, (int)m.size()))
+    if (GenMoney(dm, (unsigned)monsterTid, money, kDropMax, k, 1.f, difficulty, (int)m.size()))
       for (unsigned long i = 0; i < k && i < (unsigned long)kDropMax; i++)
         if (money[i] > 0) out[x.id].money.push_back(money[i]);
   }

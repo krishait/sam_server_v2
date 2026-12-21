@@ -1062,6 +1062,8 @@ static void onKilled(ActiveImpl* npc) {
   // members within reach counts; the exp goes to the members within reach
   // (DropMananger::DispatchExp, team exp msg 0x16)
   int mapTid = world_map_tid(npc->world);  // an instance copy has its own world key
+  int difficulty = world_instance_difficulty(npc->world);
+  bool teamInst = world_instance_type(npc->world) == 1;
   float share = rw_team_share_distance(mapTid), r2 = share * share;
   std::map<int64_t, std::vector<ActiveImpl*>> reach;
   for (auto& t : teams) {
@@ -1110,7 +1112,7 @@ static void onKilled(ActiveImpl* npc) {
     std::vector<TeamMember> tm;
     for (ActiveImpl* p : reach[ownerTeam]) tm.push_back(TeamMember{p->id.id, p->level(), p->prof()});
     std::map<int64_t, Drop> drops;
-    rw_team_drop(npc->tid, npc->level(), rw_unique_world(mapTid), tm, drops);
+    rw_team_drop(npc->tid, npc->level(), rw_unique_world(mapTid), difficulty, teamInst, tm, drops);
     for (auto& kv : drops) {
       ActiveImpl* p = findID(kv.first);
       if (p && (!kv.second.money.empty() || !kv.second.items.empty())) sendDrop(npc, p, kv.second);
@@ -1122,7 +1124,8 @@ static void onKilled(ActiveImpl* npc) {
   // NPCImpl::DropReward -> DropMananger::GenerateRewardForPlayer
   if (!owner) return;
   Drop d;
-  rw_drop(npc->tid, hurt[owner->id.id].level ? hurt[owner->id.id].level : owner->level(), owner->prof(), d);
+  rw_drop(npc->tid, hurt[owner->id.id].level ? hurt[owner->id.id].level : owner->level(), owner->prof(),
+          difficulty, teamInst, d);
   if (!d.money.empty() || !d.items.empty()) sendDrop(npc, owner, d);
   LOGV("skillhost: npc %lld tid %d drops %zu money, %zu items for %lld\n", (long long)npc->id.id, npc->tid, d.money.size(),
        d.items.size(), (long long)owner->id.id);
@@ -1560,10 +1563,11 @@ static void handle(uint8_t op, In& in) {
       LOGV("skillhost: player %lld team %lld\n", (long long)id, (long long)team);
       break;
     }
-    case 0x18: {  // instance worldKey -> mapTid mapping for terrain/collision lookup, u8 instance type (newer gogs)
+    case 0x18: {  // instance worldKey -> mapTid mapping for terrain/collision lookup, u8 instance type, u8 difficulty (newer gogs)
       int worldKey = in.get<int32_t>(), mapTid = in.get<int32_t>();
       int type = in.n - in.off >= 1 ? in.get<uint8_t>() : 0;
-      if (!in.bad) world_set_map_tid(worldKey, mapTid, type);
+      int diff = in.n - in.off >= 1 ? in.get<uint8_t>() : 0;
+      if (!in.bad) world_set_map_tid(worldKey, mapTid, type, diff);
       break;
     }
     case 0x19: {  // stop_charge: {i64 role, u16 skill_id} (PlayerImpl::CmdStopCharge)

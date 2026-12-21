@@ -485,6 +485,32 @@ func TestInstanceLocal(t *testing.T) {
 		t.Fatalf("first enter % x", fe)
 	}
 
+	// the connection is lost: the instance waits, ctrl sends the player back
+	// into it (login type 0x12) to the place where it was
+	s.world.mu.Lock()
+	p.X, p.Y, p.Z, p.Dir = lre.X+3, lre.Y, lre.Z+2, 77
+	s.world.mu.Unlock()
+	s.instStashHandoff(p) // no DB here
+	fc.send(uproto.TypePlayerOffline, &uproto.PlayerOffline{Roleid: role})
+	fc.want(uproto.TypePlayerOfflineRe)
+	time.Sleep(2500 * time.Millisecond)
+	if s.instOfKey(inst.key) != inst || inst.status != instStatusOpen {
+		t.Fatal("the instance did not wait for the lost player")
+	}
+	entered := lre
+	fc.send(uproto.TypePlayerLogin, &uproto.PlayerLogin{Roleid: role, LineID: cfg.LineID, LoginType: loginResumeSingle, WorldTid: int32(en.InstanceID)})
+	if err := lre.Decode(gnet.NewReader(fc.want(uproto.TypePlayerLoginRe))); err != nil {
+		t.Fatal(err)
+	}
+	if lre.Result != 0 || lre.WorldTid != 101 || lre.X != entered.X+3 || lre.Z != entered.Z+2 {
+		t.Fatalf("login after the lost connection %+v, was at %+v", lre, entered)
+	}
+	p = s.world.Get(role)
+	if at := s.savePlace(p); p.WorldTid != inst.key || p.Dir != 77 || at.world != 2 || at.x != 10 || at.z != 20 {
+		t.Fatalf("back in: %+v, save place %+v", p, at)
+	}
+	s.world.markReady(p)
+
 	// the win monster dies: result 2, leave countdown
 	s.instPlayerHurt(role, inst.key, 500)
 	s.instNPCDied(inst.key, uint32(inst.t.winTid))
@@ -514,6 +540,9 @@ func TestInstanceLocal(t *testing.T) {
 	if err := il.Decode(gnet.NewReader(fc.want(uproto.TypeInstanceLeave))); err != nil || il.Roleid != role || il.InstanceID != en.InstanceID {
 		t.Fatalf("leave %+v %v", il, err)
 	}
+	if il.TargetLineID != cfg.LineID || il.WorldTid != 2 || il.Posx != 10 || il.Posz != 20 { // ctrl lost the way back
+		t.Fatalf("way out after a new login %+v", il)
+	}
 	// ctrl takes the player back (reason 11, login type 11 at the kept place)
 	fc.send(uproto.TypePlayerChangeLine, &uproto.PlayerChangeLine{Roleid: role, LineID: cfg.LineID, Reason: 11})
 	fc.want(uproto.TypePlayerChangeLineRe)
@@ -526,6 +555,10 @@ func TestInstanceLocal(t *testing.T) {
 		t.Fatalf("back: %+v, times %d, grade %d", p, s.instLimitOf(p).get(63), s.instGradeOf(p, 63))
 	}
 	waitFor(t, "instance closed", func() bool { return s.Stats()["instance.closed"] == 1 })
+	var ds uproto.InstanceDestroy
+	if err := ds.Decode(gnet.NewReader(fc.want(uproto.TypeInstanceDestroy))); err != nil || ds.InstanceID != en.InstanceID || ds.LineID != cfg.LineID {
+		t.Fatalf("destroy %+v %v", ds, err)
+	}
 	s.npcs.mu.Lock()
 	gone := s.npcs.worlds[inst.key] == nil && s.npcs.insts[inst.key] == nil
 	s.npcs.mu.Unlock()

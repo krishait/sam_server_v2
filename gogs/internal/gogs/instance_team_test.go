@@ -170,7 +170,8 @@ func TestTeamInstanceLocal(t *testing.T) {
 	n.mu.Lock()
 	mobs := 0
 	for _, o := range n.worlds[inst.key].npcs {
-		base := n.tmpl(o.TID, !o.Service).hp
+		mt, _ := n.instMob(n.worlds[inst.key], o.TID, n.tmpl(o.TID, o.Service), nil)
+		base := mt.hp
 		if want := int32(float32(base) * tm.ratios[2].hp); o.MaxHP != want {
 			t.Errorf("monster %d: max HP %d, want %d * %g", o.TID, o.MaxHP, base, tm.ratios[2].hp)
 		}

@@ -122,6 +122,11 @@ type instTempl struct {
 	awards                     [3]instAward
 	first                      instAward   // first grade 3
 	ratios                     [5]mobRatio // by member count - 1 (type 1), else [0]
+	openType                   int32       // instance_time.go
+	open                       []instOpenSlot
+	difficulty                 int32
+	levelMode, level           int32 // npc_level.go
+	resume                     bool  // back into it after a lost connection (instance_resume.go)
 }
 
 // mobRatio is what InstanceManager::InitWorld sets on the world for its
@@ -167,6 +172,9 @@ func (s *Server) instTemplOf(tid int32) *instTempl {
 			t.ratios[i] = mobRatio{f(0x16c), f(0x180), f(0x194), f(0x1a8)}
 		}
 	}
+	t.openType, t.open = instOpenTimes(len(r.Raw), g)
+	t.difficulty, t.levelMode, t.level = g(0xc), g(0x10), g(0x1c)
+	t.resume = len(r.Raw) >= 0x16c && g(0x168) != 0
 	for i := 0; i < 2; i++ {
 		t.premise[i] = [2]int32{g(0x94 + 8*i), g(0x98 + 8*i)}
 		t.conds[i] = [2]int32{g(0xb0 + 8*i), g(0xb4 + 8*i)}
@@ -213,11 +221,12 @@ type instWorld struct {
 	graded  bool                  // the grade of the finish was given (instance_grade.go)
 
 	// instance_team.go
-	team      int64          // the team it was made for (0: a player alone)
-	orig      map[int64]bool // original players: only they may enter a team instance
-	left      map[int64]bool // gs 0x510: who left it by themselves
-	empty     int            // seconds without players
-	closeTold bool           // ctrl was told that the team's instance is closed
+	team      int64           // the team it was made for (0: a player alone)
+	orig      map[int64]bool  // original players: only they may enter a team instance
+	left      map[int64]bool  // gs 0x510: who left it by themselves
+	empty     int             // seconds without players
+	closeTold bool            // ctrl was told that the team's instance is closed
+	last      map[int64]place // instance_resume.go: where the connection was lost
 	stop      chan struct{}
 }
 
@@ -231,8 +240,9 @@ type instPlayer struct {
 	first    bool  // first enter of the role (instance_first_enter)
 	enterErr int32 // CheckFirstEnterCondition failed: told at get_all_data, then out
 	told     bool
-	noTeam   int // seconds out of the instance's team (instance_team.go)
-	teamKick int // seconds to the kick for that (0 none)
+	noTeam   int  // seconds out of the instance's team (instance_team.go)
+	teamKick int  // seconds to the kick for that (0 none)
+	resumed  bool // logged in into it: ctrl does not know the way back
 }
 
 type instHandoff struct {
@@ -436,6 +446,9 @@ func (s *Server) requestCreateInstance(p *Player, tid int32) {
 			return
 		}
 		code = s.instCheck(p, t, false)
+		if code == 0 && !t.isOpen(instNow()) {
+			code = errInstClosedTime
+		}
 	}
 	if code != 0 {
 		s.count("instance.refused")
@@ -478,7 +491,7 @@ func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Pl
 		timeout: int(t.lastSecs), opened: time.Now(),
 		entered: map[int64]bool{}, pending: map[int64]place{}, players: map[int64]*instPlayer{},
 		dying: map[int64]int{}, damage: map[int64]int64{}, stop: make(chan struct{}),
-		team: team, orig: map[int64]bool{}, left: map[int64]bool{}}
+		team: team, orig: map[int64]bool{}, left: map[int64]bool{}, last: map[int64]place{}}
 	for _, m := range members {
 		v := s.world.snap(m)
 		inst.pending[m.RoleID] = place{v.WorldTid, v.X, v.Y, v.Z, v.Dir}
@@ -490,7 +503,7 @@ func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Pl
 	n := s.npcs
 	n.mu.Lock()
 	n.insts[key] = &npcInstWorld{mapTid: t.mapTid, ctrl: t.ctrl, bornTid: t.bornTid, rebornTid: t.rebornTid,
-		ratio: t.mobRatio(len(members))}
+		ratio: t.mobRatio(len(members)), level: s.instLevel(t, members), difficulty: t.difficulty}
 	w := n.world(key) // InitWorld: spawn now, the born place comes from the markers
 	entry := w.inst != nil && w.inst.hasEntry
 	n.mu.Unlock()
@@ -503,7 +516,7 @@ func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Pl
 	s.instTeamInfo(inst, teamInstOpen) // instance_team.go: OnCreate, before the members move
 	s.instCreateResult(p, 0, t.id)
 	for i, m := range members {
-		if err := s.ctrl.send(uproto.TypeInstanceEnter, &uproto.InstanceEnter{Roleid: m.RoleID, LineID: s.cfg.LineID,
+		if err := s.ctrl.send(uproto.TypeInstanceEnter, &uproto.InstanceEnter{Roleid: m.RoleID, TeamID: team, LineID: s.cfg.LineID,
 			InstanceID: inst.id, TID: t.id}); err != nil {
 			log.Printf("gogs: instance %d: InstanceEnter: %v", inst.id, err)
 			if i == 0 {
@@ -581,11 +594,12 @@ func (s *Server) instRebornPos(key int32, x, z float32) (float32, float32, float
 
 // instLogin places a role logging in with an instance as its world (login
 // type 10). ok false: no such instance any more, the caller uses the DB place.
-func (s *Server) instLogin(p *Player, instID uint32) bool {
+func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64) bool {
+	resume := instResumeLogin(loginType) // instance_resume.go
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.byID[instID]
-	if inst == nil || inst.status >= instStatusClosing {
+	if inst == nil || inst.status >= instStatusClosing || (resume && !inst.mayResume(p.RoleID, team)) {
 		st.mu.Unlock()
 		return false
 	}
@@ -595,7 +609,9 @@ func (s *Server) instLogin(p *Player, instID uint32) bool {
 		d := &p.info.Detail
 		back = place{d.WorldTid, d.Posx, d.Posy, d.Posz, d.Dir}
 	}
-	pl := &instPlayer{back: back, kick: -1, first: !inst.entered[p.RoleID]}
+	pl := &instPlayer{back: back, kick: -1, first: !inst.entered[p.RoleID], resumed: resume}
+	at, hasAt := inst.last[p.RoleID]
+	delete(inst.last, p.RoleID)
 	inst.players[p.RoleID] = pl
 	if pl.enterErr = inst.teamEnterErr(p.RoleID); pl.enterErr != 0 { // instance_team.go
 		pl.first = false
@@ -609,6 +625,9 @@ func (s *Server) instLogin(p *Player, instID uint32) bool {
 	st.mu.Unlock()
 	p.WorldTid = inst.key
 	p.X, p.Y, p.Z, p.Dir = s.instEntry(inst)
+	if resume && hasAt {
+		p.X, p.Y, p.Z, p.Dir = at.x, at.y, at.z, at.dir
+	}
 	if pl.first {
 		code := s.instFirstEnter(p, inst)
 		st.mu.Lock()
@@ -789,7 +808,7 @@ func (s *Server) instTick(inst *instWorld) {
 	case instStatusClosing:
 		inst.timeout--
 	}
-	// empty: a personal instance closes once those who entered are gone
+	// empty: the instance closes some time after those who entered are gone
 	if len(inst.players) > 0 {
 		inst.empty = 0
 	}
@@ -798,11 +817,7 @@ func (s *Server) instTick(inst *instWorld) {
 	} else if inst.status <= instStatusFinish && len(inst.players) == 0 {
 		switch {
 		case len(inst.entered) > 0 && len(inst.pending) == 0:
-			if inst.status == instStatusOpen {
-				inst.result = instResultEmpty
-			}
-			inst.readyClose()
-			inst.timeout = 0
+			inst.personalEmpty() // instance_resume.go
 		case len(inst.entered) == 0:
 			inst.noEntry++
 			if inst.noEntry >= instNoEntrySecs {
@@ -915,8 +930,9 @@ func (inst *instWorld) readyClose() {
 func (s *Server) instKickout(p *Player, inst *instWorld, reason int32) {
 	s.invSend(p, newPkt(s2cInstLeaveTime).i32(0).i32(reason))
 	if s.ctrl != nil {
-		_ = s.ctrl.send(uproto.TypeInstanceLeave, &uproto.InstanceLeave{Roleid: p.RoleID, LineID: s.cfg.LineID,
-			InstanceID: inst.id})
+		m := &uproto.InstanceLeave{Roleid: p.RoleID, LineID: s.cfg.LineID, InstanceID: inst.id}
+		s.instWayBack(p.RoleID, inst, m) // instance_resume.go
+		_ = s.ctrl.send(uproto.TypeInstanceLeave, m)
 	}
 	s.count("instance.leave")
 }
@@ -963,6 +979,9 @@ func (s *Server) instClose(inst *instWorld) {
 	st.mu.Unlock()
 	if tellClosed {
 		s.instTeamInfo(inst, teamInstClosed)
+	}
+	if s.ctrl != nil { // nobody is sent back into it
+		_ = s.ctrl.send(uproto.TypeInstanceDestroy, &uproto.InstanceDestroy{LineID: s.cfg.LineID, InstanceID: inst.id})
 	}
 	var ids []int64
 	if n := s.npcs; n != nil {

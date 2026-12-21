@@ -81,7 +81,14 @@ func TestMineSkillhost(t *testing.T) {
 	for _, m := range st.matters {
 		if m.mine != nil && m.world == world {
 			n++
-			if mine == nil || (m.mine.t.drop != [4]uint32{} && mine.mine.t.drop == [4]uint32{}) {
+			// one with a drop, then the quickest: waitFor gives it 5 s
+			if mine == nil {
+				mine = m
+			} else if a, b := m.mine.t.drop != [4]uint32{}, mine.mine.t.drop != [4]uint32{}; a != b {
+				if a {
+					mine = m
+				}
+			} else if m.mine.t.timeMax < mine.mine.t.timeMax {
 				mine = m
 			}
 		}

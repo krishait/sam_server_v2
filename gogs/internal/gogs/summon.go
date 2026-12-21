@@ -187,6 +187,7 @@ func (s *Server) onSummon(r *skillR) {
 		if !t.ok || err != nil {
 			continue
 		}
+		t, raw := n.instMob(w, tid, t, mr.Raw) // npc_level.go
 		// SummonManager::TestSummonUnit
 		mine := n.summonsOf(master)
 		inCat := 0
@@ -247,7 +248,7 @@ func (s *Server) onSummon(r *skillR) {
 		o.cell = cellKey{world: w.tid, cx: int32(math.Floor(float64(x / n.radius))), cz: int32(math.Floor(float64(z / n.radius)))}
 		n.initMover(o, t, onTerrain, 0)
 		o.mv.on = false
-		o.cb = npcCombat{hp: o.MaxHP, raw: mr.Raw, tmpl: t, corpse: time.Second}
+		o.cb = npcCombat{hp: o.MaxHP, raw: raw, tmpl: t, corpse: time.Second}
 		ap := npcAIParamsOf(mr.Raw)
 		canHit, _ := mr.Int("can_be_attack")
 		sm := &npcSummon{master: master, pack: pack, category: cfg.category, born: now, followAttack: cfg.followAttack,

@@ -110,6 +110,9 @@ type npcInstWorld struct {
 	hasEntry  bool
 	reborn    [][3]float32
 	ratio     mobRatio // damage, defense, HP, BP of its monsters (instance.go)
+
+	level, difficulty int32 // npc_level.go
+	mobs              map[uint32]*instMob
 }
 
 // mobHP is the max HP of a monster in this world (NPCSpawner::CreateMobBase:
@@ -123,21 +126,22 @@ func (w *npcWorld) mobHP(hp int32) int32 {
 
 // npcSystem holds the map data and the NPCs of the loaded worlds.
 type npcSystem struct {
-	mu       sync.Mutex
-	radius   float32
-	root     string           // map folders (gs.conf [WorldConfig] root_path)
-	paths    map[int32]string // world tid -> folder name
-	objName  string
-	hmName   string
-	elems    *gamedata.Elements
-	disabled map[int32]bool // controller cids switched off for this line
-	tmpls    map[uint32]npcTmpl
-	worlds   map[int32]*npcWorld
-	insts    map[int32]*npcInstWorld  // instance.go: instance key -> its map
-	seen     map[int64]map[int64]bool // role -> NPC ids the client has
-	rnd      *rand.Rand
-	stop     chan struct{} // npc_move.go heartbeat
-	ext      *npcExt       // npc_policy.go: policies, scene data, aggro events
+	mu        sync.Mutex
+	radius    float32
+	root      string           // map folders (gs.conf [WorldConfig] root_path)
+	paths     map[int32]string // world tid -> folder name
+	objName   string
+	hmName    string
+	elems     *gamedata.Elements
+	disabled  map[int32]bool // controller cids switched off for this line
+	tmpls     map[uint32]npcTmpl
+	mobLevels []byte // npc_level.go: COMMON_MONSTER_CONFIG
+	worlds    map[int32]*npcWorld
+	insts     map[int32]*npcInstWorld  // instance.go: instance key -> its map
+	seen      map[int64]map[int64]bool // role -> NPC ids the client has
+	rnd       *rand.Rand
+	stop      chan struct{} // npc_move.go heartbeat
+	ext       *npcExt       // npc_policy.go: policies, scene data, aggro events
 
 	summonSeq int // summon.go: last summon index
 }
@@ -347,6 +351,9 @@ func (n *npcSystem) spawnAll(w *npcWorld, g *gamedata.ObjGen) {
 		dir := dirByte(a.Dir)
 		for _, gen := range a.Gens {
 			t := n.tmpl(gen.TID, kind == 2)
+			if kind != 2 {
+				t, _ = n.instMob(w, gen.TID, t, nil) // npc_level.go
+			}
 			if !t.ok {
 				w.skipped["no template"]++
 				continue
@@ -365,6 +372,10 @@ func (n *npcSystem) spawnAll(w *npcWorld, g *gamedata.ObjGen) {
 				npc.cell = cellKey{world: w.tid, cx: int32(math.Floor(float64(x / n.radius))), cz: int32(math.Floor(float64(z / n.radius)))}
 				n.initMover(npc, t, onTerrain, gen.OffsetTerrain) // npc_move.go
 				npc.cb = n.spawnInfo(&a, gen, t, index)           // npc_combat.go
+				if npc.cb.raw != nil {
+					_, npc.cb.raw = n.instMob(w, gen.TID, t, npc.cb.raw)
+					npc.cb.hp = npc.MaxHP // with the HP ratio of the instance
+				}
 				w.npcs[npc.ID] = npc
 				w.cells[npc.cell] = append(w.cells[npc.cell], npc)
 			}

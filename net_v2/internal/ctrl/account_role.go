@@ -1243,6 +1243,9 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 	if msg.TeamID == 0 && s.teams != nil {
 		msg.TeamID = s.teams.TeamIDOf(msg.Roleid)
 	}
+	if line := s.resumeInstanceLogin(&msg); line > 0 { // instance_resume.go
+		lineID = line
+	}
 
 	s.roles.SetPending(&PendingLogin{
 		RoleID:        msg.Roleid,

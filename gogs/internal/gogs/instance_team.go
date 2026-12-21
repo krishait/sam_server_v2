@@ -194,6 +194,11 @@ func (s *Server) createTeamInstance(p *Player, t *instTempl) {
 		}
 		return
 	}
+	if !t.isOpen(instNow()) { // instance_time.go: told to the leader only
+		s.count("instance.refused")
+		s.instCreateResult(p, errInstClosedTime, t.id)
+		return
+	}
 	if s.cfg.InstancesViaGS {
 		s.requestCreateViaGS(p, t.id, team, members)
 		return

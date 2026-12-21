@@ -38,6 +38,7 @@ type Server struct {
 	roles      *RoleInfoManager
 	worlds     *WorldManager
 	insts      *InstanceManager
+	resumeTpl  resumeTemplates // instance_resume.go
 	leagues    *LeagueManager
 	tops       *IntimeTopManager
 	pvpLadder  *PvpLadderManager

@@ -251,6 +251,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		if m.Decode(gnet.NewReader(payload)) == nil {
 			s.count("ctrl.PlayerOffline")
 			go func() {
+				s.instDrop(m.Roleid, false) // instance_resume.go
 				s.leave(m.Roleid)
 				_ = s.ctrl.send(uproto.TypePlayerOfflineRe, &uproto.PlayerOfflineRe{Roleid: m.Roleid, Reason: m.Reason})
 			}()
@@ -259,7 +260,10 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		var m uproto.PlayerLogout
 		if m.Decode(gnet.NewReader(payload)) == nil {
 			s.count("ctrl.PlayerLogout")
-			go s.leave(m.Roleid)
+			go func() {
+				s.instDrop(m.Roleid, true)
+				s.leave(m.Roleid)
+			}()
 		}
 	case uproto.TypePlayerChangeLine: // changeline.go
 		var m uproto.PlayerChangeLine
@@ -278,6 +282,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	re := &uproto.PlayerLoginRe{Roleid: m.Roleid, SrcLineID: s.cfg.LineID, UclientSid: m.UclientSid, GateID: m.GateID, Flag: m.Flag}
 	if s.world.Get(m.Roleid) != nil {
+		s.instDrop(m.Roleid, false)
 		s.leave(m.Roleid) // relogin: drop (and save) the old copy before the role is read
 	}
 	info := s.instTakeHandoff(m.Roleid) // instance.go: a switch into this line keeps the role
@@ -302,8 +307,8 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 		WorldTid: d.WorldTid, X: d.Posx, Y: d.Posy, Z: d.Posz, Dir: d.Dir}
 	var from string // changeline.go: DB place for login type 0, ctrl's otherwise
 	p.WorldTid, p.X, p.Y, p.Z, from = loginPlace(d, m)
-	if m.LoginType == instLoginType { // instance.go: the world is an instance id
-		if s.instLogin(p, uint32(m.WorldTid)) {
+	if m.LoginType == instLoginType || instResumeLogin(m.LoginType) { // instance.go: the world is an instance id
+		if s.instLogin(p, uint32(m.WorldTid), m.LoginType, m.TeamID) {
 			from = "instance"
 		} else {
 			p.WorldTid, p.X, p.Y, p.Z, from = d.WorldTid, d.Posx, d.Posy, d.Posz, "db, instance gone"

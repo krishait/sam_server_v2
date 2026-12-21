@@ -204,6 +204,7 @@ type InstanceManager struct {
 	templates map[int32]uproto.InstanceOpenInfo
 	tidLines  map[int32][]int32
 	active    map[uint32]*activeInstance
+	resume    map[int64]resumeInstance // role -> instance to go back into (instance_resume.go)
 }
 
 func newInstanceManager() *InstanceManager {
@@ -211,6 +212,7 @@ func newInstanceManager() *InstanceManager {
 		templates: make(map[int32]uproto.InstanceOpenInfo),
 		tidLines:  make(map[int32][]int32),
 		active:    make(map[uint32]*activeInstance),
+		resume:    make(map[int64]resumeInstance),
 	}
 }
 
@@ -249,6 +251,11 @@ func (im *InstanceManager) RemoveLine(lineID int32) {
 	for instID, inst := range im.active {
 		if inst.lineID == lineID {
 			delete(im.active, instID)
+		}
+	}
+	for role, r := range im.resume {
+		if r.line == lineID {
+			delete(im.resume, role)
 		}
 	}
 	im.mu.Unlock()
@@ -299,6 +306,11 @@ func (im *InstanceManager) GetActive(instID uint32) (*activeInstance, bool) {
 func (im *InstanceManager) RemoveActive(instID uint32) {
 	im.mu.Lock()
 	delete(im.active, instID)
+	for role, r := range im.resume {
+		if r.inst == instID {
+			delete(im.resume, role)
+		}
+	}
 	im.mu.Unlock()
 }
 
@@ -807,6 +819,9 @@ func (s *Server) handleInstanceEnter(p *PeerConn, body []byte) {
 		return
 	}
 	log.Printf("ctrl[inst] enter role=%d tid=%d inst=%d -> line=%d", msg.Roleid, msg.TID, msg.InstanceID, targetLine)
+	if msg.InstanceID >= gogsInstanceBase { // instance_resume.go
+		s.insts.noteResume(msg.Roleid, resumeInstance{inst: msg.InstanceID, tid: msg.TID, line: targetLine, team: msg.TeamID})
+	}
 	sendToCurLine(uproto.TypePlayerChangeLine, &uproto.PlayerChangeLine{
 		Roleid:     msg.Roleid,
 		UclientSid: uclientSID,
@@ -828,6 +843,7 @@ func (s *Server) handleInstanceLeave(p *PeerConn, body []byte) {
 			return
 		}
 	}
+	s.insts.dropResume(msg.Roleid, msg.InstanceID) // instance_resume.go
 	online, hasOnline := s.roles.GetOnline(msg.Roleid)
 	var curLineID int32
 	var uclientSID uint32

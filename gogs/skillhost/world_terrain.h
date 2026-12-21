@@ -8,8 +8,9 @@
 bool world_init(const std::string& gsDir);
 
 // Maps an instance world key to its template map tid (for lazy loading).
-void world_set_map_tid(int worldKey, int mapTid, int instanceType = 0);
+void world_set_map_tid(int worldKey, int mapTid, int instanceType = 0, int difficulty = 0);
 int world_instance_type(int worldKey);  // gs World::GetInstanceType; 0 outside instances
+int world_instance_difficulty(int worldKey);  // gs World::GetInstanceDifficulty; 0 outside instances
 int world_map_tid(int worldKey);  // the key itself when it is not an instance copy
 
 // Clears dynamic worldKey -> mapTid mappings (called when gogs disconnects).
