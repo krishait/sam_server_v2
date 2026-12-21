@@ -79,9 +79,9 @@ struct ActiveImpl {
   EquipCtx* eq = nullptr;  // player: gs equipment (items.cpp), nullptr without the gs item system
 
   // NPC: experience (NPCTemplate::BuildBaseProp basic exp, from gogs), exp_mode
-  // and the damage list (NPCImpl::AddHurtEntry: player -> damage, level).
+  // and the damage list (NPCImpl::AddHurtEntry: player -> damage, level, team).
   int expMode = 0;
-  struct Hurt { int64_t dmg = 0; int level = 0; };
+  struct Hurt { int64_t dmg = 0; int level = 0; int64_t team = 0; };
   std::map<int64_t, Hurt> hurt;
 
   // buffs.cpp: gs BuffMan (ActiveImpl + 0x1438), BuffNotifier (+0x40),

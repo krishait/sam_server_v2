@@ -261,6 +261,8 @@ void world_set_map_tid(int worldKey, int mapTid) {
   if (worldKey > 0 && mapTid > 0) g_worldKeyToTid[worldKey] = mapTid;
 }
 
+int world_map_tid(int worldKey) { return resolveMapTid(worldKey); }
+
 void world_clear_maps() {
   g_worldKeyToTid.clear();
 }

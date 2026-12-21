@@ -60,6 +60,7 @@ enum TaskEv {
   TEV_USE_ITEM = 13,      // u8 where, u16 index, u32 tid, u32 chosen task, u8 n, n x u32 tasks: TaskDiceItem use
   TEV_FINISH_INSTANCE = 14,  // u32 tid, u32 grade, u8 random, i64 exp, u8 n, n x {i32 repu id, i32 delta},
                              // u8 m, m x {u32 item, u32 count}: InstancePlayerImpl::DoInstanceGradeAward
+  TEV_TEAM_KILL = 15,     // u32 tid, u32 level: OnTaskTeamKillMonster (team exp of a kill)
 };
 
 // Actions (skillhost -> gogs, in 0x90 {i64 role, u16 n, actions}).

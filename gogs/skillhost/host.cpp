@@ -652,6 +652,7 @@ static void addHurt(ActiveImpl* t, const XID& att, int dmg) {
   ActiveImpl::Hurt& h = t->hurt[a->id.id];
   h.dmg += dmg;
   h.level = a->level();
+  h.team = a->team;  // hurt_entry team id: team damage goes together
 }
 
 static void die(ActiveImpl* t, const XID& killer) {
@@ -1001,29 +1002,49 @@ static void opMineDrop(In& in) {
   sendFrame(0x8E, o);
 }
 
+// Team::CollectDispatchList: the members of a team on the NPC's world within
+// team_share_distance of it, not dead.
+static std::vector<ActiveImpl*> teamInReach(ActiveImpl* npc, int64_t team, float r2) {
+  std::vector<ActiveImpl*> out;
+  for (auto& kv : g_actors) {
+    ActiveImpl* p = kv.second;
+    if (p->npc || p->team != team || p->dead || p->world != npc->world) continue;
+    if (dist2(p->pos, npc->pos) <= r2) out.push_back(p);
+  }
+  return out;
+}
+
 static void onKilled(ActiveImpl* npc) {
   if (npc->hurt.empty()) return;
   std::map<int64_t, ActiveImpl::Hurt> hurt;
   hurt.swap(npc->hurt);  // ClearDamageList
   if (!reward_ready()) return;
-  // NPCImpl::DispatchExp: share by damage over max(total, max HP); the top
-  // damage owns the drop
-  int64_t total = 0, top = -1;
-  ActiveImpl* owner = nullptr;
+  // NPCImpl::DispatchExp: share by damage over max(total, max HP); the damage of
+  // a team's members makes one entry; the largest entry (a player or a team)
+  // owns the drop
+  int64_t total = 0, top = -1, ownerTeam = 0;
+  std::map<int64_t, int64_t> teams;  // team -> damage of its members
   for (auto& kv : hurt) {
     total += kv.second.dmg;
+    if (kv.second.team) teams[kv.second.team] += kv.second.dmg;
+  }
+  ActiveImpl* owner = nullptr;
+  for (auto& kv : hurt) {
+    if (kv.second.team) continue;
     ActiveImpl* p = findID(kv.first);
     if (p && !p->npc && kv.second.dmg > top) { top = kv.second.dmg; owner = p; }
   }
+  for (auto& kv : teams)
+    if (kv.second > top) { top = kv.second; owner = nullptr; ownerTeam = kv.first; }
   if (total < npc->maxHP()) total = npc->maxHP();
   double ratio = 1.0 / (double)total;
   int64_t npcExp = npc->exp() > 0 ? npc->exp() : 0;
   for (auto& kv : hurt) {
+    if (kv.second.team) continue;
     ActiveImpl* p = findID(kv.first);
     if (!p || p->npc || p->world != npc->world) continue;
     int64_t e = npc->expMode == 2 ? npcExp : (int64_t)(npcExp * ratio * kv.second.dmg + 0.5);
-    float dx = p->pos.x - npc->pos.x, dy = p->pos.y - npc->pos.y, dz = p->pos.z - npc->pos.z;
-    if (dx * dx + dy * dy + dz * dz > 3600.f) continue;  // PlayerImpl::MessageHandler MSG_EXP: 60 m
+    if (dist2(p->pos, npc->pos) > 3600.f) continue;  // PlayerImpl::MessageHandler MSG_EXP: 60 m
     // PlayerImpl::ReceiveExp(msg_exp_t): level punishment or the task exp factor
     if (npc->expMode == 2) e = (int64_t)(e * rw_task_exp_factor(p->level()) / 100.0f + 0.5f);
     else e = (int64_t)(e * rw_exp_punishment(p->level() - npc->level()) + 0.5f);
@@ -1031,13 +1052,66 @@ static void onKilled(ActiveImpl* npc) {
          (long long)npc->id.id, (long long)kv.second.dmg, (long long)total);
     incExp(p, e, npc->pos);
   }
-  // PlayerImpl MSG handler -> OnTaskKillMonster(tid, level) for the owner of the kill
+  // a team entry: TeamManager -> DropMananger::ReceiveExp. The damage of its
+  // members within reach counts; the exp goes to the members within reach
+  // (DropMananger::DispatchExp, team exp msg 0x16)
+  int mapTid = world_map_tid(npc->world);  // an instance copy has its own world key
+  float share = rw_team_share_distance(mapTid), r2 = share * share;
+  std::map<int64_t, std::vector<ActiveImpl*>> reach;
+  for (auto& t : teams) {
+    std::vector<ActiveImpl*>& mem = reach[t.first] = teamInReach(npc, t.first, r2);
+    int64_t inDmg = 0;
+    for (auto& kv : hurt) {
+      if (kv.second.team != t.first) continue;
+      ActiveImpl* p = findID(kv.first);
+      if (p && !p->npc && p->world == npc->world && dist2(p->pos, npc->pos) <= r2) inDmg += kv.second.dmg;
+    }
+    if (inDmg <= 0 || mem.empty()) continue;
+    float exp = (float)npcExp;
+    if (inDmg < total && npc->expMode != 2) exp = (float)(int)(exp * ((float)inDmg / (float)total) + 0.5f);
+    int n = (int)mem.size();
+    int64_t each;
+    if (npc->expMode == 1) each = (int)(exp * rw_team_exp_adjust(n) + 0.5f);
+    else if (npc->expMode == 2) each = (int64_t)exp;
+    else each = (int)(exp * rw_team_exp_adjust(n) / (float)n + 0.5f);
+    for (ActiveImpl* p : mem) {
+      // PlayerImpl::MessageHandler team exp: the task exp factor or the level
+      // punishment (no rounding here), then OnTaskTeamKillMonster
+      int64_t e = each;
+      if (npc->expMode == 2) e = (int64_t)(e * rw_task_exp_factor(p->level()) / 100.0f + 0.5f);
+      else e = (int64_t)(e * rw_exp_punishment(p->level() - npc->level()));
+      LOGV("skillhost: team %lld member %lld gets %lld exp for %lld (%d members, team dmg %lld of %lld, npc exp %lld mode %d, adjust %g)\n",
+           (long long)t.first, (long long)p->id.id, (long long)e, (long long)npc->id.id, n, (long long)inDmg,
+           (long long)total, (long long)npcExp, npc->expMode, rw_team_exp_adjust(n));
+      incExp(p, e, npc->pos);
+      if (npc->monster && npc->level() > 0 && tasks_has(p->id.id)) {
+        uint32_t args[2] = {(uint32_t)npc->tid, (uint32_t)npc->level()};
+        tasks_event_last(p->id.id, TEV_TEAM_KILL, (const unsigned char*)args, sizeof args);
+      }
+    }
+  }
+  // NPCImpl::OnDeath msg 0x29 -> OnTaskKillMonster(tid, level) for a player owner
   if (owner && npc->monster && tasks_has(owner->id.id)) {
     uint32_t args[2] = {(uint32_t)npc->tid, (uint32_t)npc->level()};
     tasks_event_last(owner->id.id, TEV_KILL, (const unsigned char*)args, sizeof args);
   }
+  if (!npc->monster) return;
+  if (ownerTeam) {
+    // NPCImpl::DropReward to the team -> DropMananger::GenerateRewardForTeam
+    std::vector<TeamMember> tm;
+    for (ActiveImpl* p : reach[ownerTeam]) tm.push_back(TeamMember{p->id.id, p->level(), p->prof()});
+    std::map<int64_t, Drop> drops;
+    rw_team_drop(npc->tid, npc->level(), rw_unique_world(mapTid), tm, drops);
+    for (auto& kv : drops) {
+      ActiveImpl* p = findID(kv.first);
+      if (p && (!kv.second.money.empty() || !kv.second.items.empty())) sendDrop(npc, p, kv.second);
+      LOGV("skillhost: npc %lld tid %d drops %zu money, %zu items for team %lld member %lld\n", (long long)npc->id.id,
+           npc->tid, kv.second.money.size(), kv.second.items.size(), (long long)ownerTeam, (long long)kv.first);
+    }
+    return;
+  }
   // NPCImpl::DropReward -> DropMananger::GenerateRewardForPlayer
-  if (!owner || !npc->monster) return;
+  if (!owner) return;
   Drop d;
   rw_drop(npc->tid, hurt[owner->id.id].level ? hurt[owner->id.id].level : owner->level(), owner->prof(), d);
   if (!d.money.empty() || !d.items.empty()) sendDrop(npc, owner, d);
@@ -1656,6 +1730,7 @@ int main(int argc, char** argv) {
     // gs item system from the folder of gs (gs.conf, config/): equipment properties
     if (!items_init(gsDir)) LOGI("skillhost: no gs item system, equipment gives no properties\n");
     else {
+      rw_load_worlds(gsDir + "/gs.conf");
       subobj_init();
       if (!noTasks && !tasks_init(gsDir)) LOGI("skillhost: no quests\n");
     }

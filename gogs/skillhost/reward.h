@@ -3,6 +3,8 @@
 // drop generation (itemdataman, ItemManager) called in the gs image, so a kill
 // gives what it gives in gs. Needs the gs item system (items.h).
 #include <cstdint>
+#include <map>
+#include <string>
 #include <vector>
 #include "items.h"
 
@@ -15,6 +17,13 @@ int rw_max_open_level();                // PlayerTemplate::GetMaxOpenLevel
 int rw_level_limit();                   // g_config.level_limit (0: none)
 float rw_exp_punishment(int levelDiff); // PlayerTemplate::GetExpPunishment(player - monster)
 float rw_task_exp_factor(int level);    // PlayerTemplate::GetTaskExpFactor
+float rw_team_exp_adjust(int n);        // PlayerTemplate::GetTeamExpAdjust(members), 0..5
+
+// gs.conf [World_*] (read once at start): team_share_distance (0 or none: 60)
+// and type 1 = World::IsUniqueWorld (the open maps).
+void rw_load_worlds(const std::string& gsConf);
+float rw_team_share_distance(int worldTid);
+bool rw_unique_world(int worldTid);
 
 struct DropItem {
   int quality = 0;  // ItemManager::GenerateItem quality (pick-up delay)
@@ -31,6 +40,12 @@ struct Drop {
 // no fatigue or anti-wallow, not an instance): PlayerItemMatter (monster drop
 // tables, then ItemMatterFromConfig) and PlayerMoneyMatter.
 void rw_drop(int monsterTid, int ownerLevel, int ownerProf, Drop& out);
+
+// DropMananger::GenerateRewardForTeam for the members in reach
+// (Team::CollectDispatchList): the drop of each member that gets one.
+struct TeamMember { int64_t id; int level, prof; };
+void rw_team_drop(int monsterTid, int npcLevel, bool unique, const std::vector<TeamMember>& members,
+                  std::map<int64_t, Drop>& out);
 
 // MineMatterImpl::PlayerGatherMine: the items of a mine's drop tables.
 void rw_mine_drop(const unsigned* tables, int n, Drop& out);

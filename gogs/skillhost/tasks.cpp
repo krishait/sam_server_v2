@@ -186,6 +186,7 @@ WorldTemplate* WorldTemplateManager::Get(int world) { return task_world_templ(wo
 bool OnTaskCheckAndDeliver(TaskInterface*, unsigned, long);
 void OnClientNotify(TaskInterface*, const void*, unsigned long);
 void OnTaskKillMonster(TaskInterface*, unsigned, unsigned);
+void OnTaskTeamKillMonster(TaskInterface*, unsigned, unsigned);
 void OnTaskGetItem(TaskInterface*, unsigned);
 void OnTaskPlayerLevelUp(TaskInterface*);
 bool OnTaskCheckAward(TaskInterface*, unsigned, long);
@@ -1202,6 +1203,11 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
     case TEV_KILL: {
       uint32_t tid = arg<uint32_t>(a, n), lvl = arg<uint32_t>(a, n);
       if (TI_FinishMask(t) & 1) OnTaskKillMonster(t, tid, lvl);
+      break;
+    }
+    case TEV_TEAM_KILL: {  // PlayerImpl::MessageHandler team exp
+      uint32_t tid = arg<uint32_t>(a, n), lvl = arg<uint32_t>(a, n);
+      if (TI_FinishMask(t) & 1) OnTaskTeamKillMonster(t, tid, lvl);
       break;
     }
     case TEV_GET_ITEM: OnTaskGetItem(t, arg<uint32_t>(a, n)); break;
