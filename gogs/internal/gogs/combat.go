@@ -367,6 +367,13 @@ func (s *Server) handleCombatCmd(p *Player, name string, f gsproto.Obj) bool {
 		}
 		c.link.send(0x08, w)
 		return true
+	case "stop_charge":
+		if !c.link.up() {
+			return true
+		}
+		skill, _ := f.Int("skill_id")
+		c.link.send(0x19, (&skillW{}).i64(p.RoleID).u16(uint16(skill)))
+		return true
 	case "resurrect_op":
 		free, _ := f.Int("free")
 		s.resurrect(p, free != 0)

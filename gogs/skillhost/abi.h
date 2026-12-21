@@ -139,6 +139,8 @@ class SkillInterface {
   static char GetType(uint16_t);
   static bool IsInstant(uint16_t);
   bool IsCasting() const;
+  bool IsWait4StopCharge(ObjectInterface&, unsigned short);
+  bool StopCharge(unsigned short);
   int DebugPrint();
   void Load(ObjectInterface&, base_wrapper&);
   void Save(base_wrapper&);

@@ -102,6 +102,52 @@ func TestEnsureWorldMap(t *testing.T) {
 	}
 }
 
+func TestStopChargeForward(t *testing.T) {
+	s := New(DefaultConfig())
+	cli, srv := net.Pipe()
+	defer cli.Close()
+	defer srv.Close()
+
+	s.combat = &combatSys{
+		s:         s,
+		link:      &skillLink{addr: "pipe", conn: cli},
+		actors:    map[int64]*combatActor{},
+		targets:   map[int64]int64{},
+		byTgt:     map[int64]map[int64]bool{},
+		worldMaps: map[int32]int32{},
+	}
+
+	done := make(chan []byte, 1)
+	go func() {
+		hdr := make([]byte, 4)
+		if _, err := io.ReadFull(srv, hdr); err != nil {
+			done <- nil
+			return
+		}
+		n := binary.LittleEndian.Uint32(hdr)
+		buf := make([]byte, n)
+		if _, err := io.ReadFull(srv, buf); err != nil {
+			done <- nil
+			return
+		}
+		done <- buf
+	}()
+
+	p := &Player{RoleID: 4242, visible: map[int64]bool{}}
+	if !s.handleCombatCmd(p, "stop_charge", gsproto.Obj{{K: "skill_id", V: uint16(54)}}) {
+		t.Fatal("stop_charge not handled")
+	}
+	buf := <-done
+	if len(buf) == 0 || buf[0] != 0x19 {
+		t.Fatalf("expected op 0x19, got %x", buf)
+	}
+	r := &skillR{b: buf[1:]}
+	role, skill := r.i64(), r.u16()
+	if r.bad || role != 4242 || skill != 54 {
+		t.Fatalf("bad 0x19 payload: role=%d skill=%d bad=%v", role, skill, r.bad)
+	}
+}
+
 // TestCombatSkillhost runs gogs against a real skillhost with real server
 // data: GOGS_SKILLHOST = path of the skillhost binary (libskill.so next to
 // it or in LD_LIBRARY_PATH), GOGS_GS_BIN = the gs executable, plus

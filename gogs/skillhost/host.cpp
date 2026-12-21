@@ -708,7 +708,7 @@ static void sendCastError(ActiveImpl* a, const SKILL::Data& d, int r) {
   sendS2C(S2C_SELF, a->id, p);
 }
 
-static void endCast(ActiveImpl* a);
+static void endCast(ActiveImpl* a, bool interrupted = false, uint8_t reason = 0);
 
 static void runOnce(ActiveImpl* a) {
   Cast& c = a->cast;
@@ -724,7 +724,7 @@ static void runOnce(ActiveImpl* a) {
     return;
   }
   if (r == 0 && c.next > 0) return;  // session timer still runs
-  endCast(a);
+  endCast(a, r == 2, 0);
 }
 
 static int startCast(ActiveImpl* a, SKILL::Data d) {
@@ -760,15 +760,22 @@ static int startCast(ActiveImpl* a, SKILL::Data d) {
 // SkillSession::EndSession: SkillInterface::OnSkillEnd(oi, true) undoes what
 // the performs changed (Skill::OnPerformEnd: the speed while casting, immune
 // mask), whether the skill ran out or was cut (death, silent / idle seal).
-void stopCast(ActiveImpl* a) {
+void stopCast(ActiveImpl* a, bool interrupted, uint8_t reason) {
   if (!a->cast.on) return;
+  uint16_t skill = (uint16_t)a->cast.d.id;
   a->cast.on = false;
   ObjectInterface oi(a);
   a->skill.OnSkillEnd(oi, true);
+  if (!a->quiet) {
+    // SkillSession::EndSession: skill_interrupted (43) or stop_skill (44)
+    Out p;
+    p.u16(interrupted ? 43 : 44).i64(a->id.id).u16(skill).u8(reason);
+    sendS2C(S2C_AROUND, a->id, p);
+  }
 }
 
-static void endCast(ActiveImpl* a) {
-  stopCast(a);
+static void endCast(ActiveImpl* a, bool interrupted, uint8_t reason) {
+  stopCast(a, interrupted, reason);
   if (!a->queued.empty()) {
     SKILL::Data d = a->queued.front();
     a->queued.pop_front();
@@ -1441,6 +1448,19 @@ static void handle(uint8_t op, In& in) {
     case 0x18: {  // instance worldKey -> mapTid mapping for terrain/collision lookup
       int worldKey = in.get<int32_t>(), mapTid = in.get<int32_t>();
       if (!in.bad) world_set_map_tid(worldKey, mapTid);
+      break;
+    }
+    case 0x19: {  // stop_charge: {i64 role, u16 skill_id} (PlayerImpl::CmdStopCharge)
+      int64_t id = in.get<int64_t>();
+      uint16_t skill = in.get<uint16_t>();
+      ActiveImpl* a = findID(id);
+      if (!in.bad && a && !a->npc && !a->dead && a->cast.on && (uint16_t)a->cast.d.id == skill) {
+        ObjectInterface oi(a);
+        if (a->skill.IsWait4StopCharge(oi, skill) && a->skill.StopCharge(skill)) {
+          a->cast.next = 0;
+          runOnce(a);
+        }
+      }
       break;
     }
     case 0x15: {  // a buff like the quest award DeliverBuff (tests, GM): {i64 role, u16 skill buff id}

@@ -147,5 +147,5 @@ void sendHP(ActiveImpl* a, const XID& attacker);
 void sendProps(ActiveImpl* a);
 void sendFullProps(ActiveImpl* a);
 void updateProps(ActiveImpl* a);
-void stopCast(ActiveImpl* a);  // SkillSession::EndSession (host.cpp)
+void stopCast(ActiveImpl* a, bool interrupted = true, uint8_t reason = 0);  // SkillSession::EndSession (host.cpp)
 void markCombat(ActiveImpl* t, const XID& att);
