@@ -155,6 +155,9 @@ class SkillInterface {
   int Degrade(int, unsigned int, ObjectInterface);
   int RemoveSkill(uint16_t, ObjectInterface);       // equipment: enhance_skill_learn_addon
   int AddSkill(uint16_t, ObjectInterface, unsigned char, SKILL_MASK);  // TaskInterface::DeliverSkill
+  std::vector<XID> TriggerSubobj(ObjectInterface&, AttackMSG&, const XID&, const Vector3&, const std::vector<XID>&);
+  void RemoteCtrlSubobjectDisappeared(ObjectInterface&, int);
+  void OnAteSubobj(ObjectInterface&, const XID&, const Vector3&, int);
 };
 }  // namespace UESKILL
 static_assert(sizeof(UESKILL::SkillInterface) == 576, "SkillInterface");
@@ -185,6 +188,10 @@ class ObjectInterface {
   void Transform(int id);  // transform.cpp: ActiveImpl::SkillChangeShape
   // host.cpp: summons (gs ObjectInterface::CreateMinors: SUMMON_MONSTER_NPC_PACK_CONFIG id)
   void CreateMinors(unsigned int pack, std::vector<long>* out, bool atPos, const Vector3& pos, float height, float a);
+  // subobj.cpp: SubObjects (gs ObjectInterface::CreateSubObject / SendTriggerSubobject / TriggerRemoteCtrlSubObject)
+  bool CreateSubObject(int tid, const Vector3& pos, const Vector3& dir, float speed, const AttackMSG& atkMsg, int flag, int delayMs, int hitBackTid, const XID& target, float scale);
+  void SendTriggerSubobject(long subobjId, unsigned short performId, unsigned short performTimeMs, const Vector3& pos, long targetId);
+  void TriggerRemoteCtrlSubObject(const AttackMSG& atkMsg, const XID& target, const Vector3& pos);
   void SetFloat(bool on);
 
   struct RegionEnchant1Param { Vector3 pos; float radius; size_t max_count; bool exclude_self; int affect_type; int enemy_faction; char force_attack; unsigned int world_id; char target_type; XID target; };

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"samnet/internal/gnet"
 	"samnet/internal/gsproto"
 	"samnet/internal/uproto"
 )
@@ -307,4 +308,96 @@ func TestCombatSkillhost(t *testing.T) {
 	})
 	a, _ = s.combat.actor(p.RoleID)
 	t.Logf("revived with hp %d/%d (free %.2f) at %+v", a.hp, a.maxHP, s.combat.freeHP, s.world.snap(p))
+}
+
+func TestSubObjPosBroadcast(t *testing.T) {
+	s := New(DefaultConfig())
+	c := &combatSys{
+		s:         s,
+		actors:    map[int64]*combatActor{},
+		targets:   map[int64]int64{},
+		byTgt:     map[int64]map[int64]bool{},
+		worldMaps: map[int32]int32{},
+	}
+	s.combat = c
+
+	// One fake gate capturing (roleID, cmd) for every player.
+	c1, c2 := net.Pipe()
+	t.Cleanup(func() { _ = c1.Close(); _ = c2.Close() })
+	l := newLink("gate", "", nil, nil)
+	l.conn = c1
+	l.up.Store(true)
+	s.gates = []*link{l}
+
+	var mu sync.Mutex
+	sent := map[int64][]uint16{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var buf []byte
+		tmp := make([]byte, 4096)
+		for {
+			n, err := c2.Read(tmp)
+			if err != nil {
+				return
+			}
+			buf = append(buf, tmp[:n]...)
+			for {
+				typeID, payload, used, ok, err := gnet.PeekFrame(buf, maxFrame)
+				if err != nil {
+					return
+				}
+				if !ok {
+					break
+				}
+				buf = buf[used:]
+				if typeID != uproto.TypeS2CLineData {
+					continue
+				}
+				var m uproto.C2SLineData
+				if err := m.Decode(gnet.NewReader(payload)); err == nil && len(m.Data) >= 2 {
+					mu.Lock()
+					sent[m.Roleid] = append(sent[m.Roleid], binary.LittleEndian.Uint16(m.Data))
+					mu.Unlock()
+				}
+			}
+		}
+	}()
+
+	nearReady := &Player{RoleID: 1, GateID: 1, WorldTid: 2, X: 10, Y: 0, Z: 10}
+	nearUnready := &Player{RoleID: 2, GateID: 1, WorldTid: 2, X: 12, Y: 0, Z: 10}
+	farReady := &Player{RoleID: 3, GateID: 1, WorldTid: 2, X: 500, Y: 0, Z: 500}
+	otherWorld := &Player{RoleID: 4, GateID: 1, WorldTid: 3, X: 10, Y: 0, Z: 10}
+	for _, p := range []*Player{nearReady, nearUnready, farReady, otherWorld} {
+		s.world.add(p)
+	}
+	s.world.markReady(nearReady)
+	s.world.markReady(farReady)
+	s.world.markReady(otherWorld)
+
+	for _, cmd := range []uint16{57, 49, 16} {
+		pkt := make([]byte, 10)
+		binary.LittleEndian.PutUint16(pkt[0:], cmd)
+		binary.LittleEndian.PutUint64(pkt[2:], 0x0300020001000001)
+		body := (&skillW{}).i32(2).f32(15).f32(15).u32(uint32(len(pkt))).raw(pkt).b
+		c.onEvent(skillEvent{op: 0x9A, body: body})
+	}
+	_ = c1.Close()
+	<-done
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent[1]) != 3 {
+		t.Fatalf("near ready player expected 3 packets, got %v", sent[1])
+	}
+	for i, want := range []uint16{57, 49, 16} {
+		if sent[1][i] != want {
+			t.Fatalf("packet %d cmd = %d, want %d", i, sent[1][i], want)
+		}
+	}
+	for _, role := range []int64{2, 3, 4} {
+		if len(sent[role]) != 0 {
+			t.Fatalf("role %d expected 0 packets, got %v", role, sent[role])
+		}
+	}
 }

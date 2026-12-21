@@ -16,6 +16,7 @@
 #include "items.h"
 #include "learn.h"
 #include "reward.h"
+#include "subobj.h"
 #include "tasks.h"
 #include "world_terrain.h"
 #include "wrapper.h"
@@ -156,6 +157,7 @@ ActiveImpl* findID(int64_t id) {
 ActiveImpl* find(const XID& x) { return findID(x.id); }
 
 static void delActor(int64_t id) {
+  subobj_on_owner_remove(id);
   auto it = g_actors.find(id);
   if (it == g_actors.end()) return;
   delete it->second;
@@ -175,7 +177,16 @@ void sendFrame(uint8_t op, const Out& o) {
 }
 
 // S2C packet (u16 cmd + body) for gogs to deliver.
+void sendS2CPos(int world, float x, float z, const Out& pkt) {
+  Out o;
+  o.i32(world).f32(x).f32(z).u32((uint32_t)pkt.b.size()).raw(pkt.b.data(), pkt.b.size());
+  sendFrame(0x9A, o);
+}
 void sendS2C(int mode, const XID& actor, const Out& pkt) {
+  if (actor.type == XID_SUBOBJECT) {
+    if (ActiveImpl* s = subobj_find(actor.id)) sendS2CPos(s->world, s->pos.x, s->pos.z, pkt);
+    return;
+  }
   if (ActiveImpl* a = find(actor)) if (a->quiet) return;  // being removed
   Out o;
   o.u8(mode).i64(actor.id).u32((uint32_t)pkt.b.size()).raw(pkt.b.data(), pkt.b.size());
@@ -228,8 +239,8 @@ int ObjectInterface::GetBranchMaskIdx() { return A->npc ? 12 : (A->prof() - 1) *
 XID ObjectInterface::GetTarget() { return A->target; }
 const Vector3& ObjectInterface::GetDirection() { return A->dirv; }
 bool ObjectInterface::IsDead() { return A->dead || A->hp() <= 0; }
-bool ObjectInterface::IsPlayerClass() const { return !A->npc; }
-bool ObjectInterface::IsNpcClass() const { return A->npc; }
+bool ObjectInterface::IsPlayerClass() const { return !A->npc && !A->subobj; }
+bool ObjectInterface::IsNpcClass() const { return A->npc && !A->subobj; }
 bool ObjectInterface::IsPetClass() const { return false; }
 // gs ObjectInterface::RotateVector (static): x, z turned by sin s / cos c
 Vector3& ObjectInterface::RotateVector(Vector3& v, float s, float c) {
@@ -309,6 +320,7 @@ float ObjectInterface::GetBodySize() { return A->body; }
 float ObjectInterface::GetCollideRadius() { return GetBodySize(); }
 bool ObjectInterface::QueryObject(const XID& x, unsigned int& w, Vector3& p, float& body, int& state) {
   ActiveImpl* t = find(x);
+  if (!t) t = subobj_find(x.id);
   if (!t || t->world != A->world) {
     LOGV("skillhost: %lld query %lld: %s\n", (long long)A->id.id, (long long)x.id, t ? "other world" : "unknown");
     return false;
@@ -319,6 +331,7 @@ bool ObjectInterface::QueryObject(const XID& x, unsigned int& w, Vector3& p, flo
 }
 bool ObjectInterface::QueryObjectPosition(const XID& x, Vector3& p) const {
   ActiveImpl* t = find(x);
+  if (!t) t = subobj_find(x.id);
   if (!t || t->world != A->world) return false;
   p = t->pos;
   return true;
@@ -429,8 +442,9 @@ char ObjectInterface::GetCombatState() { return A->combatUntil > g_now ? 1 : 0; 
 char ObjectInterface::GetForceAttack() const { return 0; }
 int ObjectInterface::GetPropType() const { return 0; }
 
-// ActiveImpl::FillAttackMsg (gs 0x51d39e)
+// ActiveImpl::FillAttackMsg (gs 0x51d39e); SubObjectImpl::FillAttackMsg (0x777014) is a no-op
 void ObjectInterface::FillAttackMsg(const XID&, AttackMSG& m) {
+  if (A->subobj) return;
   memset(&m, 0, sizeof m);
   int* c = A->cur();
   float* cf = (float*)c;
@@ -477,24 +491,29 @@ static std::list<Pending> g_pending;
 // ActiveObject::IsEnemyObject: never self, players vs monsters (no PvP yet).
 // Summons (NPCs with a master, gs MercenaryImpl: faction of the leader) are on
 // the players' side: they hit monsters, monsters hit them.
-static inline bool playerSide(const ActiveImpl* a) { return !a->npc || a->master != 0; }
+static inline bool playerSide(const ActiveImpl* a) {
+  return a->subobj ? a->subOwnerPlayer : (!a->npc || a->master != 0);
+}
 static bool isEnemy(ActiveImpl* att, ActiveImpl* t) {
-  if (t == att || (t->master && t->unhittable)) return false;
+  if (t->subobj || t == att || (t->master && t->unhittable)) return false;
+  if (att->subobj && t->id.id == att->subOwner.id) return false;
   if (playerSide(att)) return t->npc && t->monster && !t->master;
-  if (!att->monster) return !t->npc;  // other NPCs: players only, as before
+  if (!att->subobj && !att->monster) return !t->npc;  // other NPCs: players only, as before
   return playerSide(t);
 }
 static bool isFriend(ActiveImpl* att, ActiveImpl* t) {
-  if (t == att) return false;
+  if (t->subobj || t == att) return false;
   return playerSide(att) == playerSide(t) && !isEnemy(att, t);
 }
 // teammates: players of the same team (gs PlayerImpl::IsMember)
 static inline bool isTeammate(const ActiveImpl* a, const ActiveImpl* t) {
-  return a != t && !a->npc && !t->npc && a->team != 0 && a->team == t->team;
+  int64_t aTeam = a->subobj ? a->subOwnerTeam : (a->npc ? 0 : a->team);
+  int64_t aOwner = a->subobj ? a->subOwner.id : a->id.id;
+  return a != t && !t->npc && !t->subobj && aOwner != t->id.id && aTeam != 0 && aTeam == t->team;
 }
 static bool dofilter(ActiveImpl* t, ActiveImpl* att, int affect) {
-  if (!att) return false;
-  if ((affect & 1) && t == att) return true;
+  if (!att || t->subobj) return false;
+  if ((affect & 1) && (t == att || (att->subobj && t->id.id == att->subOwner.id))) return true;
   if ((affect & 2) && isTeammate(att, t)) return true;
   if (!t->npc) {
     if ((affect & 8) && isEnemy(att, t)) return true;
@@ -514,6 +533,8 @@ static bool canHit(ActiveImpl* att, ActiveImpl* t, int affect) {
 static void deliver(int64_t attackerID, const Vector3& apos, ActiveImpl* t, AttackMSG m) {
   if (!t || t->dead || m.target_faction == 0) return;
   ActiveImpl* src = findID(attackerID);
+  if (!src) src = subobj_find(attackerID);
+  if (!src) src = find(m.ainfo.attacker);
   if (!src || !dofilter(t, src, m.affect_type)) {  // ActiveImpl::TestEnchantRule
     LOGV("skillhost: %lld drops skill %u from %lld (affect 0x%x)\n", (long long)t->id.id, m.skill_id, (long long)attackerID, m.affect_type);
     return;
@@ -521,8 +542,7 @@ static void deliver(int64_t attackerID, const Vector3& apos, ActiveImpl* t, Atta
   // ActiveImpl::HandleEnchantMsg
   bool flag = !(m.attacker_mode & 0x20) && ((m.bitflag >> 3) & 1);
   ObjectInterface toi(t);
-  ActiveImpl* a = findID(attackerID);
-  XID ax = a ? a->id : XID(XID_PLAYER, attackerID);
+  XID ax = src->id;
   buffs_translate_recv(t, ax, m);  // BuffMan::EF_TranslateRecvAttack
   t->skill.BeEnchanted(toi, ax, apos, m, flag);
 }
@@ -651,8 +671,9 @@ static void die(ActiveImpl* t, const XID& killer) {
 int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool crit, int flags, const Vector3&, const Vector3&) {
   ActiveImpl* t = A;
   if (t->dead) return 0;
-  markCombat(t, att);
-  buffs_be_attacked(t, att, m.ainfo, dmg, crit, m.attacker_mode, flags);  // BuffMan::EF_BeAttacked
+  XID realAtt = (att.type == XID_SUBOBJECT) ? m.ainfo.attacker : att;
+  markCombat(t, realAtt);
+  buffs_be_attacked(t, realAtt, m.ainfo, dmg, crit, m.attacker_mode, flags);  // BuffMan::EF_BeAttacked
   if (dmg > 0) {
     Out p;
     p.u16(45).i64(att.id).i64(t->id.id).i32(dmg).u16(m.skill_id).u8(m.skill_level).i32(flags).u8(m.attack_stage);
@@ -660,26 +681,27 @@ int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool 
     sendS2C(S2C_AROUND, t->id, p);
     t->hp() -= dmg;
     if (t->hp() < 0) t->hp() = 0;
-    sendHP(t, att);
+    sendHP(t, realAtt);
   }
   LOGV("skillhost: %lld hit by %lld skill %u dmg %d crit %d hp %d\n", (long long)t->id.id, (long long)att.id, m.skill_id, dmg, crit, t->hp());
-  addHurt(t, att, dmg);
-  if (t->hp() == 0) die(t, att);
+  addHurt(t, realAtt, dmg);
+  if (t->hp() == 0) die(t, realAtt);
   return dmg;
 }
 void ObjectInterface::DoEnchant(const XID&, const AttackMSG&, int, bool, char, int, const Vector3&) {}
-void ObjectInterface::BeHurt(const XID& att, const attacker_info_t&, int dmg, bool, char) {
+void ObjectInterface::BeHurt(const XID& att, const attacker_info_t& ainfo, int dmg, bool, char) {
   ActiveImpl* t = A;
   if (t->dead || dmg <= 0) return;
-  markCombat(t, att);
+  XID realAtt = (att.type == XID_SUBOBJECT) ? ainfo.attacker : att;
+  markCombat(t, realAtt);
   Out p;
   p.u16(46).i64(att.id).i32(dmg).u8(0);  // object_be_hurt
   sendS2C(S2C_AROUND, t->id, p);
   t->hp() -= dmg;
   if (t->hp() < 0) t->hp() = 0;
-  sendHP(t, att);
-  addHurt(t, att, dmg);
-  if (t->hp() == 0) die(t, att);
+  sendHP(t, realAtt);
+  addHurt(t, realAtt, dmg);
+  if (t->hp() == 0) die(t, realAtt);
 }
 void ObjectInterface::SendPerformSkill(unsigned short skill, unsigned char lvl, unsigned char stage, unsigned short ptime,
                                        unsigned char byServer, unsigned char flag, unsigned short, const XID* targets,
@@ -1601,6 +1623,7 @@ static void dropClient() {
   if (g_client >= 0) close(g_client);
   g_client = -1;
   g_wbuf.clear();
+  subobj_clear();
   for (auto& kv : g_actors) { tasks_drop(kv.first); delete kv.second; }
   g_actors.clear();
   g_pending.clear();
@@ -1632,7 +1655,10 @@ int main(int argc, char** argv) {
   if (!noItems) {
     // gs item system from the folder of gs (gs.conf, config/): equipment properties
     if (!items_init(gsDir)) LOGI("skillhost: no gs item system, equipment gives no properties\n");
-    else if (!noTasks && !tasks_init(gsDir)) LOGI("skillhost: no quests\n");
+    else {
+      subobj_init();
+      if (!noTasks && !tasks_init(gsDir)) LOGI("skillhost: no quests\n");
+    }
   }
   if (!world_init(gsDir)) LOGI("skillhost: no world terrain/collision data, skill moves use raw coordinates\n");
   __ENABLE_SKPRINTF(skdebug);  // PlayerTemplate::Load sets it from gs.conf
@@ -1693,6 +1719,7 @@ int main(int argc, char** argv) {
     if (g_now - lastTick >= 50) {
       lastTick = g_now;
       tickCasts();
+      subobj_tick();
       buffs_tick();
       knockTick();
       tasks_tick();

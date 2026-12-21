@@ -547,6 +547,13 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onObjShape(r)
 	case 0x99: // summon.go: a skill summons NPCs
 		s.onSummon(r)
+	case 0x9A: // subobj.cpp: S2C packet broadcast around a position (SubObjects)
+		world, x, z := r.i32(), r.f32(), r.f32()
+		n := int(r.u32())
+		pkt := r.bytes(n)
+		if !r.bad && len(pkt) >= 2 {
+			s.deliverS2CPos(world, x, z, pkt)
+		}
 	case 0x95: // learn.go: a skill learned (or refused)
 		s.onLearnResult(r)
 	case 0x96: // learn.go: the skills to keep
@@ -679,6 +686,18 @@ func (s *Server) deliverS2C(mode uint8, actor int64, pkt []byte) {
 		name = "s2c." + m.Name
 	}
 	for _, p := range to {
+		s.sendRaw(p, pkt)
+	}
+	s.count(name)
+}
+
+// deliverS2CPos sends a position-scoped gs packet (e.g. SubObject enter/effect/disappear).
+func (s *Server) deliverS2CPos(world int32, x, z float32, pkt []byte) {
+	name := fmt.Sprintf("s2c.%d", binary.LittleEndian.Uint16(pkt))
+	if m := s.spec.Decode(gsproto.S2C, pkt); m.Name != "" {
+		name = "s2c." + m.Name
+	}
+	for _, p := range s.world.near(world, x, z) {
 		s.sendRaw(p, pkt)
 	}
 	s.count(name)

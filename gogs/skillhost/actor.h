@@ -18,7 +18,7 @@ extern int g_verbose;
 extern uint64_t g_now;  // ms since start, updated by the loop
 extern std::mt19937 g_rng;
 
-enum { XID_PLAYER = 1, XID_NPC = 2 };
+enum { XID_PLAYER = 1, XID_NPC = 2, XID_SUBOBJECT = 4 };
 
 struct Cast {
   bool on = false;
@@ -51,6 +51,10 @@ struct ActiveImpl {
   unsigned char dir = 0;
   bool npc = false;
   bool monster = false;  // NPC that players may attack
+  bool subobj = false;   // subobj.cpp: SubObject virtual actor (flag/zone/projectile)
+  XID subOwner;          // subobj: real owner XID (attacker)
+  bool subOwnerPlayer = false;  // subobj: owner is on the players' side
+  int64_t subOwnerTeam = 0;     // subobj: owner's team id
   int tid = 0;
   uint16_t atkSkill = 0;   // NPC: MONSTER_CONFIG id_normal_attack (NPCTemplate normal_attack[0], level 1)
   float atkRange = 0;      // SkillInterface::NpcCastRange of it
@@ -143,6 +147,8 @@ enum { S2C_AROUND = 0, S2C_SELF = 1, S2C_OTHERS = 2 };
 void sendFrame(uint8_t op, const Out& o);
 // S2C packet (u16 cmd + body) for gogs to deliver.
 void sendS2C(int mode, const XID& actor, const Out& pkt);
+// S2C packet broadcast to players near (world, x, z) via gogs frame 0x9A.
+void sendS2CPos(int world, float x, float z, const Out& pkt);
 void sendHP(ActiveImpl* a, const XID& attacker);
 void sendProps(ActiveImpl* a);
 void sendFullProps(ActiveImpl* a);

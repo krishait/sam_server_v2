@@ -232,3 +232,26 @@ func (w *World) snap(p *Player) Player {
 	defer w.mu.Unlock()
 	return Player{RoleID: p.RoleID, Prof: p.Prof, Level: p.Level, Exp: p.Exp, WorldTid: p.WorldTid, X: p.X, Y: p.Y, Z: p.Z, Dir: p.Dir}
 }
+
+// near returns all ready players within ViewRadius of (x, z) in world.
+func (w *World) near(world int32, x, z float32) []*Player {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	k := w.key(world, x, z)
+	r2 := w.radius * w.radius
+	var out []*Player
+	for dx := int32(-1); dx <= 1; dx++ {
+		for dz := int32(-1); dz <= 1; dz++ {
+			for _, o := range w.cells[cellKey{world: world, cx: k.cx + dx, cz: k.cz + dz}] {
+				if !o.ready {
+					continue
+				}
+				ddx, ddz := o.X-x, o.Z-z
+				if ddx*ddx+ddz*ddz <= r2 {
+					out = append(out, o)
+				}
+			}
+		}
+	}
+	return out
+}
