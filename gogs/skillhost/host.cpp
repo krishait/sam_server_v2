@@ -574,6 +574,7 @@ static float dist2(const Vector3& a, const Vector3& b) {
 // member gets it when it is on this line, in the same world and within range
 // (noRange: wherever it is on the line).
 bool ObjectInterface::IsInTeam() { return !A->npc && A->team != 0; }
+bool ObjectInterface::IsInTeamInstance() const { return world_instance_type(A->world) == 1; }
 void ObjectInterface::TeamEnchant(AttackMSG& m, float range, bool excludeSelf, bool noRange) {
   ActiveImpl* att = A;
   if (att->npc || !att->team) return;
@@ -1002,14 +1003,14 @@ static void opMineDrop(In& in) {
   sendFrame(0x8E, o);
 }
 
-// Team::CollectDispatchList: the members of a team on the NPC's world within
-// team_share_distance of it, not dead.
-static std::vector<ActiveImpl*> teamInReach(ActiveImpl* npc, int64_t team, float r2) {
+// Team::CollectDispatchList: the members of a team on the world of at (the dead
+// NPC, or the miner) within team_share_distance of it, not dead.
+static std::vector<ActiveImpl*> teamInReach(ActiveImpl* at, int64_t team, float r2) {
   std::vector<ActiveImpl*> out;
   for (auto& kv : g_actors) {
     ActiveImpl* p = kv.second;
-    if (p->npc || p->team != team || p->dead || p->world != npc->world) continue;
-    if (dist2(p->pos, npc->pos) <= r2) out.push_back(p);
+    if (p->npc || p->team != team || p->dead || p->world != at->world) continue;
+    if (dist2(p->pos, at->pos) <= r2) out.push_back(p);
   }
   return out;
 }
@@ -1028,6 +1029,11 @@ static void onKilled(ActiveImpl* npc) {
     total += kv.second.dmg;
     if (kv.second.team) teams[kv.second.team] += kv.second.dmg;
   }
+  // the player with the largest damage of its own, in a team or not
+  // (DispatchExp's fourth argument): gets the kill for quests below
+  int64_t best = 0, bestID = 0;
+  for (auto& kv : hurt)
+    if (kv.second.dmg > best) { best = kv.second.dmg; bestID = kv.first; }
   ActiveImpl* owner = nullptr;
   for (auto& kv : hurt) {
     if (kv.second.team) continue;
@@ -1090,10 +1096,13 @@ static void onKilled(ActiveImpl* npc) {
       }
     }
   }
-  // NPCImpl::OnDeath msg 0x29 -> OnTaskKillMonster(tid, level) for a player owner
-  if (owner && npc->monster && tasks_has(owner->id.id)) {
+  // NPCImpl::OnDeath msg 0x29 -> OnTaskKillMonster(tid, level). In a team it
+  // counts only for the quests without the team flag (libtask), so a kill is
+  // never counted twice with TEV_TEAM_KILL.
+  ActiveImpl* killer = findID(bestID);
+  if (killer && !killer->npc && npc->monster && tasks_has(killer->id.id)) {
     uint32_t args[2] = {(uint32_t)npc->tid, (uint32_t)npc->level()};
-    tasks_event_last(owner->id.id, TEV_KILL, (const unsigned char*)args, sizeof args);
+    tasks_event_last(killer->id.id, TEV_KILL, (const unsigned char*)args, sizeof args);
   }
   if (!npc->monster) return;
   if (ownerTeam) {
@@ -1399,6 +1408,7 @@ static void heartbeat() {
 // ------------------------------------------------------------------ quests (tasks.cpp)
 int host_player_level(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc ? a->level() : -1; }
 int host_player_prof(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc ? a->prof() : -1; }
+int64_t host_player_team(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc ? a->team : 0; }
 bool host_player_dead(int64_t role) { ActiveImpl* a = findID(role); return a && a->dead; }
 unsigned host_skill_level(int64_t role, unsigned skill) {
   ActiveImpl* a = findID(role);
@@ -1508,6 +1518,15 @@ static void opTaskEvent(In& in) {
   if (in.bad) { LOGI("skillhost: bad task event\n"); return; }
   if (!tasks_has(role)) return;
   tasks_event(role, snap, ev, a, n);
+  // MineMatter: TeamManager::GetDropOwnerList around the miner (the miner too),
+  // each gets the team mining message
+  ActiveImpl* miner = ev == TEV_MINING ? findID(role) : nullptr;
+  if (miner && !miner->npc && miner->team) {
+    float share = rw_team_share_distance(world_map_tid(miner->world));
+    std::vector<int64_t> ids;
+    for (ActiveImpl* m : teamInReach(miner, miner->team, share * share)) ids.push_back(m->id.id);
+    for (int64_t id : ids) tasks_event_last(id, TEV_TEAM_MINING, a, n);
+  }
   taskLevelUps();
 }
 
@@ -1541,9 +1560,10 @@ static void handle(uint8_t op, In& in) {
       LOGV("skillhost: player %lld team %lld\n", (long long)id, (long long)team);
       break;
     }
-    case 0x18: {  // instance worldKey -> mapTid mapping for terrain/collision lookup
+    case 0x18: {  // instance worldKey -> mapTid mapping for terrain/collision lookup, u8 instance type (newer gogs)
       int worldKey = in.get<int32_t>(), mapTid = in.get<int32_t>();
-      if (!in.bad) world_set_map_tid(worldKey, mapTid);
+      int type = in.n - in.off >= 1 ? in.get<uint8_t>() : 0;
+      if (!in.bad) world_set_map_tid(worldKey, mapTid, type);
       break;
     }
     case 0x19: {  // stop_charge: {i64 role, u16 skill_id} (PlayerImpl::CmdStopCharge)

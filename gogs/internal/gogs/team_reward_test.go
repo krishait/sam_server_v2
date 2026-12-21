@@ -21,7 +21,23 @@ func TestTeamRewardSkillhost(t *testing.T) {
 	var mu sync.Mutex
 	var skills []int64
 	owners := map[int64]int{}
+	const quest, questTid = 99, 50 // kill 10 of monster 50, not shared by a team
+	kills := map[int64]int64{}     // role -> counter of the quest as the client was told
 	s := startSkillhostTest(t, func(actor int64, m *gsproto.Msg) {
+		if m.Name == "task_var_data" {
+			b, _ := m.Fields.Get("taskBase")
+			n, _ := m.Fields.Get("notifySlotSetNum")
+			base, _ := b.(gsproto.Obj)
+			slot, ok := n.(gsproto.Obj)
+			if id, _ := base.Int("id"); !ok || id != quest {
+				return
+			}
+			num, _ := slot.Int("slotNum")
+			mu.Lock()
+			kills[actor] = num
+			mu.Unlock()
+			return
+		}
 		if m.Name != "skill_data" || actor != 3801 {
 			return
 		}
@@ -51,7 +67,7 @@ func TestTeamRewardSkillhost(t *testing.T) {
 	w := n.world(2)
 	var mons []*NPC
 	for _, o := range w.npcs {
-		if e, _ := npcExp(o.cb.raw); e > 0 && o.Level <= 30 && o.MaxHP > 0 && o.MaxHP <= 50000 && len(o.cb.raw) > 808 && le32(o.cb.raw, 804) != 0 {
+		if e, _ := npcExp(o.cb.raw); e > 0 && o.TID == questTid && o.Level <= 30 && o.MaxHP > 0 && o.MaxHP <= 50000 && len(o.cb.raw) > 808 && le32(o.cb.raw, 804) != 0 {
 			mons = append(mons, o)
 		}
 	}
@@ -71,7 +87,9 @@ func TestTeamRewardSkillhost(t *testing.T) {
 	mk := func(id int64) *Player {
 		p := &Player{RoleID: id, Prof: 1, Level: 30, Exp: 5, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
 		p.info.Detail = uproto.RoleDetail{Prof: 1, Level: 30, Exp: 5}
+		p.info.Bag = uproto.RoleBag{NormalCapacity: 48, EquipCapacity: 48, ServantCapacity: 48}
 		p.X, p.Y, p.Z = mons[0].X+1, mons[0].Y, mons[0].Z
+		loaded := s.Stats()["task.loaded"]
 		s.teamLogin(id, 0)
 		s.world.add(p)
 		s.world.markReady(p)
@@ -79,6 +97,8 @@ func TestTeamRewardSkillhost(t *testing.T) {
 		s.combatEnter(p)
 		s.teamEnter(p)
 		waitFor(t, "player props", func() bool { c, ok := s.combat.actor(id); return ok && c.known && c.maxHP > 0 })
+		waitFor(t, "quests loaded", func() bool { return s.Stats()["task.loaded"] > loaded })
+		s.taskEventNPC(p, tevCheckDeliver, (&skillW{}).u32(quest).i64(0).b, 0, 0, 0, 0, 0, 0)
 		return p
 	}
 	pa, pb, pc, pd := mk(a), mk(b), mk(c), mk(d)
@@ -154,6 +174,10 @@ func TestTeamRewardSkillhost(t *testing.T) {
 		t.Logf("drop events so far by owner %v", owners)
 		if owners[d] != 0 || (!reach && owners[c] != 0) {
 			t.Errorf("drop owners %v (want members within reach)", owners)
+		}
+		// a quest without the team flag counts only for the one with the most damage
+		if kills[a] != int64(i+1) || kills[b] != 0 || kills[c] != 0 || kills[d] != 0 {
+			t.Errorf("quest %d counters %v (want %d for a only)", quest, kills, i+1)
 		}
 		mu.Unlock()
 	}

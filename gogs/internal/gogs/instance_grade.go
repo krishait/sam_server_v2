@@ -163,7 +163,7 @@ func (s *Server) instGrade(inst *instWorld) {
 		if p == nil {
 			continue
 		}
-		if won && role != inst.owner { // the original players: on gogs the creator
+		if won && !inst.orig[role] {
 			continue
 		}
 		ins = append(ins, instGradeIn{p: p, used: used, deaths: inst.dying[role], total: total, own: inst.damage[role]})

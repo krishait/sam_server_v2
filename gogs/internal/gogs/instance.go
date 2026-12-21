@@ -8,7 +8,7 @@ package gogs
 //   - already in an instance (world not unique): 0x17d
 //   - no DYNAMIC_INSTANCE_CONFIG: 0x176
 //   - personal: type 0/2/3/12/14, or type 1 with min_team_members 1;
-//     otherwise the team path, no team on gogs: 0x17e
+//     and the player in no team; otherwise the team path (instance_team.go)
 //   - CheckPersonal: dead 0x177, level 0x178, premise item count 0x17b
 //   - every answer: instance_create_result (100) {i32 code, u32 tid, i64 role}
 // Not checked (no data on gogs): open times, premise grades, vitality, tower.
@@ -32,7 +32,8 @@ package gogs
 //   - death with force_dead_leave_inst -> result 3, finish
 //   - finish: count_down_on_finish + 5 s (or 5 s), then closing (20 s, the
 //     players still inside are sent out at 10 s), then closed
-//   - a personal instance closes as soon as everybody who entered left
+//   - a personal instance closes as soon as everybody who entered left;
+//     type 1 (team, or alone): instance_team.go typ1Empty
 //   - per player (single_ig_player_imp::OnHeartbeat): after the result
 //     instance_leave_time_notify (104) {countdown, reason}, at 0 out
 // First enter (InstancePlayerImpl::OnEnterFirstTime): daily limit
@@ -42,8 +43,8 @@ package gogs
 // role_in_war 9 marker (born_place_monster_id), revive at the nearest role 6
 // marker; markers (5, 6, 8, 9) are not spawned. world_status gives the
 // instance type, template, time left, time used.
-// Not done yet: grade and its rewards (instance_grade 108), commander AI
-// messages, controllers turned on later by AI, teams, vitality.
+// Not done yet: commander AI messages, controllers turned on later by AI,
+// vitality.
 
 import (
 	"encoding/binary"
@@ -73,6 +74,7 @@ const (
 	errInstNotUnique  = 0x17d
 	errInstNoTeam     = 0x17e
 	errInstNoInst     = 0x185
+	errInstTowerTeam  = 0x1ad // the tower is not for a team
 	errInstGrade      = 0x18b // premise instance grade
 
 	instTypeTower = 12
@@ -106,7 +108,7 @@ const (
 type instTempl struct {
 	id, typ                    int32
 	mapTid                     int32 // id_instance: the world (scene) of the instance
-	minTeam                    int32
+	minTeam, maxTeam           int32
 	minLvl, maxLvl             int32
 	itemID, itemNeed, itemCost int32
 	lastSecs, winTid, ctrl     int32
@@ -118,8 +120,13 @@ type instTempl struct {
 	premise                    [2][2]int32 // {instance tid, grade}: one of them done that well (0x18b)
 	conds                      [2][2]int32 // grade conditions {type, value} (instance_grade.go)
 	awards                     [3]instAward
-	first                      instAward // first grade 3
+	first                      instAward   // first grade 3
+	ratios                     [5]mobRatio // by member count - 1 (type 1), else [0]
 }
+
+// mobRatio is what InstanceManager::InitWorld sets on the world for its
+// monsters (World::GetMonsterDamageRatio, ...).
+type mobRatio struct{ dmg, def, hp, bp float32 }
 
 // instAward is one grade's reward (or the first grade 3 one).
 type instAward struct {
@@ -144,11 +151,21 @@ func (s *Server) instTemplOf(tid int32) *instTempl {
 	t := &instTempl{id: tid, mapTid: g(0x14), typ: g(0x8),
 		forceDeadLeave: g(0x40) != 0, lastSecs: g(0x44), winTid: g(0x48), ctrl: g(0x4c),
 		bornTid: g(0x50), rebornTid: g(0x54), autoTask: g(0x5c), firstTask: g(0x60), finishSecs: g(0x64),
-		minTeam: g(0x6c), daily: g(0x74), shared: g(0x78),
+		minTeam: g(0x6c), maxTeam: g(0x70), daily: g(0x74), shared: g(0x78),
 		minLvl: int32(uint8(g(0x84))), maxLvl: int32(uint8(g(0x88))),
 		itemID: g(0xa4), itemNeed: g(0xa8), itemCost: g(0xac)}
 	if t.maxLvl == 0 {
 		t.maxLvl = 200
+	}
+	if t.maxTeam == 0 {
+		t.maxTeam = 5
+	}
+	for i := range t.ratios {
+		t.ratios[i] = mobRatio{1, 1, 1, 1}
+		if len(r.Raw) >= 0x1bc {
+			f := func(off int) float32 { return math.Float32frombits(uint32(g(off + 4*i))) }
+			t.ratios[i] = mobRatio{f(0x16c), f(0x180), f(0x194), f(0x1a8)}
+		}
 	}
 	for i := 0; i < 2; i++ {
 		t.premise[i] = [2]int32{g(0x94 + 8*i), g(0x98 + 8*i)}
@@ -182,20 +199,26 @@ type instWorld struct {
 	id      uint32
 	key     int32
 	t       *instTempl
-	owner   int64
 	status  int
 	result  int
 	timeout int // seconds left in this status
 	opened  time.Time
 	noEntry int
 
-	entered map[int64]bool        // gs 0x510: who has been inside
+	entered map[int64]bool        // who has been inside
 	pending map[int64]place       // switching in: role -> where to come back
 	players map[int64]*instPlayer // inside now
 	dying   map[int64]int         // deaths inside
 	damage  map[int64]int64       // battle_info: damage done to monsters while open
 	graded  bool                  // the grade of the finish was given (instance_grade.go)
-	stop    chan struct{}
+
+	// instance_team.go
+	team      int64          // the team it was made for (0: a player alone)
+	orig      map[int64]bool // original players: only they may enter a team instance
+	left      map[int64]bool // gs 0x510: who left it by themselves
+	empty     int            // seconds without players
+	closeTold bool           // ctrl was told that the team's instance is closed
+	stop      chan struct{}
 }
 
 type instPlayer struct {
@@ -208,6 +231,8 @@ type instPlayer struct {
 	first    bool  // first enter of the role (instance_first_enter)
 	enterErr int32 // CheckFirstEnterCondition failed: told at get_all_data, then out
 	told     bool
+	noTeam   int // seconds out of the instance's team (instance_team.go)
+	teamKick int // seconds to the kick for that (0 none)
 }
 
 type instHandoff struct {
@@ -300,13 +325,17 @@ func (s *Server) instLeave(roleID int64) {
 	st := s.instSt()
 	st.mu.Lock()
 	delete(st.notes, roleID)
-	if inst := st.in[roleID]; inst != nil {
+	inst := st.in[roleID]
+	if inst != nil {
 		delete(inst.players, roleID)
 		delete(st.in, roleID)
 	}
 	delete(st.limits, roleID)
 	delete(st.grades, roleID)
 	st.mu.Unlock()
+	if inst != nil {
+		s.instTeamLeave(inst, roleID) // instance_team.go
+	}
 }
 
 // ---- C2S ----
@@ -337,13 +366,15 @@ func (s *Server) instCreateResult(p *Player, code int32, tid int32) {
 	s.invSend(p, newPkt(s2cInstCreateResult).i32(code).u32(uint32(tid)).i64(p.RoleID))
 }
 
-// instCheck is the personal part of RequestCreateInstance (0 = may create).
-func (s *Server) instCheck(p *Player, t *instTempl) int32 {
-	personal := t.typ == 0 || t.typ == 2 || t.typ == 3 || t.typ == instTypeTower || t.typ == instTypeMaze ||
-		(t.typ == 1 && t.minTeam == 1)
-	if !personal {
-		return errInstNoTeam
-	}
+// personalType: instances made for one player whether in a team or not.
+func (t *instTempl) personalType() bool {
+	return t.typ == 0 || t.typ == 2 || t.typ == 3 || t.typ == instTypeTower || t.typ == instTypeMaze
+}
+
+// instCheck is InstanceTemplateManager::CheckPersonal (0 = may go in). enter:
+// into an instance that is there already, the times and the item are then only
+// checked by the first enter (instFirstEnter).
+func (s *Server) instCheck(p *Player, t *instTempl, enter bool) int32 {
 	if t.typ == instTypeMaze {
 		return errInstNoTemplate
 	}
@@ -365,7 +396,7 @@ func (s *Server) instCheck(p *Player, t *instTempl) int32 {
 			return errInstGrade
 		}
 	}
-	if t.daily > 0 {
+	if t.daily > 0 && !enter {
 		lim := s.instLimitOf(p)
 		st := s.instSt()
 		st.mu.Lock()
@@ -375,7 +406,10 @@ func (s *Server) instCheck(p *Player, t *instTempl) int32 {
 			return errInstTimes
 		}
 	}
-	if t.itemID > 0 && t.itemNeed > 0 {
+	if t.typ == instTypeTower && s.teamOf(p.RoleID) != 0 {
+		return errInstTowerTeam
+	}
+	if t.itemID > 0 && t.itemNeed > 0 && !enter {
 		b := s.bagOf(p)
 		b.mu.Lock()
 		n := b.itemCount(t.itemID)
@@ -397,7 +431,11 @@ func (s *Server) requestCreateInstance(p *Player, tid int32) {
 	t := s.instTemplOf(tid)
 	code := int32(errInstNoTemplate)
 	if t != nil {
-		code = s.instCheck(p, t)
+		if !t.personalType() && !(t.typ == 1 && t.minTeam == 1 && s.teamOf(p.RoleID) == 0) {
+			s.createTeamInstance(p, t) // instance_team.go
+			return
+		}
+		code = s.instCheck(p, t, false)
 	}
 	if code != 0 {
 		s.count("instance.refused")
@@ -405,16 +443,17 @@ func (s *Server) requestCreateInstance(p *Player, tid int32) {
 		return
 	}
 	if s.cfg.InstancesViaGS {
-		s.requestCreateViaGS(p, tid)
+		s.requestCreateViaGS(p, tid, 0, []*Player{p})
 		return
 	}
-	s.hostInstance(p, t)
+	s.hostInstance(p, t, 0, []*Player{p})
 }
 
 // ---- hosting ----
 
-// hostInstance makes the copy and asks ctrl to move the player in.
-func (s *Server) hostInstance(p *Player, t *instTempl) {
+// hostInstance makes the copy and asks ctrl to move the players in: p alone
+// (team 0) or the members of p's team, p first.
+func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Player) {
 	if s.npcs == nil || s.ctrl == nil {
 		s.instCreateResult(p, -1, t.id)
 		return
@@ -435,18 +474,23 @@ func (s *Server) hostInstance(p *Player, t *instTempl) {
 		return
 	}
 	st.serial++
-	inst := &instWorld{id: instIDBase + st.serial, key: key, t: t, owner: p.RoleID, status: instStatusOpen,
+	inst := &instWorld{id: instIDBase + st.serial, key: key, t: t, status: instStatusOpen,
 		timeout: int(t.lastSecs), opened: time.Now(),
 		entered: map[int64]bool{}, pending: map[int64]place{}, players: map[int64]*instPlayer{},
-		dying: map[int64]int{}, damage: map[int64]int64{}, stop: make(chan struct{})}
-	v := s.world.snap(p)
-	inst.pending[p.RoleID] = place{v.WorldTid, v.X, v.Y, v.Z, v.Dir}
+		dying: map[int64]int{}, damage: map[int64]int64{}, stop: make(chan struct{}),
+		team: team, orig: map[int64]bool{}, left: map[int64]bool{}}
+	for _, m := range members {
+		v := s.world.snap(m)
+		inst.pending[m.RoleID] = place{v.WorldTid, v.X, v.Y, v.Z, v.Dir}
+		inst.orig[m.RoleID] = true
+	}
 	st.byID[inst.id], st.byKey[key] = inst, inst
 	st.mu.Unlock()
 
 	n := s.npcs
 	n.mu.Lock()
-	n.insts[key] = &npcInstWorld{mapTid: t.mapTid, ctrl: t.ctrl, bornTid: t.bornTid, rebornTid: t.rebornTid}
+	n.insts[key] = &npcInstWorld{mapTid: t.mapTid, ctrl: t.ctrl, bornTid: t.bornTid, rebornTid: t.rebornTid,
+		ratio: t.mobRatio(len(members))}
 	w := n.world(key) // InitWorld: spawn now, the born place comes from the markers
 	entry := w.inst != nil && w.inst.hasEntry
 	n.mu.Unlock()
@@ -456,11 +500,17 @@ func (s *Server) hostInstance(p *Player, t *instTempl) {
 	go s.instRun(inst)
 	log.Printf("gogs: role %d created instance %d (tid %d, map %d, key %d)", p.RoleID, inst.id, t.id, t.mapTid, key)
 	s.count("instance.created")
+	s.instTeamInfo(inst, teamInstOpen) // instance_team.go: OnCreate, before the members move
 	s.instCreateResult(p, 0, t.id)
-	if err := s.ctrl.send(uproto.TypeInstanceEnter, &uproto.InstanceEnter{Roleid: p.RoleID, LineID: s.cfg.LineID,
-		InstanceID: inst.id, TID: t.id}); err != nil {
-		log.Printf("gogs: instance %d: InstanceEnter: %v", inst.id, err)
-		s.instClose(inst)
+	for i, m := range members {
+		if err := s.ctrl.send(uproto.TypeInstanceEnter, &uproto.InstanceEnter{Roleid: m.RoleID, LineID: s.cfg.LineID,
+			InstanceID: inst.id, TID: t.id}); err != nil {
+			log.Printf("gogs: instance %d: InstanceEnter: %v", inst.id, err)
+			if i == 0 {
+				s.instClose(inst)
+				return
+			}
+		}
 	}
 }
 
@@ -547,8 +597,12 @@ func (s *Server) instLogin(p *Player, instID uint32) bool {
 	}
 	pl := &instPlayer{back: back, kick: -1, first: !inst.entered[p.RoleID]}
 	inst.players[p.RoleID] = pl
-	inst.entered[p.RoleID] = true
-	if _, ok := inst.damage[p.RoleID]; !ok {
+	if pl.enterErr = inst.teamEnterErr(p.RoleID); pl.enterErr != 0 { // instance_team.go
+		pl.first = false
+	} else {
+		inst.entered[p.RoleID] = true
+	}
+	if _, ok := inst.damage[p.RoleID]; !ok && pl.enterErr == 0 {
 		inst.damage[p.RoleID] = 0
 	}
 	st.in[p.RoleID] = inst
@@ -561,6 +615,7 @@ func (s *Server) instLogin(p *Player, instID uint32) bool {
 		pl.enterErr = code
 		st.mu.Unlock()
 	}
+	s.instTeamEnter(inst, p.RoleID) // instance_team.go
 	return true
 }
 
@@ -714,6 +769,7 @@ type instOut struct {
 
 // instTick is InstanceWorldImpl::RunTick and the players' instance heartbeat.
 func (s *Server) instTick(inst *instWorld) {
+	teams := s.instTeams(inst) // instance_team.go
 	st := s.instSt()
 	st.mu.Lock()
 	switch inst.status {
@@ -734,7 +790,12 @@ func (s *Server) instTick(inst *instWorld) {
 		inst.timeout--
 	}
 	// empty: a personal instance closes once those who entered are gone
-	if inst.status <= instStatusFinish && len(inst.players) == 0 {
+	if len(inst.players) > 0 {
+		inst.empty = 0
+	}
+	if inst.t.typ == 1 && inst.status <= instStatusFinish && len(inst.players) == 0 && len(inst.entered) > 0 {
+		inst.typ1Empty(time.Since(inst.opened)) // instance_team.go
+	} else if inst.status <= instStatusFinish && len(inst.players) == 0 {
 		switch {
 		case len(inst.entered) > 0 && len(inst.pending) == 0:
 			if inst.status == instStatusOpen {
@@ -754,6 +815,7 @@ func (s *Server) instTick(inst *instWorld) {
 	for role, pl := range inst.players {
 		o := instOut{reason: pl.reason}
 		switch {
+		case inst.team != 0 && pl.leaving == 0 && pl.teamBeat(teams[role] == inst.team, &o): // instance_team.go
 		case pl.leaving > 0:
 			pl.leaving++
 			if pl.leaving > instLeaveRetry {
@@ -800,11 +862,18 @@ func (s *Server) instTick(inst *instWorld) {
 	if inst.status == instStatusClosing && inst.timeout <= -instLeaveRetry {
 		closeNow = true // ctrl did not take them out: close anyway
 	}
+	tellClosed := inst.status == instStatusClosing && !inst.closeTold
+	if tellClosed {
+		inst.closeTold = true
+	}
 	gradeNow := inst.status == instStatusFinish && !inst.graded
 	if gradeNow {
 		inst.graded = true
 	}
 	st.mu.Unlock()
+	if tellClosed {
+		s.instTeamInfo(inst, teamInstClosed) // OnReadyClose
+	}
 	if gradeNow {
 		s.instGrade(inst) // instance_grade.go: CalculateGrade at SetFinish
 	}
@@ -861,6 +930,9 @@ func (s *Server) leaveInstance(p *Player) {
 	if inst != nil {
 		if pl := inst.players[p.RoleID]; pl != nil {
 			pl.leaving, reason = 1, pl.reason
+			if inst.orig[p.RoleID] {
+				inst.left[p.RoleID] = true // InsertInitativeLeavePlayer
+			}
 		}
 	}
 	st.mu.Unlock()
@@ -878,6 +950,8 @@ func (s *Server) instClose(inst *instWorld) {
 		return
 	}
 	inst.status = instStatusClosed
+	tellClosed := !inst.closeTold
+	inst.closeTold = true
 	close(inst.stop)
 	delete(st.byID, inst.id)
 	delete(st.byKey, inst.key)
@@ -887,6 +961,9 @@ func (s *Server) instClose(inst *instWorld) {
 		}
 	}
 	st.mu.Unlock()
+	if tellClosed {
+		s.instTeamInfo(inst, teamInstClosed)
+	}
 	var ids []int64
 	if n := s.npcs; n != nil {
 		n.mu.Lock()
@@ -908,6 +985,7 @@ func (s *Server) instClose(inst *instWorld) {
 		for _, id := range ids {
 			s.combat.remove(id)
 		}
+		s.combat.forgetWorldMap(inst.key)
 	}
 	log.Printf("gogs: instance %d (tid %d) closed, result %d", inst.id, inst.t.id, inst.result)
 	s.count("instance.closed")
@@ -1092,14 +1170,16 @@ func (s *Server) instSave(p *Player, v *roleData) {
 // requestCreateViaGS sends InstanceCreateRequest to ctrl: a gs line that
 // registered InstanceServerRegister hosts the instance, ctrl moves the
 // player there and back.
-func (s *Server) requestCreateViaGS(p *Player, tid int32) {
+func (s *Server) requestCreateViaGS(p *Player, tid int32, team int64, members []*Player) {
 	if s.ctrl == nil {
 		s.instCreateResult(p, -1, tid)
 		return
 	}
 	req := &uproto.InstanceCreateRequest{
-		PlatformType: -1, WorldType: 2, TID: tid, Roleid: p.RoleID,
-		RoleList: []uproto.InstanceRoleInfo{{Roleid: p.RoleID, Level: p.Level, Prof: p.Prof}},
+		PlatformType: -1, WorldType: 2, TID: tid, Roleid: p.RoleID, TeamID: team,
+	}
+	for _, m := range members {
+		req.RoleList = append(req.RoleList, uproto.InstanceRoleInfo{Roleid: m.RoleID, Level: m.Level, Prof: m.Prof})
 	}
 	if err := s.ctrl.send(uproto.TypeInstanceCreateRequest, req); err != nil {
 		log.Printf("gogs: role %d create instance %d: %v", p.RoleID, tid, err)
@@ -1134,16 +1214,24 @@ func (s *Server) onInstanceCreateRe(m *uproto.InstanceCreateRe) {
 	s.invSend(p, newPkt(s2cInstCreateNotify).i64(m.CreatorID).u32(uint32(m.TID)))
 }
 
-// enterInstance is InstanceManager::EnterInstance with the instance a team
-// member was told about (no teams on gogs: always "no instance").
+// enterInstance is InstanceManager::EnterInstance: the instance of the
+// player's team (TeamInstanceInfo, team.go), or the one a member was told
+// about by InstanceCreate_Re.
 func (s *Server) enterInstance(p *Player, tid int32) {
 	st := s.instSt()
 	st.mu.Lock()
 	n := st.notes[p.RoleID]
 	st.mu.Unlock()
+	if ti := s.teamInstOf(s.teamOf(p.RoleID)); ti.id != 0 {
+		n = instNote{inst: ti.id, tid: tid, line: ti.line}
+	}
 	fail := func(code int32) {
 		s.count("instance.enter_refused")
 		s.invSend(p, newPkt(s2cInstEnterResult).i32(code).u32(uint32(tid)))
+	}
+	if s.instOfKey(s.world.snap(p).WorldTid) != nil {
+		fail(errInstInside)
+		return
 	}
 	if n.inst == 0 {
 		fail(errInstNoInst)
@@ -1154,7 +1242,11 @@ func (s *Server) enterInstance(p *Player, tid int32) {
 		fail(errInstNoTemplate)
 		return
 	}
-	if code := s.instCheck(p, t); code != 0 && code != errInstNoTeam {
+	if t.personalType() {
+		fail(errInstNoTemplate)
+		return
+	}
+	if code := s.instCheck(p, t, true); code != 0 {
 		fail(code)
 		return
 	}

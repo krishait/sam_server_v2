@@ -41,6 +41,7 @@ std::string g_collisionFile = "convexdata.bytes";
 std::string g_navmeshFile = "navmesh.bytes";
 std::map<int, std::string> g_worldDirs;  // mapTid -> dir without trailing '/'
 std::map<int, int> g_worldKeyToTid;      // instance worldKey -> mapTid
+std::map<int, int> g_worldKeyToType;     // instance worldKey -> instance type (DYNAMIC_INSTANCE_CONFIG)
 
 struct WorldMap {
   int tid = 0;
@@ -257,14 +258,22 @@ bool world_init(const std::string& gsDir) {
   return true;
 }
 
-void world_set_map_tid(int worldKey, int mapTid) {
-  if (worldKey > 0 && mapTid > 0) g_worldKeyToTid[worldKey] = mapTid;
+void world_set_map_tid(int worldKey, int mapTid, int instanceType) {
+  if (worldKey <= 0 || mapTid <= 0) return;
+  g_worldKeyToTid[worldKey] = mapTid;
+  g_worldKeyToType[worldKey] = instanceType;
+}
+
+int world_instance_type(int worldKey) {
+  auto it = g_worldKeyToType.find(worldKey);
+  return it == g_worldKeyToType.end() ? 0 : it->second;
 }
 
 int world_map_tid(int worldKey) { return resolveMapTid(worldKey); }
 
 void world_clear_maps() {
   g_worldKeyToTid.clear();
+  g_worldKeyToType.clear();
 }
 
 float world_terrain_height(int worldKey, const Vector3& p) {

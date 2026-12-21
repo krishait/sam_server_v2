@@ -75,7 +75,7 @@ func TestInstanceCtrl(t *testing.T) {
 	var team, item, itemNeed int32
 	_ = e.Each(e.Schema.DataType("DYNAMIC_INSTANCE_CONFIG"), func(r *gamedata.Record) bool {
 		typ, minT := recInt(r, "type"), recInt(r, "min_team_members")
-		if team == 0 && typ == 1 && minT > 1 {
+		if t := s.instTemplOf(int32(r.ID)); team == 0 && typ == 1 && minT > 1 && t.minLvl <= 60 && t.maxLvl >= 60 && t.premise[0][0] == 0 {
 			team = int32(r.ID)
 		}
 		if item == 0 && typ == 0 && minT <= 1 && recInt(r, "premise_item.id") > 0 && recInt(r, "premise_item.count") > 0 &&
@@ -156,19 +156,23 @@ func TestInstanceCtrl(t *testing.T) {
 		binary.LittleEndian.PutUint32(b[2:], uint32(tid))
 		s.handleInstanceCmd(p, "instance_enter_req", b)
 	}
-	enter(63)
+	enter(team)
 	if code, _ := result(s2cInstEnterResult); code != errInstNoInst {
 		t.Fatalf("enter without instance: %#x", code)
 	}
 	// a team member is told, then enters
-	ctrlSend(uproto.TypeInstanceCreateRe, &uproto.InstanceCreateRe{Retcode: 0, TID: 63, CreatorID: 3030, LineID: 1, InstanceID: 6, NotifierID: 2020})
+	ctrlSend(uproto.TypeInstanceCreateRe, &uproto.InstanceCreateRe{Retcode: 0, TID: team, CreatorID: 3030, LineID: 1, InstanceID: 6, NotifierID: 2020})
 	nb := lastPkt(s2cInstCreateNotify)
-	if int64(binary.LittleEndian.Uint64(nb[2:])) != 3030 || binary.LittleEndian.Uint32(nb[10:]) != 63 {
+	if int64(binary.LittleEndian.Uint64(nb[2:])) != 3030 || binary.LittleEndian.Uint32(nb[10:]) != uint32(team) {
 		t.Fatalf("notify % x", nb)
 	}
-	enter(63)
+	enter(63) // a personal type: not entered this way
+	if code, _ := result(s2cInstEnterResult); code != errInstNoTemplate {
+		t.Fatalf("enter a personal instance: %#x", code)
+	}
+	enter(team)
 	var en uproto.InstanceEnter
-	if err := en.Decode(gnet.NewReader(wantFrame(uproto.TypeInstanceEnter))); err != nil || en.Roleid != 2020 || en.InstanceID != 6 || en.TID != 63 {
+	if err := en.Decode(gnet.NewReader(wantFrame(uproto.TypeInstanceEnter))); err != nil || en.Roleid != 2020 || en.InstanceID != 6 || en.TID != team {
 		t.Fatalf("enter %+v %v", en, err)
 	}
 	ctrlSend(uproto.TypeInstanceEnterRe, &uproto.InstanceEnterRe{Retcode: 7, Roleid: 2020, TID: 63})

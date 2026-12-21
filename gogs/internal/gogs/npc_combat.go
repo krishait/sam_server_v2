@@ -172,6 +172,9 @@ func (s *Server) syncNPCs(p *Player) {
 		if !cb.reg {
 			ext := npcBaseProp(cb.raw)
 			put32(ext, 0, uint32(o.MaxHP)) // hp * hp_factor, at least hp_min (npc.go tmpl)
+			if iw := n.insts[o.World]; iw != nil {
+				iw.ratio.apply(ext)
+			}
 			w := &skillW{}
 			w.i64(o.ID).i32(o.World).f32(o.X).f32(o.Y).f32(o.Z).u8(o.Dir).i32(int32(o.TID)).u8(o.Level).
 				i32(cb.hp).u8(1).u16(uint16(len(ext))).raw(ext)

@@ -241,6 +241,7 @@ class ObjectInterface {
   void FillAttackMsg(const XID&, AttackMSG&);
   void Enchant(const XID&, AttackMSG&, int);
   bool IsInTeam();                                  // host.cpp: team (gogs op 0x17)
+  bool IsInTeamInstance() const;                    // host.cpp: the world copy is a type 1 instance
   void TeamEnchant(AttackMSG&, float, bool, bool);  // host.cpp: gs PlayerImpl::SendMsgToTeam
   void RegionEnchant1(RegionEnchant1Param&, AttackMSG&, int);
   void RegionEnchant2(RegionEnchant2Param&, AttackMSG&, int);

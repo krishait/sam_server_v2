@@ -175,7 +175,18 @@ func (c *combatSys) ensureWorldMap(worldKey int32) {
 	}
 	c.worldMaps[worldKey] = mapTid
 	c.mu.Unlock()
-	c.link.send(0x18, (&skillW{}).i32(worldKey).i32(mapTid))
+	typ := int32(0)
+	if inst := c.s.instOfKey(worldKey); inst != nil {
+		typ = inst.t.typ
+	}
+	c.link.send(0x18, (&skillW{}).i32(worldKey).i32(mapTid).u8(uint8(typ))) // u8: World::GetInstanceType
+}
+
+// forgetWorldMap: the instance copy is closed, its key may be used again.
+func (c *combatSys) forgetWorldMap(worldKey int32) {
+	c.mu.Lock()
+	delete(c.worldMaps, worldKey)
+	c.mu.Unlock()
 }
 
 // addPlayer registers a role (ADD_PLAYER).

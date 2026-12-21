@@ -221,6 +221,35 @@ func TestTeamManagerFullLifecycle(t *testing.T) {
 		t.Fatalf("expected TeamInstanceResetRe ok, got %+v", rstOK)
 	}
 
+	// the line hears Oper 2: a GS clears the team's instance only on 2
+	frClr := waitCrossProto(t, ds.line, uproto.TypeTeamInstanceInfo)
+	var clr uproto.TeamInstanceInfo
+	_ = clr.Decode(gnet.NewReader(frClr.payload))
+	if clr.Oper != 2 || clr.TeamID != teamID || clr.InstanceID != 99 {
+		t.Fatalf("expected TeamInstanceInfo clear, got %+v", clr)
+	}
+
+	// 5b. An instance that closes by itself (Oper 2 from the GS) leaves the team without one
+	for _, it := range []struct {
+		inst uint32
+		oper uint8
+		want uint32
+	}{{100, 1, 100}, {99, 2, 100}, {100, 2, 0}} {
+		_ = ds.line.pc.SendProto(uproto.TypeGInstanceTeamInfo, &uproto.GInstanceTeamInfo{
+			TeamID: teamID, InstanceID: it.inst, Oper: it.oper, TemplID: 501,
+		})
+		if it.inst != 99 { // the late close of an older instance changes nothing
+			_ = waitCrossProto(t, ds.line, uproto.TypeTeamInstanceInfo)
+		}
+		time.Sleep(30 * time.Millisecond)
+		ds.ctrl.teams.mu.RLock()
+		got := ds.ctrl.teams.teams[teamID].InstID
+		ds.ctrl.teams.mu.RUnlock()
+		if got != it.want {
+			t.Fatalf("after oper %d of instance %d: team instance %d, want %d", it.oper, it.inst, got, it.want)
+		}
+	}
+
 	// 6. Abdicate leader 4097 -> 8193
 	_ = ds.gate.pc.SendProto(uproto.TypeTeamAbdicate, &uproto.TeamAbdicate{
 		Roleid:      4097,

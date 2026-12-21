@@ -109,6 +109,16 @@ type npcInstWorld struct {
 	entryDir  uint8
 	hasEntry  bool
 	reborn    [][3]float32
+	ratio     mobRatio // damage, defense, HP, BP of its monsters (instance.go)
+}
+
+// mobHP is the max HP of a monster in this world (NPCSpawner::CreateMobBase:
+// the instance's HP ratio).
+func (w *npcWorld) mobHP(hp int32) int32 {
+	if w.inst == nil {
+		return hp
+	}
+	return max(int32(float32(hp)*w.inst.ratio.hp), 1)
 }
 
 // npcSystem holds the map data and the NPCs of the loaded worlds.
@@ -350,7 +360,7 @@ func (n *npcSystem) spawnAll(w *npcWorld, g *gamedata.ObjGen) {
 				x, y, z, onTerrain := n.genPos(w, &a, gen.OffsetTerrain)
 				npc := &NPC{ID: npcID(w.tid, index), TID: gen.TID, World: w.tid, X: x, Y: y, Z: z, Dir: dir,
 					Seed: uint16(n.rnd.Intn(1 << 16)), Level: t.level, Faction: t.faction, Stand: a.Stand,
-					MaxHP: t.hp, Service: t.service, AreaID: a.ID,
+					MaxHP: w.mobHP(t.hp), Service: t.service, AreaID: a.ID,
 					Strong: t.strongMin + (t.strongMax-t.strongMin)*n.rnd.Float32()}
 				npc.cell = cellKey{world: w.tid, cx: int32(math.Floor(float64(x / n.radius))), cz: int32(math.Floor(float64(z / n.radius)))}
 				n.initMover(npc, t, onTerrain, gen.OffsetTerrain) // npc_move.go

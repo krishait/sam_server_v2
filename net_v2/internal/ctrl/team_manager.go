@@ -872,7 +872,7 @@ func (tm *TeamManager) HandleGTeamInstanceResetRe(body []byte) {
 			TeamID:     msg.TeamID,
 			LineID:     msg.LineID,
 			InstanceID: msg.InstanceID,
-			Oper:       0,
+			Oper:       teamInstOperClose,
 		}, 0)
 		for _, o := range tm.collectOnlineTargets(notifyIDs, 0) {
 			_ = tm.srv.gates.SendProtoToGate(o.GateSID, uproto.TypeTeamInstanceNotify, &uproto.TeamInstanceNotify{
@@ -925,6 +925,14 @@ func (tm *TeamManager) HandleGTeamMemberInfo(body []byte) {
 	}
 }
 
+// Oper of GInstanceTeamInfo / TeamInstanceInfo as the GS uses it: 1 (and 3) the
+// team has this instance, 2 the instance closed. A GS ignores 0.
+const (
+	teamInstOperNone  uint8 = 0
+	teamInstOperOpen  uint8 = 1
+	teamInstOperClose uint8 = 2
+)
+
 // HandleGInstanceTeamInfo processes GS GInstanceTeamInfo (659).
 func (tm *TeamManager) HandleGInstanceTeamInfo(lineID int32, body []byte) {
 	var msg uproto.GInstanceTeamInfo
@@ -937,8 +945,9 @@ func (tm *TeamManager) HandleGInstanceTeamInfo(lineID int32, body []byte) {
 	var instLine int32
 	var instID uint32
 	var templID int32
+	stale := false
 	if t != nil {
-		if msg.Oper != 0 {
+		if msg.Oper != teamInstOperNone && msg.Oper != teamInstOperClose {
 			t.InstLineID = lineID
 			t.InstID = msg.InstanceID
 			t.InstTemplID = msg.TemplID
@@ -948,6 +957,8 @@ func (tm *TeamManager) HandleGInstanceTeamInfo(lineID int32, body []byte) {
 			t.InstTemplID = 0
 			t.InstTaskID = 0
 			clear(t.InstMembers)
+		} else {
+			stale = true // an older instance closed: the team already has another one
 		}
 		instLine = t.InstLineID
 		instID = t.InstID
@@ -955,6 +966,9 @@ func (tm *TeamManager) HandleGInstanceTeamInfo(lineID int32, body []byte) {
 		memberIDs = append([]int64(nil), t.Members...)
 	}
 	tm.mu.Unlock()
+	if stale {
+		return
+	}
 
 	tm.srv.lines.BroadcastProto(uproto.TypeTeamInstanceInfo, &uproto.TeamInstanceInfo{
 		TeamID:     msg.TeamID,
@@ -1157,7 +1171,7 @@ func (tm *TeamManager) OnRoleEnterWorld(roleID int64) {
 			TeamID:     teamID,
 			LineID:     instLine,
 			InstanceID: instID,
-			Oper:       1,
+			Oper:       teamInstOperOpen,
 		})
 	}
 }
@@ -1346,7 +1360,7 @@ func (tm *TeamManager) OnLineDisconnect(lineID int32) {
 			TeamID:     it.teamID,
 			LineID:     lineID,
 			InstanceID: it.instID,
-			Oper:       0,
+			Oper:       teamInstOperClose,
 		}, 0)
 		for _, o := range tm.collectOnlineTargets(it.memberIDs, 0) {
 			_ = tm.srv.gates.SendProtoToGate(o.GateSID, uproto.TypeTeamInstanceNotify, &uproto.TeamInstanceNotify{

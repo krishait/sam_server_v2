@@ -243,11 +243,11 @@ func (s *Server) onSummon(r *skillR) {
 		n.summonSeq = (n.summonSeq + 1) % 0x3fffff
 		id := npcID(w.tid, summonIndexBase+n.summonSeq)
 		o := &NPC{ID: id, TID: tid, World: w.tid, X: x, Y: y, Z: z, Dir: dir, Seed: uint16(n.rnd.Intn(1 << 16)),
-			Level: level, Faction: t.faction, MaxHP: t.hp, Strong: 1}
+			Level: level, Faction: t.faction, MaxHP: w.mobHP(t.hp), Strong: 1}
 		o.cell = cellKey{world: w.tid, cx: int32(math.Floor(float64(x / n.radius))), cz: int32(math.Floor(float64(z / n.radius)))}
 		n.initMover(o, t, onTerrain, 0)
 		o.mv.on = false
-		o.cb = npcCombat{hp: t.hp, raw: mr.Raw, tmpl: t, corpse: time.Second}
+		o.cb = npcCombat{hp: o.MaxHP, raw: mr.Raw, tmpl: t, corpse: time.Second}
 		ap := npcAIParamsOf(mr.Raw)
 		canHit, _ := mr.Int("can_be_attack")
 		sm := &npcSummon{master: master, pack: pack, category: cfg.category, born: now, followAttack: cfg.followAttack,

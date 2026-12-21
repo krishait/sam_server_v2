@@ -30,8 +30,10 @@ import (
 //     id, pos, world}) for each member gs has data of (members on this line).
 //   - libskill: IsInTeam and TeamEnchant (skills on the team, skillhost op
 //     0x17 gives skillhost the team of a player).
-// Not here yet: experience and drops shared by the team, team quests and
-// team instances, pickup notes (GTeamPickup), wallow / PK level (0).
+//   - the team's instance: TeamInstanceInfo (616), GTeamInstanceReset (617)
+//     (instance_team.go).
+// Experience, drops and quests shared by the team: skillhost. Not here yet:
+// pickup notes (GTeamPickup), wallow / PK level (0).
 
 const (
 	stateTeam       = uint64(0x10000) // gs object state: in a team
@@ -51,15 +53,21 @@ type teamState struct {
 	mu     sync.Mutex
 	of     map[int64]int64                 // local role -> team
 	leader map[int64]int64                 // team -> leader (all teams ctrl told about)
+	size   map[int64]int                   // team -> member count, offline ones too
+	inst   map[int64]teamInst              // team -> its instance (instance_team.go)
 	shown  map[int64]uint8                 // local role -> player_in_team value last sent
 	sent   map[int64]uproto.TeamMemberInfo // last GTeamMemberInfo of a local role
 	force  map[int64]bool                  // send GTeamMemberInfo at the next beat
 	stop   chan struct{}
+
+	queue   []*uproto.TeamStatus // from ctrl, not handled yet
+	working bool
 }
 
 func (s *Server) teamSt() *teamState {
 	s.teamOnce.Do(func() {
-		s.team = &teamState{of: map[int64]int64{}, leader: map[int64]int64{}, shown: map[int64]uint8{},
+		s.team = &teamState{of: map[int64]int64{}, leader: map[int64]int64{}, size: map[int64]int{},
+			inst: map[int64]teamInst{}, shown: map[int64]uint8{},
 			sent: map[int64]uproto.TeamMemberInfo{}, force: map[int64]bool{}}
 	})
 	return s.team
@@ -170,6 +178,7 @@ func (s *Server) onTeamStatus(m *uproto.TeamStatus) {
 		}
 	}
 	old := st.leader[m.TeamID]
+	st.size[m.TeamID] = int(m.MemberSize)
 	switch m.Status {
 	case teamStatusCreate, teamStatusJoin:
 		st.leader[m.TeamID] = m.LeaderID
@@ -198,6 +207,8 @@ func (s *Server) onTeamStatus(m *uproto.TeamStatus) {
 			}
 		}
 		delete(st.leader, m.TeamID)
+		delete(st.size, m.TeamID)
+		delete(st.inst, m.TeamID)
 	case teamStatusAbdicate:
 		st.leader[m.TeamID] = m.LeaderID
 	}
@@ -248,13 +259,52 @@ func (s *Server) onTeamStatus(m *uproto.TeamStatus) {
 	}
 }
 
+// queueTeamStatus handles the TeamStatus of ctrl in their order (create, then
+// join: the member count must be the last one), off the ctrl read loop.
+func (s *Server) queueTeamStatus(m *uproto.TeamStatus) {
+	st := s.teamSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.queue = append(st.queue, m)
+	if st.working {
+		return
+	}
+	st.working = true
+	go func() {
+		for {
+			st.mu.Lock()
+			if len(st.queue) == 0 {
+				st.working = false
+				st.mu.Unlock()
+				return
+			}
+			next := st.queue[0]
+			st.queue = st.queue[1:]
+			st.mu.Unlock()
+			s.onTeamStatus(next)
+		}
+	}()
+}
+
 // onTeamCtrl takes the team protocols of ctrl; false = not one.
 func (s *Server) onTeamCtrl(typeID uint32, payload []byte) bool {
 	switch typeID {
 	case uproto.TypeTeamStatus:
 		var m uproto.TeamStatus
 		if m.Decode(gnet.NewReader(payload)) == nil {
-			go s.onTeamStatus(&m)
+			s.queueTeamStatus(&m)
+		}
+		return true
+	case uproto.TypeTeamInstanceInfo: // instance_team.go
+		var m uproto.TeamInstanceInfo
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.onTeamInstanceInfo(&m)
+		}
+		return true
+	case uproto.TypeGTeamInstanceReset:
+		var m uproto.GTeamInstanceReset
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			go s.onTeamInstanceReset(&m)
 		}
 		return true
 	}

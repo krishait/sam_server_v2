@@ -132,6 +132,7 @@ struct TaskInterface {
   int GetTeamMemberNum();
   int GetTeamMemberTotalNum();
   bool IsInTeam();
+  int64_t GetTeamId();
   bool IsCaptain();
   bool IsInLeague();
   int64_t GetLeagueID();
@@ -193,6 +194,7 @@ bool OnTaskCheckAward(TaskInterface*, unsigned, long);
 void OnTaskGiveUpOneTask(TaskInterface*, unsigned, bool);
 void OnTaskManualTrig(TaskInterface*, unsigned);
 void OnTaskMining(TaskInterface*, unsigned);
+void OnTaskTeamMining(TaskInterface*, unsigned);
 void OnTaskExchange(TaskInterface*, unsigned);
 void OnTaskFinishInstance(TaskInterface*, unsigned, unsigned, unsigned);
 void OnTaskGetAchievementPoint(TaskInterface*);
@@ -575,7 +577,10 @@ void TaskInterface::TransportTo(int world, const float* pos, unsigned char dir) 
 }
 int TaskInterface::GetTeamMemberNum() { return 0; }
 int TaskInterface::GetTeamMemberTotalNum() { return 0; }
-bool TaskInterface::IsInTeam() { return false; }
+// libtask asks for the team in _GS_CheckAcceptTeamEvent: a quest entry with
+// the team flag counts only team events for a player in a team
+bool TaskInterface::IsInTeam() { return host_player_team(CTX->role) != 0; }
+int64_t TaskInterface::GetTeamId() { return host_player_team(CTX->role); }
 bool TaskInterface::IsCaptain() { return false; }
 bool TaskInterface::IsInLeague() { return CTX->snap.league != 0; }
 int64_t TaskInterface::GetLeagueID() { return CTX->snap.league; }
@@ -1229,6 +1234,11 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
     case TEV_GIVE_UP: OnTaskGiveUpOneTask(t, arg<uint32_t>(a, n), false); break;
     case TEV_MANUAL_TRIG: OnTaskManualTrig(t, arg<uint32_t>(a, n)); break;
     case TEV_MINING: OnTaskMining(t, arg<uint32_t>(a, n)); break;
+    case TEV_TEAM_MINING: {  // PlayerImpl::MessageHandler MSG 0xb0
+      uint32_t tid = arg<uint32_t>(a, n);
+      if (TI_FinishMask(t) & 4) OnTaskTeamMining(t, tid);
+      break;
+    }
     case TEV_EXCHANGE: {
       // gs PlayerExchange::ExchangeItem after the checks and the payment (gogs):
       // DeliverItem(item_tid, item_count, is_bind, 0, ...), OnTaskExchange(id)
