@@ -1,6 +1,9 @@
 package gogs
 
 import (
+	"encoding/binary"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"sync"
@@ -34,6 +37,68 @@ func TestCombatOff(t *testing.T) {
 	}
 	if s.handleCombatCmd(p, "cast_skill", nil) {
 		t.Fatal("cast_skill taken without combat")
+	}
+}
+
+func TestEnsureWorldMap(t *testing.T) {
+	s := New(DefaultConfig())
+	const instKey int32 = instKeyBase + 1
+	const tplMap int32 = 101
+	s.instSt().byKey[instKey] = &instWorld{key: instKey, t: &instTempl{mapTid: tplMap}}
+
+	cli, srv := net.Pipe()
+	defer cli.Close()
+	defer srv.Close()
+
+	type frame struct {
+		op   byte
+		body []byte
+	}
+	var got []frame
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		hdr := make([]byte, 4)
+		for {
+			if _, err := io.ReadFull(srv, hdr); err != nil {
+				return
+			}
+			n := binary.LittleEndian.Uint32(hdr)
+			buf := make([]byte, n)
+			if _, err := io.ReadFull(srv, buf); err != nil {
+				return
+			}
+			got = append(got, frame{op: buf[0], body: buf[1:]})
+		}
+	}()
+
+	c := &combatSys{
+		s:         s,
+		link:      &skillLink{addr: "pipe", conn: cli},
+		actors:    map[int64]*combatActor{},
+		targets:   map[int64]int64{},
+		byTgt:     map[int64]map[int64]bool{},
+		worldMaps: map[int32]int32{},
+	}
+
+	// Regular world (mapTid == worldKey) must not emit 0x18.
+	c.ensureWorldMap(2)
+	// Instance world emits 0x18 {i32 instKey, i32 tplMap} exactly once.
+	c.ensureWorldMap(instKey)
+	c.ensureWorldMap(instKey)
+	_ = cli.Close()
+	<-done
+
+	if len(got) != 1 {
+		t.Fatalf("expected 1 frame for instance world, got %d", len(got))
+	}
+	if got[0].op != 0x18 {
+		t.Fatalf("expected op 0x18, got 0x%02x", got[0].op)
+	}
+	r := &skillR{b: got[0].body}
+	wk, mt := r.i32(), r.i32()
+	if r.bad || wk != instKey || mt != tplMap {
+		t.Fatalf("bad 0x18 payload: wk=%d mt=%d bad=%v", wk, mt, r.bad)
 	}
 }
 

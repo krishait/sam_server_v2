@@ -69,11 +69,12 @@ type combatSys struct {
 	s    *Server
 	link *skillLink
 
-	mu      sync.Mutex
-	hello   []byte
-	actors  map[int64]*combatActor // registered in skillhost
-	targets map[int64]int64        // role -> selected target
-	byTgt   map[int64]map[int64]bool
+	mu        sync.Mutex
+	hello     []byte
+	actors    map[int64]*combatActor // registered in skillhost
+	targets   map[int64]int64        // role -> selected target
+	byTgt     map[int64]map[int64]bool
+	worldMaps map[int32]int32 // instance worldKey -> mapTid sent to skillhost
 
 	freeHP   float32         // resurrect_free_hp_recover
 	waits    []time.Duration // resurrect_wait_time by dead count
@@ -96,7 +97,7 @@ func newCombat(s *Server) *combatSys {
 		return nil
 	}
 	c := &combatSys{s: s, actors: map[int64]*combatActor{}, targets: map[int64]int64{},
-		byTgt: map[int64]map[int64]bool{}, freeHP: 1, monsters: s.npcs.elems}
+		byTgt: map[int64]map[int64]bool{}, worldMaps: map[int32]int32{}, freeHP: 1, monsters: s.npcs.elems}
 	w := &skillW{}
 	w.u32(skillProto).u8(uint8(len(imgs)))
 	for prof := 0; prof < 32; prof++ {
@@ -145,6 +146,7 @@ func (c *combatSys) close() {
 func (c *combatSys) onUp() {
 	c.mu.Lock()
 	c.actors = map[int64]*combatActor{}
+	c.worldMaps = map[int32]int32{}
 	c.mu.Unlock()
 	c.link.send(0x01, &skillW{b: c.hello})
 	c.s.npcs.dropRegistered()
@@ -155,12 +157,34 @@ func (c *combatSys) onUp() {
 	}
 }
 
+func (c *combatSys) ensureWorldMap(worldKey int32) {
+	if c == nil || c.link == nil || worldKey <= 0 {
+		return
+	}
+	mapTid := c.s.mapTid(worldKey)
+	if mapTid <= 0 || mapTid == worldKey {
+		return
+	}
+	c.mu.Lock()
+	if c.worldMaps == nil {
+		c.worldMaps = map[int32]int32{}
+	}
+	if c.worldMaps[worldKey] == mapTid {
+		c.mu.Unlock()
+		return
+	}
+	c.worldMaps[worldKey] = mapTid
+	c.mu.Unlock()
+	c.link.send(0x18, (&skillW{}).i32(worldKey).i32(mapTid))
+}
+
 // addPlayer registers a role (ADD_PLAYER).
 func (c *combatSys) addPlayer(p *Player) {
 	if c == nil {
 		return
 	}
 	v := c.s.world.snap(p)
+	c.ensureWorldMap(v.WorldTid)
 	var hp, mp int32
 	if p.info != nil {
 		hp, mp = p.info.Detail.Hp, p.info.Detail.Mp
@@ -206,6 +230,7 @@ func (c *combatSys) remove(id int64) {
 }
 
 func (c *combatSys) sendPos(id int64, world int32, x, y, z float32, dir uint8) {
+	c.ensureWorldMap(world)
 	c.link.send(0x05, (&skillW{}).i64(id).i32(world).f32(x).f32(y).f32(z).u8(dir))
 }
 

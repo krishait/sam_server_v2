@@ -22,8 +22,9 @@ $CXX -std=c++17 -D_GLIBCXX_USE_CXX11_ABI=0 -O2 -g -fPIE -Wall -Wno-unused-parame
 $CXX -std=c++17 -D_GLIBCXX_USE_CXX11_ABI=0 -O2 -g -fPIE -Wall -Wno-unused-parameter -Wno-class-memaccess -c buffs.cpp -o buffs.o
 $CXX -std=c++17 -D_GLIBCXX_USE_CXX11_ABI=0 -O2 -g -fPIE -Wall -Wno-unused-parameter -Wno-class-memaccess -c learn.cpp -o learn.o
 $CXX -std=c++17 -D_GLIBCXX_USE_CXX11_ABI=0 -O2 -g -fPIE -Wall -Wno-unused-parameter -Wno-class-memaccess -c transform.cpp -o transform.o
-python3 gen_stubs.py host.o gsimage.o items.o reward.o tasks.o buffs.o learn.o transform.o
+$CXX -std=c++17 -D_GLIBCXX_USE_CXX11_ABI=0 -O2 -g -fPIE -Wall -Wno-unused-parameter -Wno-class-memaccess -c world_terrain.cpp -o world_terrain.o
+python3 gen_stubs.py host.o gsimage.o items.o reward.o tasks.o buffs.o learn.o transform.o world_terrain.o
 $CXX -c stubs.s -o stubs.o
-$CXX -pie -rdynamic -o "$OUT" host.o gsimage.o items.o reward.o tasks.o buffs.o learn.o transform.o stubs.o -L"$LIBDIR" -lskill -ltask -Wl,--no-as-needed -lz -Wl,-rpath,'$ORIGIN' -ldl
-rm -f host.o gsimage.o items.o reward.o tasks.o buffs.o learn.o transform.o stubs.o stubs.s undef_all.txt undef_lib.txt zlib_syms.txt
+$CXX -pie -rdynamic -o "$OUT" host.o gsimage.o items.o reward.o tasks.o buffs.o learn.o transform.o world_terrain.o stubs.o -L"$LIBDIR" -lskill -ltask -Wl,--no-as-needed -lz -Wl,-rpath,'$ORIGIN' -ldl
+rm -f host.o gsimage.o items.o reward.o tasks.o buffs.o learn.o transform.o world_terrain.o stubs.o stubs.s undef_all.txt undef_lib.txt zlib_syms.txt
 echo "built $OUT"

@@ -1,0 +1,19 @@
+#pragma once
+#include "abi.h"
+
+#include <string>
+
+// Loads gs world terrain (heightmap.bytes), convex collision (convexdata.bytes)
+// and navmesh (navmesh.bytes) lazily per map tid using the mapped gs image.
+bool world_init(const std::string& gsDir);
+
+// Maps an instance world key to its template map tid (for lazy loading).
+void world_set_map_tid(int worldKey, int mapTid);
+
+// Clears dynamic worldKey -> mapTid mappings (called when gogs disconnects).
+void world_clear_maps();
+
+float world_terrain_height(int worldKey, const Vector3& p);
+bool world_is_walkable(int worldKey, const Vector3& p);
+bool world_get_valid_pos(int worldKey, Vector3& pos, bool large);
+bool world_get_move_pos(int worldKey, const Vector3& startPos, const Vector3& targetPos, Vector3& out);

@@ -17,6 +17,7 @@
 #include "learn.h"
 #include "reward.h"
 #include "tasks.h"
+#include "world_terrain.h"
 #include "wrapper.h"
 
 #include <arpa/inet.h>
@@ -401,6 +402,9 @@ void ObjectInterface::KnockBack(const Vector3& from, float dist, int ms, int hei
     to.x += v.x * k;
     to.z += v.z * k;
   }
+  Vector3 traced = A->pos;
+  if (world_get_move_pos(A->world, A->pos, to, traced)) to = traced;
+  else to = A->pos;
   A->knockUntil = g_now + (ms > 0 ? ms : 0);
   if (A->npc && ms > 0) {
     buffs_set_idle(A, true);
@@ -416,10 +420,10 @@ static void knockTick() {
   }
 }
 bool ObjectInterface::IsMoveStoped() const { return true; }
-float ObjectInterface::GetTerrainHeightAt(const Vector3& p) const { return p.y; }
-bool ObjectInterface::IsWalkable(const Vector3&) { return true; }
-bool ObjectInterface::GetValidPos(Vector3&, bool) { return true; }
-bool ObjectInterface::GetMovePos(Vector3 p, Vector3& out) { out = p; return true; }
+float ObjectInterface::GetTerrainHeightAt(const Vector3& p) const { return world_terrain_height(A->world, p); }
+bool ObjectInterface::IsWalkable(const Vector3& p) { return world_is_walkable(A->world, p); }
+bool ObjectInterface::GetValidPos(Vector3& p, bool large) { return world_get_valid_pos(A->world, p, large); }
+bool ObjectInterface::GetMovePos(Vector3 p, Vector3& out) { return world_get_move_pos(A->world, A->pos, p, out); }
 bool ObjectInterface::IsCombatState() { return A->combatUntil > g_now; }
 char ObjectInterface::GetCombatState() { return A->combatUntil > g_now ? 1 : 0; }
 char ObjectInterface::GetForceAttack() const { return 0; }
@@ -1434,6 +1438,11 @@ static void handle(uint8_t op, In& in) {
       LOGV("skillhost: player %lld team %lld\n", (long long)id, (long long)team);
       break;
     }
+    case 0x18: {  // instance worldKey -> mapTid mapping for terrain/collision lookup
+      int worldKey = in.get<int32_t>(), mapTid = in.get<int32_t>();
+      if (!in.bad) world_set_map_tid(worldKey, mapTid);
+      break;
+    }
     case 0x15: {  // a buff like the quest award DeliverBuff (tests, GM): {i64 role, u16 skill buff id}
       int64_t role = in.get<int64_t>();
       unsigned id = in.get<uint16_t>();
@@ -1575,6 +1584,7 @@ static void dropClient() {
   for (auto& kv : g_actors) { tasks_drop(kv.first); delete kv.second; }
   g_actors.clear();
   g_pending.clear();
+  world_clear_maps();
   LOGI("skillhost: gogs disconnected, actors cleared\n");
 }
 
@@ -1594,14 +1604,17 @@ int main(int argc, char** argv) {
   }
   signal(SIGPIPE, SIG_IGN);
   if (!loadGsCode(gs)) return 1;
+  std::string gsDir = gs;
+  {
+    size_t sl = gsDir.rfind('/');
+    gsDir = sl == std::string::npos ? "." : gsDir.substr(0, sl ? sl : 1);
+  }
   if (!noItems) {
     // gs item system from the folder of gs (gs.conf, config/): equipment properties
-    std::string dir = gs;
-    size_t sl = dir.rfind('/');
-    dir = sl == std::string::npos ? "." : dir.substr(0, sl ? sl : 1);
-    if (!items_init(dir)) LOGI("skillhost: no gs item system, equipment gives no properties\n");
-    else if (!noTasks && !tasks_init(dir)) LOGI("skillhost: no quests\n");
+    if (!items_init(gsDir)) LOGI("skillhost: no gs item system, equipment gives no properties\n");
+    else if (!noTasks && !tasks_init(gsDir)) LOGI("skillhost: no quests\n");
   }
+  if (!world_init(gsDir)) LOGI("skillhost: no world terrain/collision data, skill moves use raw coordinates\n");
   __ENABLE_SKPRINTF(skdebug);  // PlayerTemplate::Load sets it from gs.conf
   std::string hp = listen;
   size_t colon = hp.rfind(':');

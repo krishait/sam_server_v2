@@ -161,6 +161,7 @@ func (s *Server) syncNPCs(p *Player) {
 	n := s.npcs
 	var adds, moves []*skillW
 	var added []int64
+	addedWorlds := map[int32]bool{}
 	n.mu.Lock()
 	for id := range n.seen[p.RoleID] {
 		_, o := n.find(id)
@@ -181,6 +182,7 @@ func (s *Server) syncNPCs(p *Player) {
 			}
 			adds = append(adds, w)
 			added = append(added, o.ID)
+			addedWorlds[o.World] = true
 			cb.reg = true
 		} else if cb.world == o.World && cb.x == o.X && cb.y == o.Y && cb.z == o.Z && cb.dir == o.Dir {
 			continue
@@ -197,6 +199,9 @@ func (s *Server) syncNPCs(p *Player) {
 		}
 	}
 	c.mu.Unlock()
+	for wk := range addedWorlds {
+		c.ensureWorldMap(wk)
+	}
 	for _, w := range adds {
 		c.link.send(0x03, w)
 	}
