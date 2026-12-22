@@ -8,6 +8,7 @@ package gsbot
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -362,6 +363,67 @@ func (b *Bot) Send(name string, vals map[string]any) error {
 // SendRaw sends raw gs command bytes (u16 id + fields).
 func (b *Bot) SendRaw(data []byte) error {
 	return b.SendProto(uproto.TypeLineData, &uproto.LineData{Data: data})
+}
+
+// CreateRole creates a new character on this account (prof 1..6, gender 0..1).
+func (b *Bot) CreateRole(prof, gender uint8) (uproto.NetRoleInfo, error) {
+	if err := b.SendProto(uproto.TypeCreateRole, &uproto.CreateRoleMsg{
+		Accountid: []byte(b.cfg.UID),
+		Roleinfo:  uproto.CreateRoleInfo{Prof: prof, Gender: gender},
+	}); err != nil {
+		return uproto.NetRoleInfo{}, err
+	}
+	f, err := b.expect(uproto.TypeCreateRoleRe)
+	if err != nil {
+		return uproto.NetRoleInfo{}, err
+	}
+	var re uproto.CreateRoleReFull
+	if err := re.Decode(gnet.NewReader(f.Payload)); err != nil {
+		return uproto.NetRoleInfo{}, fmt.Errorf("CreateRole_Re: %w", err)
+	}
+	if re.Result != 0 {
+		return uproto.NetRoleInfo{}, fmt.Errorf("CreateRole_Re result %d", re.Result)
+	}
+	b.Roles = append(b.Roles, re.Roleinfo)
+	return re.Roleinfo, nil
+}
+
+// RequestChangeLine asks the gate/ctrl to switch the active character to lineID.
+func (b *Bot) RequestChangeLine(lineID int32) error {
+	return b.SendProto(uproto.TypeReLogin, &uproto.ReLogin{Roleid: b.RoleID, LineID: lineID})
+}
+
+// ConfirmEnterWorld sends EnterWorld for the currently selected role (e.g. after a line switch).
+func (b *Bot) ConfirmEnterWorld() error {
+	return b.SendProto(uproto.TypeEnterWorld, &uproto.EnterWorld{Roleid: b.RoleID})
+}
+
+func encodeSubOp(cmd uint16, typ uint32, msg interface{ Encode(*gnet.Writer) }) []byte {
+	w := gnet.NewWriter(64)
+	if msg != nil {
+		msg.Encode(w)
+	}
+	body := w.Bytes()
+	out := make([]byte, 0, 10+len(body))
+	out = binary.LittleEndian.AppendUint16(out, cmd)
+	out = binary.LittleEndian.AppendUint32(out, typ)
+	out = binary.LittleEndian.AppendUint32(out, uint32(len(body)))
+	return append(out, body...)
+}
+
+// MailOp sends C2S mail_op (cmd 58) wrapping a GNET mail protocol.
+func (b *Bot) MailOp(typ uint32, msg interface{ Encode(*gnet.Writer) }) error {
+	return b.SendRaw(encodeSubOp(58, typ, msg))
+}
+
+// AuctionOp sends C2S auction_op (cmd 60) wrapping a GNET auction protocol.
+func (b *Bot) AuctionOp(typ uint32, msg interface{ Encode(*gnet.Writer) }) error {
+	return b.SendRaw(encodeSubOp(60, typ, msg))
+}
+
+// Logout sends C2S logout (logout_type 0).
+func (b *Bot) Logout() error {
+	return b.Send("logout", map[string]any{"logout_type": 0})
 }
 
 // Ping sends a keep-alive.

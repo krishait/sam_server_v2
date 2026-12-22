@@ -121,7 +121,7 @@ setup_release() {
         "$BASE_DIR/server1/net/data" "$BASE_DIR/server1/net/logs" "$BASE_DIR/server1/game/logs"
 
     chmod +x "$BASE_DIR/servman.sh" 2>/dev/null || true
-    for b in samnet wdb2sqlite dbproxy gsbot gogs skillhost; do
+    for b in samnet wdb2sqlite dbproxy gsbot gogs skillhost e2etest; do
         [ -f "$BIN_DIR/$b" ] && chmod +x "$BIN_DIR/$b"
     done
     for b in SDK/billing/billing SDK/billing/billingctl SDK/logd/logd SDK/hestia/hestia; do
@@ -503,6 +503,111 @@ show_logs() {
     esac
 }
 
+# --- Automated Checks & E2E Tests ---
+
+check_proc_ports() {
+    local label="$1" pf="$2" ports="${3:-}"
+    local ok=0
+    if ! pid_alive "$pf"; then
+        log_err "  [FAIL] $label process stopped ($pf)"
+        return 1
+    fi
+    local p
+    for p in $ports; do
+        if ! port_open "$p"; then
+            log_err "  [FAIL] $label port $p not listening"
+            ok=1
+        fi
+    done
+    if [ "$ok" -eq 0 ]; then
+        log_ok "  [PASS] $label (pid $(read_pid "$pf"))"
+    fi
+    return "$ok"
+}
+
+check_server() {
+    log_info "=== Running post-deploy checks ($BASE_DIR) ==="
+    local fail=0
+
+    log_info "-- Processes & ports --"
+    check_proc_ports "SDK logd"       "$RUN_DIR/sdk-logd.pid"       "11000 11003" || fail=1
+    check_proc_ports "SDK hestia"     "$RUN_DIR/sdk-hestia.pid"     "34567 34568" || fail=1
+    check_proc_ports "SDK billing"    "$RUN_DIR/sdk-billing.pid"    "10001 10002 10003" || fail=1
+    check_proc_ports "cross samnet"   "$RUN_DIR/cross-samnet.pid"   "11400 11600 11100 11300 59900" || fail=1
+    check_proc_ports "server1 samnet" "$RUN_DIR/server1-samnet.pid" "21400 21600 21100 21300 29000" || fail=1
+
+    local srv yml tag port pf
+    for srv in cross server1; do
+        while IFS= read -r yml; do
+            [ -n "$yml" ] || continue
+            tag="$(gogs_tag_of "$yml")"
+            port="$(gogs_skillhost_port "$yml")"
+            [ -n "$port" ] && { check_proc_ports "$srv skillhost $tag" "$RUN_DIR/${srv}-skillhost-${tag}.pid" "$port" || fail=1; }
+            check_proc_ports "$srv gogs $tag" "$RUN_DIR/${srv}-gogs-${tag}.pid" "" || fail=1
+        done < <(gogs_yaml_files "$srv")
+        shopt -s nullglob
+        for pf in "$RUN_DIR/${srv}-gs-"*.pid; do
+            check_proc_ports "$(basename "$pf" .pid)" "$pf" "" || fail=1
+        done
+        shopt -u nullglob
+    done
+
+    log_info "-- Recent logs scan --"
+    local logf hits pattern='LoadFromDB failed|panic:|Segmentation fault|execute error 13'
+    local log_files=(
+        "$BASE_DIR/cross/net/logs/samnet.log"
+        "$BASE_DIR/server1/net/logs/samnet.log"
+        "$BASE_DIR/server1/game/logs/gs_ext1.log"
+    )
+    shopt -s nullglob
+    log_files+=("$BASE_DIR/server1/game/logs"/skillhost_*.log "$BASE_DIR/server1/game/logs"/gogs_*.log)
+    shopt -u nullglob
+    for logf in "${log_files[@]}"; do
+        [ -f "$logf" ] || continue
+        local slice
+        if [[ "$logf" == *samnet.log ]]; then
+            slice="$(awk '/samnet\[db\] ready:/{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$logf")"
+        elif [[ "$logf" == *gs_ext1.log ]]; then
+            slice="$(awk '/TRACE : LineDBClient:OnAddSession/{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$logf")"
+        else
+            slice="$(tail -n 200 "$logf")"
+        fi
+        hits="$(printf '%s\n' "$slice" | grep -E "$pattern" | head -n 5 || true)"
+        if [ -n "$hits" ]; then
+            log_err "  [FAIL] $(basename "$logf"):"
+            printf '%s\n' "$hits" | sed 's/^/         /'
+            fail=1
+        else
+            log_ok "  [PASS] $(basename "$logf") clean"
+        fi
+    done
+
+    if [ -x "$BIN_DIR/e2etest" ]; then
+        log_info "-- Live smoke test (e2etest -mode smoke) --"
+        if ! "$BIN_DIR/e2etest" -mode smoke "$@"; then
+            fail=1
+        fi
+    else
+        log_warn "bin/e2etest not found; skipping live smoke test"
+    fi
+
+    if [ "$fail" -eq 0 ]; then
+        log_ok "=== CHECK PASSED ==="
+        return 0
+    fi
+    log_err "=== CHECK FAILED ==="
+    return 1
+}
+
+test_server() {
+    if [ ! -x "$BIN_DIR/e2etest" ]; then
+        log_err "bin/e2etest missing"
+        return 1
+    fi
+    log_info "=== Running live e2e tests (e2etest -mode full) ==="
+    "$BIN_DIR/e2etest" -mode full "$@"
+}
+
 menu() {
     while true; do
         echo -e "\n${YELLOW}--- SAM v2 Release Manager ($BASE_DIR) ---${NC}"
@@ -516,6 +621,8 @@ menu() {
         echo "11. Start server1  12. Stop server1"
         echo "13. Start C++ gs lines (cross/server1)   14. Stop C++ gs lines"
         echo "15. Billingctl status / attention orders"
+        echo "16. Check (processes, ports, logs + smoke e2e)"
+        echo "17. Test (full live e2e suite)"
         echo "q. Exit"
         read -r -p "Select: " ch
         case "$ch" in
@@ -543,6 +650,8 @@ menu() {
             15)
                 (cd "$BASE_DIR/SDK/billing" && ./billingctl -c billing.yaml status && ./billingctl -c billing.yaml orders attention)
                 ;;
+            16) check_server ;;
+            17) test_server ;;
             q|Q) exit 0 ;;
             *) log_err "Unknown option" ;;
         esac
@@ -562,6 +671,8 @@ Usage: $0 [command]
   start-gs <cross|server1> [line]   Start legacy C++ gs line(s)
   stop-gs  <cross|server1>          Stop legacy C++ gs line(s)
   reload-billing         Send SIGHUP to billing to reload Charge.xml
+  check [e2etest flags]  Verify processes, ports, recent logs and run smoke e2e
+  test [e2etest flags]   Run full live e2e suite (bin/e2etest -mode full)
   logs <svc>             Tail logs (sdk-billing, cross-samnet, server1-samnet, ...)
 EOF
 }
@@ -582,6 +693,8 @@ case "${1:-}" in
     start-gs)      [ "${2:-}" = "cross" ] || [ "${2:-}" = "server1" ] || { usage; exit 1; }; start_gs_lines "$2" "${3:-}" ;;
     stop-gs)       [ "${2:-}" = "cross" ] || [ "${2:-}" = "server1" ] || { usage; exit 1; }; stop_gs_lines "$2" ;;
     reload-billing) reload_billing ;;
+    check)         shift; check_server "$@" ;;
+    test)          shift; test_server "$@" ;;
     logs)          show_logs "${2:-server1-samnet}" ;;
     -h|--help|help) usage ;;
     *)             usage; exit 1 ;;

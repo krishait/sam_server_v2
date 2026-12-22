@@ -2,6 +2,7 @@ package gsbot
 
 import (
 	"context"
+	"encoding/binary"
 	"net"
 	"testing"
 	"time"
@@ -174,5 +175,35 @@ func TestBotAgainstGoGate(t *testing.T) {
 		t.Logf("bot received s2c %d %s %v", m.ID, m.Name, m.Fields)
 	case <-time.After(5 * time.Second):
 		t.Fatal("no S2C at bot")
+	}
+}
+
+func TestEncodeSubOpAndHelpers(t *testing.T) {
+	mailBytes := encodeSubOp(58, uproto.TypeGetMailList, &uproto.GetMailList{Roleid: 12345})
+	if len(mailBytes) < 10 || binary.LittleEndian.Uint16(mailBytes[0:2]) != 58 {
+		t.Fatalf("bad mail_op cmd header: %x", mailBytes)
+	}
+	if binary.LittleEndian.Uint32(mailBytes[2:6]) != uproto.TypeGetMailList {
+		t.Fatalf("bad mail_op type: %d", binary.LittleEndian.Uint32(mailBytes[2:6]))
+	}
+	bodyLen := int(binary.LittleEndian.Uint32(mailBytes[6:10]))
+	if bodyLen != len(mailBytes)-10 {
+		t.Fatalf("bad mail_op length: got %d want %d", bodyLen, len(mailBytes)-10)
+	}
+	var gm uproto.GetMailList
+	if err := gm.Decode(gnet.NewReader(mailBytes[10:])); err != nil || gm.Roleid != 12345 {
+		t.Fatalf("mail_op body decode failed: %+v err=%v", gm, err)
+	}
+
+	aucBytes := encodeSubOp(60, uproto.TypeAuctionOpen, &uproto.AuctionOpen{Roleid: 777})
+	if len(aucBytes) < 10 || binary.LittleEndian.Uint16(aucBytes[0:2]) != 60 {
+		t.Fatalf("bad auction_op cmd header: %x", aucBytes)
+	}
+	if binary.LittleEndian.Uint32(aucBytes[2:6]) != uproto.TypeAuctionOpen {
+		t.Fatalf("bad auction_op type: %d", binary.LittleEndian.Uint32(aucBytes[2:6]))
+	}
+	var ao uproto.AuctionOpen
+	if err := ao.Decode(gnet.NewReader(aucBytes[10:])); err != nil || ao.Roleid != 777 {
+		t.Fatalf("auction_op body decode failed: %+v err=%v", ao, err)
 	}
 }
