@@ -77,7 +77,7 @@ func (s *Server) sendBranchSkills(p *Player, skillPkt []byte) {
 	if p.info == nil {
 		return
 	}
-	d := &p.info.Detail
+	d := s.detailOf(p)
 	skills, ok := parseSavedSkills(s.skillData(p)) // learn.go
 	if (!ok || len(skills) == 0) && len(skillPkt) > 2 {
 		skills, _ = parseSkillList(skillPkt[2:])

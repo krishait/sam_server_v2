@@ -38,6 +38,8 @@ bool gs_hook(uintptr_t fn, void* target);
 // Loads the equipment and activates what the player can wear (enter world).
 void items_load(EquipCtx* c, unsigned char* prop, const std::vector<ItemRec>& equipment);
 // PlayerImpl::RefreshEquipment (after a skill is learned: its addons reach it).
+// The equipment changed (reinforced, new gems ...): the old one is deactivated first.
+void items_reload(EquipCtx* c, unsigned char* prop, const std::vector<ItemRec>& equipment);
 void items_refresh(EquipCtx* c, unsigned char* prop);
 
 struct EquipResult {

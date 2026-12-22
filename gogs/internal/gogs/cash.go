@@ -151,6 +151,7 @@ func (s *Server) cashSpent(p *Player, cash, bound, cur, bind int32, why cashReas
 	if s.taskOn() {
 		s.taskEvent(p, tevCash, (&skillW{}).u32(uint32(cash)).u32(uint32(bound)).b)
 	}
+	s.growSpent(p, cash+bound) // activities with awards for spending
 	s.count("cash.spent")
 	log.Printf("gogs: role %d spends %d %s (%s %d), left %d cash %d bind cash", p.RoleID, cash+bound, name[5:], cashReasonName[why.typ], why.id, cur, bind)
 	s.gameLog(logFormat, fmt.Sprintf("%s:%s:typeinfo=%d:offset=%d:subtypeinfo=%d:subtypeinfo2=%d", name, s.logRole(p, cur, bind), why.typ, cash+bound, why.id, why.num))
@@ -223,7 +224,7 @@ func (s *Server) logRole(p *Player, cash, bind int32) string {
 	cluster := int32(0)
 	if p.info != nil {
 		aid, league, cluster = p.info.Accountid, p.info.LeagueId, p.info.SrcClusterId
-		fight = p.info.Detail.FightValue
+		fight = s.detailOf(p).FightValue
 	}
 	return fmt.Sprintf("from=%d:aid=%s:roleid=%d:prof=%d:level=%d:fightvalue=%d:teamid=%d:leagueid=%d:channel_id=%d:channel=%s:mac=%s:os=0:cashadd=0:cash=%d:bind_cash=%d",
 		cluster, aid, p.RoleID, v.Prof, v.Level, fight, s.teamOf(p.RoleID), league, p.login.ChannelID, p.login.ChannelName, p.login.DeviceUniqid, cash, bind)

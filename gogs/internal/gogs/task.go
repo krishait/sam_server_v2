@@ -66,6 +66,8 @@ const (
 	tactScene     = 14
 	tactCtrl      = 15
 	tactMines     = 16
+	tactGS        = 17 // growth_role.go
+	tactFact      = 18
 
 	s2cObtainItem   = 77
 	s2cSpendMoney   = 84
@@ -173,13 +175,34 @@ func (s *Server) taskSnap(p *Player, w *skillW, npc int64, npcTid uint32, npcWor
 		w.u32(tid)
 	}
 	b.mu.Unlock()
-	w.u16(0) // titles: not on this line yet
+	titles := parseTitles(s.detailOf(p).TitleData)
+	w.u16(uint16(len(titles)))
+	for _, id := range titles {
+		w.i32(id)
+	}
 	w.i64(npc).u32(npcTid).i32(npcWorld).f32(nx).f32(ny).f32(nz)
 	t := s.taskRole(p)
 	st := s.taskSt()
 	st.mu.Lock()
 	w.u32(t.achieve).u32(t.fight).i32(t.faction).u16(uint16(len(t.repu))).raw(t.repu)
 	st.mu.Unlock()
+}
+
+// parseTitles lists the titles of RoleDetail.TitleData (PlayerTitle::Save: i32
+// version 1, u8, i32 n, i32 m, n + m x {i32 title, i64 time, u8}).
+func parseTitles(b []byte) []int32 {
+	if len(b) < 13 || le32(b, 0) != 1 {
+		return nil
+	}
+	n := int(le32(b, 5)) + int(le32(b, 9))
+	if n < 0 || n > 10000 || len(b) != 13+13*n {
+		return nil
+	}
+	l := make([]int32, n)
+	for i := range l {
+		l[i] = int32(le32(b, 13+13*i))
+	}
+	return l
 }
 
 // taskLoad is op 0x10, after ADD_PLAYER (also again after a skillhost reconnect).
@@ -476,8 +499,13 @@ func (s *Server) onTaskActions(r *skillR) {
 			s.count("task.data")
 		case tactTitle:
 			id, give := r.i32(), r.u8()
-			log.Printf("gogs: role %d quest title %d (give %d) not done on this line", role, id, give)
-			s.count("task.title_skipped")
+			if p != nil && !r.bad {
+				fn := "_ZN13TaskInterface12GiveOneTitleEi"
+				if give == 0 {
+					fn = "_ZN13TaskInterface13TakeAwayTitleEi"
+				}
+				go s.growCall(p, "quest title", growCallStep(fn, int64(id), 0, 0))
+			}
 		case tactCash:
 			cash, bind, task := r.i32(), r.i32(), r.u32()
 			if p != nil && !r.bad { // cash.go
@@ -524,6 +552,18 @@ func (s *Server) onTaskActions(r *skillR) {
 			cid, on := r.i32(), r.u8()
 			if p != nil && !r.bad {
 				s.taskWorld(p, func(n *npcSystem, w *npcWorld) { n.activeSpawn(w, cid, on != 0) })
+			}
+		case tactGS: // a TaskInterface function for growthhost
+			name := string(r.bytes(int(r.u8())))
+			a, b, c := r.i64(), r.i64(), r.i64()
+			if p != nil && !r.bad {
+				go s.growCall(p, "quest award", growCallStep(name, a, b, c))
+			}
+		case tactFact:
+			name := string(r.bytes(int(r.u8())))
+			a, b := r.i64(), r.i64()
+			if p != nil && !r.bad {
+				s.taskGrowFact(p, name, a, b)
 			}
 		case tactMines: // SummonMineNearPlayer (minion.go)
 			pack := r.i32()

@@ -24,6 +24,10 @@ float rw_team_exp_adjust(int n);        // PlayerTemplate::GetTeamExpAdjust(memb
 void rw_load_worlds(const std::string& gsConf);
 float rw_team_share_distance(int worldTid);
 bool rw_unique_world(int worldTid);
+// Fights between players: pk 0 the PK value grows, 1 no fights, 2 no
+// punishment; force: the mode everybody has there (force_attack), 0 = own.
+struct WorldPK { int pk = 0; int force = 0; bool arena = false; };
+WorldPK rw_world_pk(int worldTid);
 
 struct DropItem {
   int quality = 0;  // ItemManager::GenerateItem quality (pick-up delay)

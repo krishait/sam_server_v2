@@ -30,6 +30,7 @@
 #include <cstring>
 #include <ctime>
 #include <map>
+#include <tuple>
 #include <strings.h>
 #include <set>
 #include <string>
@@ -161,6 +162,29 @@ struct TaskInterface {
   int GetBuffRemainTime(unsigned);
   void TakeAwayBuff(unsigned);
   void DeliverBuff(unsigned, unsigned);
+  // the progression systems
+  int GetPKValue();
+  int GetWingNum();
+  int GetGemLevel();
+  bool CheckAwakeLucky(unsigned);
+  int GetEnhanceLevel();
+  int GetEquipSoulNum(unsigned, unsigned);
+  bool CheckUnlockHorcrux(unsigned);
+  int GetMinEnhanceLevel();
+  bool HasCard(unsigned);
+  int GetVital();
+  int GetGemNum(unsigned);
+  int GetMountNum() const;
+  int GetWingLevel() const;
+  int GetMountLevel() const;
+  int GetServantNum(unsigned, unsigned) const;
+  int GetMountEquipNum(int) const;
+  bool IsServantUnlockShape(unsigned) const;
+  int GetActivateServantNum() const;
+  void DeliverVital(int, unsigned, int64_t);
+  void TakeAwayVital(unsigned, unsigned);
+  void DeliverPKValue(unsigned);
+  void ResetPKValue();
 };
 
 struct World {
@@ -235,6 +259,7 @@ struct TaskCtx {
   // gs PlayerReputation (264 bytes), filled from the snapshot before each event
   alignas(16) unsigned char repu[272];
   bool repuOK = false;
+  std::map<std::tuple<std::string, int64_t, int64_t>, int> facts;  // growFact: what growthhost knows
 };
 
 namespace {
@@ -254,7 +279,7 @@ struct WorldRegions {
 };
 std::map<int, WorldRegions*> g_worlds;
 
-TaskCtx* ctxOf(TaskInterface* t) { return (TaskCtx*)t->_imp; }
+TaskCtx* ctxOf(const TaskInterface* t) { return (TaskCtx*)t->_imp; }
 #define CTX ctxOf(this)
 
 // gs image functions
@@ -402,7 +427,8 @@ World* TaskInterface::GetWorld() {
   task_world_templ(CTX->snap.world);
   auto it = g_worlds.find(CTX->snap.world);
   if (it != g_worlds.end() && it->second) return (World*)it->second->world;
-  static unsigned char none[0x200];  // tid 0: no region check passes
+  static unsigned char none[0x200];
+  *(int*)(none + 0x70) = -1;  // no world has this tid: no region check passes
   return (World*)none;
 }
 int TaskInterface::GetPos(float* p) {
@@ -455,6 +481,52 @@ void TaskInterface::UseBothCash(int n, unsigned task) {
   put<int32_t>(c->out, -m); put<int32_t>(c->out, -b); put<uint32_t>(c->out, task);
 }
 bool TaskInterface::HasSkill(unsigned id) { return host_skill_level(CTX->role, id) > 0; }
+// ---- the progression systems (mounts, wings, servants, runes, gems, vitality,
+// PK value): growthhost has them. What a quest asks for the first time goes to
+// gogs (TACT_FACT) and is 0 until the answer (TEV_FACT) is here; gogs sends it
+// again when it changes. What a quest gives or takes goes there too (TACT_GS).
+static void putName(std::vector<unsigned char>& b, const char* name) {
+  size_t n = strlen(name);
+  put<uint8_t>(b, (uint8_t)n);
+  put(b, name, n);
+}
+static int growFact(TaskCtx* c, const char* name, int64_t a, int64_t b) {
+  auto r = c->facts.insert({std::make_tuple(std::string(name), a, b), 0});
+  if (r.second) {
+    act(c, TACT_FACT);
+    putName(c->out, name);
+    put<int64_t>(c->out, a); put<int64_t>(c->out, b);
+  }
+  return r.first->second;
+}
+static void growCall(TaskCtx* c, const char* name, int64_t a, int64_t b, int64_t x) {
+  act(c, TACT_GS);
+  putName(c->out, name);
+  put<int64_t>(c->out, a); put<int64_t>(c->out, b); put<int64_t>(c->out, x);
+}
+int TaskInterface::GetPKValue() { return growFact(CTX, "_ZN13TaskInterface10GetPKValueEv", 0, 0); }
+int TaskInterface::GetWingNum() { return growFact(CTX, "_ZN13TaskInterface10GetWingNumEv", 0, 0); }
+int TaskInterface::GetGemLevel() { return growFact(CTX, "_ZN13TaskInterface11GetGemLevelEv", 0, 0); }
+bool TaskInterface::CheckAwakeLucky(unsigned a) { return growFact(CTX, "_ZN13TaskInterface15CheckAwakeLuckyEj", a, 0) != 0; }
+int TaskInterface::GetEnhanceLevel() { return growFact(CTX, "_ZN13TaskInterface15GetEnhanceLevelEv", 0, 0); }
+int TaskInterface::GetEquipSoulNum(unsigned a, unsigned b) { return growFact(CTX, "_ZN13TaskInterface15GetEquipSoulNumEjj", a, b); }
+bool TaskInterface::CheckUnlockHorcrux(unsigned a) { return growFact(CTX, "_ZN13TaskInterface18CheckUnlockHorcruxEj", a, 0) != 0; }
+int TaskInterface::GetMinEnhanceLevel() { return growFact(CTX, "_ZN13TaskInterface18GetMinEnhanceLevelEv", 0, 0); }
+bool TaskInterface::HasCard(unsigned a) { return growFact(CTX, "_ZN13TaskInterface7HasCardEj", a, 0) != 0; }
+int TaskInterface::GetVital() { return growFact(CTX, "_ZN13TaskInterface8GetVitalEv", 0, 0); }
+int TaskInterface::GetGemNum(unsigned a) { return growFact(CTX, "_ZN13TaskInterface9GetGemNumEj", a, 0); }
+int TaskInterface::GetMountNum() const { return growFact(CTX, "_ZNK13TaskInterface11GetMountNumEv", 0, 0); }
+int TaskInterface::GetWingLevel() const { return growFact(CTX, "_ZNK13TaskInterface12GetWingLevelEv", 0, 0); }
+int TaskInterface::GetMountLevel() const { return growFact(CTX, "_ZNK13TaskInterface13GetMountLevelEv", 0, 0); }
+int TaskInterface::GetServantNum(unsigned a, unsigned b) const { return growFact(CTX, "_ZNK13TaskInterface13GetServantNumEjj", a, b); }
+int TaskInterface::GetMountEquipNum(int a) const { return growFact(CTX, "_ZNK13TaskInterface16GetMountEquipNumEi", a, 0); }
+bool TaskInterface::IsServantUnlockShape(unsigned a) const { return growFact(CTX, "_ZNK13TaskInterface20IsServantUnlockShapeEj", a, 0) != 0; }
+int TaskInterface::GetActivateServantNum() const { return growFact(CTX, "_ZNK13TaskInterface21GetActivateServantNumEv", 0, 0); }
+void TaskInterface::DeliverVital(int n, unsigned task, int64_t x) { growCall(CTX, "_ZN13TaskInterface12DeliverVitalEijl", n, task, x); }
+void TaskInterface::TakeAwayVital(unsigned n, unsigned task) { growCall(CTX, "_ZN13TaskInterface13TakeAwayVitalEjj", n, task, 0); }
+void TaskInterface::DeliverPKValue(unsigned n) { growCall(CTX, "_ZN13TaskInterface14DeliverPKValueEj", n, 0, 0); }
+void TaskInterface::ResetPKValue() { growCall(CTX, "_ZN13TaskInterface12ResetPKValueEv", 0, 0, 0); }
+
 unsigned TaskInterface::GetSkillLev(unsigned id) { return host_skill_level(CTX->role, id); }
 // gs: SkillInterface::AddSkill(id, level 1) + learn_skill (learn.cpp); the level is not used
 void TaskInterface::DeliverSkill(unsigned id, unsigned lvl) { learn_deliver(CTX->role, id); }
@@ -1114,6 +1186,25 @@ WorldTemplate* task_world_templ(int world) {
   return (WorldTemplate*)w->templ;
 }
 
+int task_pk_regions(int worldTid, float x, float z) {
+  if (worldTid <= 0 || !g_ready) return 0;
+  WorldTemplate* wt = task_world_templ(worldTid);
+  if (!wt) return 0;
+  // UERegionMan begins with its UERegionSet; the regions of the map hold their
+  // first state at +0xc (only 14 no-punish regions of instances have a controller)
+  using Get = unsigned char* (*)(void*, float, float);
+  static const Get get[3] = {gsfn<Get>("_ZN11UERegionSet18GetPKRegionByPointEff"),
+                             gsfn<Get>("_ZN11UERegionSet25GetSanctuaryRegionByPointEff"),
+                             gsfn<Get>("_ZN11UERegionSet22GetPKFreeRegionByPointEff")};
+  void* set = (unsigned char*)wt + 0xb8;
+  int bits = 0;
+  for (int i = 0; i < 3; i++) {
+    unsigned char* r = get[i] ? get[i](set, x, z) : nullptr;
+    if (r && r[0xc]) bits |= 1 << i;
+  }
+  return bits;
+}
+
 // gs image WorldTemplateManager::Get(this, world) -> ours
 static WorldTemplate* task_world_templ_thunk(void*, int world) { return task_world_templ(world); }
 
@@ -1345,6 +1436,30 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
     case TEV_MAIL:
       t->SendSystemMail(arg<uint32_t>(a, n));
       break;
+    case TEV_NAMED: {
+      uint8_t len = arg<uint8_t>(a, n);
+      if (n < len + 12u) break;
+      std::string name((const char*)a, len);
+      a += len;
+      n -= len;
+      uint32_t x = arg<uint32_t>(a, n), y = arg<uint32_t>(a, n), z = arg<uint32_t>(a, n);
+      // only OnTask...(TaskInterface*, whole numbers)
+      size_t p = name.find("P13TaskInterface");
+      if (name.compare(0, 2, "_Z") != 0 || name.find("OnTask") == std::string::npos || p == std::string::npos) break;
+      if (name.find_first_not_of("ijlmhatsbcv", p + 16) != std::string::npos) break;
+      if (void* fn = dlsym(RTLD_DEFAULT, name.c_str())) ((void (*)(TaskInterface*, uint32_t, uint32_t, uint32_t))fn)(t, x, y, z);
+      break;
+    }
+    case TEV_FACT: {
+      uint8_t len = arg<uint8_t>(a, n);
+      if (n < len + 20u) break;
+      std::string name((const char*)a, len);
+      a += len;
+      n -= len;
+      int64_t x = arg<int64_t>(a, n), y = arg<int64_t>(a, n);
+      c->facts[std::make_tuple(name, x, y)] = arg<int32_t>(a, n);
+      break;
+    }
     case TEV_VIP_UP:
       OnTaskVipLevelUp(t);
       break;

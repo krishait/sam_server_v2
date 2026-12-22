@@ -353,6 +353,21 @@ void items_load(EquipCtx* c, unsigned char* prop, const std::vector<ItemRec>& eq
   c->prop = nullptr;
 }
 
+void items_reload(EquipCtx* c, unsigned char* prop, const std::vector<ItemRec>& equipment) {
+  if (!c) return;
+  if (c->invBuilt) {
+    memcpy(c->act + kPropOff, prop, kPropSize);
+    c->prop = prop;
+    for (int i = 0; i < kEquipSlots; i++) {
+      void* it = InvAt(c->inv, (unsigned short)i);
+      if (!ItemInvalid(it)) ItemDeactivate(it, (unsigned short)i, c->act);
+    }
+    memcpy(prop, c->act + kPropOff, kPropSize);
+    c->prop = nullptr;
+  }
+  items_load(c, prop, equipment);
+}
+
 // PlayerImpl::CheckCandDoEquipTransfer(eq, inv)
 static bool checkTransfer(EquipCtx* c, void* bagItem, int eqIdx) {
   if (ItemInvalid(bagItem) || !ItemIsEquipment(bagItem)) return false;

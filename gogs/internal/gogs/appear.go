@@ -50,23 +50,25 @@ func (s *Server) addAppearState(p *Player, st map[string]any) map[string]any {
 	v |= s.modeOf(p.RoleID) // sneak.go
 	v = addShapeState(st, v, s.shapeOf(p.RoleID))
 	v |= s.teamBits(p.RoleID) // team.go
+	v |= s.pkBits(p)          // pvp.go
 	if info := p.info; info != nil {
+		d := s.detailOf(p) // growth_role.go
 		if info.LeagueId != 0 {
 			v |= stateLeague
 			st["idLeague"] = info.LeagueId
 			st["caste"] = int8(info.LeagueCaste)
 		}
-		if info.Detail.CurTitle != 0 {
+		if d.CurTitle != 0 {
 			v |= stateTitle
-			st["show_title"] = int32(info.Detail.CurTitle)
+			st["show_title"] = int32(d.CurTitle)
 		}
 		if info.SpouseId != 0 {
 			v |= stateSpouse
 			st["idSpouse"] = info.SpouseId
 		}
-		if info.Detail.WingId != 0 {
+		if d.WingId != 0 {
 			v |= stateWing
-			st["wingId"] = int32(info.Detail.WingId)
+			st["wingId"] = int32(d.WingId)
 		}
 	}
 	st["state"] = v
@@ -147,8 +149,10 @@ func (s *Server) applyAppearFields(pp *Player, dst map[string]any) {
 	if info == nil {
 		return
 	}
-	dst["branch"] = info.Detail.Branch
-	dst["skinId"] = info.Detail.SkinId
+	d := s.detailOf(pp) // growth_role.go
+	dst["branch"] = d.Branch
+	dst["pkLevel"] = pkLevel(d.PkValue)
+	dst["skinId"] = d.SkinId
 	dst["spouseId"] = info.SpouseId
 	dst["marry_status"] = uint8(info.MarryStatus)
 }

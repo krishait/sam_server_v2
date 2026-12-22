@@ -315,6 +315,7 @@ func (s *Server) onEquipped(r *skillR) {
 	b.mu.Unlock()
 	unlock()
 	s.count("inv.equip")
+	s.growSoon(p) // growth_role.go: RefreshFightValue
 }
 
 func (r *skillR) u16() uint16 {

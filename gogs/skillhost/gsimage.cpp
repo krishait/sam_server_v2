@@ -50,7 +50,7 @@ bool readAt(int fd, off_t off, void* buf, size_t n) {
 }
 }  // namespace
 
-bool gsimage_load(const char* path, std::string* err) {
+bool gsimage_load(const char* path, std::string* err, bool (*libs)(std::string* err)) {
   if (g_loaded) return true;
   int fd = open(path, O_RDONLY);
   if (fd < 0) { *err = std::string("open ") + path; return false; }
@@ -88,7 +88,15 @@ bool gsimage_load(const char* path, std::string* err) {
       }
     }
   }
+  // With libs two passes: what libc and libstdc++ give is bound first, since the
+  // constructors of the libraries already call gs functions.
   int unresolved = 0;
+  for (int pass = libs ? 0 : 1; pass < 2; pass++) {
+  if (pass == 0)
+    for (auto& p : ph)
+      if (p.p_type == PT_LOAD && (p.p_flags & PF_X))
+        mprotect((void*)(p.p_vaddr & ~(uintptr_t)(pg - 1)), p.p_memsz + (p.p_vaddr & (pg - 1)), PROT_READ | PROT_WRITE | PROT_EXEC);
+  if (pass == 1 && libs && !libs(err)) { close(fd); return false; }
   for (auto& s : sh) {
     if (s.sh_type != SHT_RELA) continue;
     std::vector<char> r = load(s);
@@ -98,6 +106,7 @@ bool gsimage_load(const char* path, std::string* err) {
       if (type != R_X86_64_JUMP_SLOT && type != R_X86_64_GLOB_DAT && type != R_X86_64_COPY) continue;
       auto* ds = (Elf64_Sym*)&dynsym[si * sizeof(Elf64_Sym)];
       const char* name = &dynstr[ds->st_name];
+      if (type == R_X86_64_COPY && pass == 1 && libs) continue;  // done in the first pass
       if (type == R_X86_64_COPY) {  // data the loader copies from a library into the executable
         void* src = dlsym(RTLD_DEFAULT, name);
         if (!src) { unresolved++; fprintf(stderr, "gsimage: no data %s\n", name); continue; }
@@ -111,9 +120,11 @@ bool gsimage_load(const char* path, std::string* err) {
         continue;
       }
       void* a = dlsym(RTLD_DEFAULT, name);
+      if (!a && pass == 0) continue;
       if (!a) { unresolved++; a = type == R_X86_64_JUMP_SLOT ? namedTrap(name) : nullptr; }
       *(uintptr_t*)e->r_offset = (uintptr_t)a + e->r_addend;
     }
+  }
   }
   for (auto& p : ph) {
     if (p.p_type != PT_LOAD || !(p.p_flags & PF_X)) continue;

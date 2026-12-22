@@ -159,6 +159,7 @@ func (s *Server) onSkillSave(r *skillR) {
 	}
 	s.skillSaves.Store(id, append([]byte(nil), b...))
 	s.count("learn.skill_saves")
+	s.growSoon(s.world.Get(id)) // growth_role.go: the fight value of the skills
 }
 
 // skillData is the role's skills now: the last set from skillhost, else what
@@ -185,8 +186,8 @@ func (s *Server) skillLeave(roleID int64) { s.skillSaves.Delete(roleID) }
 // branchTail is the ADD_PLAYER tail after BuffData: u8 RoleDetail.Branch.
 func (s *Server) branchTail(p *Player, w *skillW) {
 	var b uint8
-	if p.info != nil {
-		b = uint8(p.info.Detail.Branch)
+	if d := s.detailOf(p); d.Branch != 0 {
+		b = d.Branch
 	}
 	w.u8(b)
 }

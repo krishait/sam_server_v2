@@ -63,6 +63,7 @@ type Config struct {
 	GSDataRoot string `yaml:"gs_data_root"` // folder with data_base.bytes and the map folders (default: from gs.conf)
 
 	SkillHost      string `yaml:"skill_host"`       // combat.go: skillhost host:port (empty = no combat)
+	GrowthHost     string `yaml:"growth_host"`      // growth.go: the growthhost program (empty = the file beside gogs, "off" = none)
 	InstancesViaGS bool   `yaml:"instances_via_gs"` // instance.go: let the C++ gs lines host instances (default: gogs hosts them)
 	LogAddr        string `yaml:"log_addr"`         // cash.go: logd host:port for the cash records ("" = off)
 	SaveTasks      bool   `yaml:"save_tasks"`       // task.go: write the quest data back (PutRole mask 0x02); off: quests are forgotten at logout
@@ -124,7 +125,10 @@ type Server struct {
 	mazeOnce sync.Once
 	team     *teamState // team.go
 	teamOnce sync.Once
-	mail     mailState // mail.go
+	mail     mailState   // mail.go
+	growth   *growthHost // growth.go (nil = off)
+	grown    growTable   // growth_role.go
+	pk       pkState     // pvp.go
 }
 
 // New makes a line; Start connects it.
@@ -144,6 +148,7 @@ func New(cfg Config) *Server {
 		s.defaultSkins = loadDefaultSkins(s.npcs.elems)
 	}
 	s.combat = newCombat(s)
+	s.growth = newGrowthHost(cfg)
 	s.ctrl = newLink("ctrl", cfg.CtrlAddr, s.onCtrlConnect, s.onCtrlFrame)
 	if cfg.DBAddr != "" {
 		s.db = newLink("db", cfg.DBAddr, nil, nil)
@@ -167,6 +172,8 @@ func (s *Server) Start() {
 		g.start()
 	}
 	s.startNPCMoves() // npc_move.go
+	s.growth.start()  // growth.go
+	s.growTicker()    // growth_role.go
 	s.combat.start()  // combat.go
 }
 
@@ -176,6 +183,7 @@ func (s *Server) Close() {
 	s.stopTaskBeat() // task.go
 	s.stopTeamBeat() // team.go
 	s.combat.close()
+	s.growth.close()
 	for _, g := range s.gates {
 		g.close()
 	}
@@ -290,6 +298,11 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 			s.count("ctrl.PlayerChangeLine")
 			go s.handleChangeLine(&m)
 		}
+	case uproto.TypePayActivityNotify: // growth_role.go
+		var m uproto.PayActivityNotify
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.onPayActivity(&m)
+		}
 	case uproto.TypeCashNotify: // cash.go
 		var m uproto.CashNotify
 		if m.Decode(gnet.NewReader(payload)) == nil {
@@ -385,9 +398,11 @@ func (s *Server) leave(roleID int64) {
 	s.skillLeave(roleID)
 	s.summonLeave(roleID) // summon.go
 	s.teamLeave(roleID)   // team.go
+	s.pkLeave(roleID)     // pvp.go
 	s.exchLeave(roleID)
 	s.instLeave(roleID)
 	s.mazeLeave(roleID)
+	s.growLeave(roleID)
 	s.taskLeave(roleID)
 	log.Printf("gogs: role %d left", roleID)
 }
@@ -444,6 +459,8 @@ func (s *Server) roleValue(p *Player, all bool) roleData {
 	v.DataMask = 0
 	at := s.savePlace(p) // instance.go: outside of an instance
 	v.Detail.WorldTid, v.Detail.Posx, v.Detail.Posy, v.Detail.Posz, v.Detail.Dir = at.world, at.x, at.y, at.z, at.dir
+	s.growSave(p, &v)                                       // growth_role.go: progression systems
+	s.pkSave(p, &v)                                         // pvp.go
 	v.Detail.MountData = s.mountSave(p, v.Detail.MountData) // mount.go
 	s.invSave(p, &v)                                        // inventory.go: bag only when it changed
 	s.rewardSave(p, &v)                                     // reward.go: level, exp, stored exp
@@ -534,7 +551,7 @@ func (s *Server) playerInfo(pp *Player) map[string]any {
 	}
 	s.applyAppearFields(pp, m)
 	if pp.info != nil {
-		m["power"] = int32(pp.info.Detail.FightValue)
+		m["power"] = int32(s.detailOf(pp).FightValue)
 	}
 	return m
 }
@@ -604,6 +621,7 @@ func (s *Server) enterPlayer(p *Player) {
 	s.applyDiff(p, d, nil)
 	s.refreshNPCs(p)
 	s.sendWorldStatus(p) // entry.go: the client creates its HUD on this
+	s.growEnter(p)       // growth_role.go: before skillhost, it needs the properties
 	s.combatEnter(p)
 	s.teamEnter(p)     // team.go
 	s.makeAllStored(p) // mail.go
@@ -646,6 +664,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.exchAllData(p)         // exchange.go: long_cooldown_data
 		s.instAllData(p)         // instance.go: instance times, first enter
 		s.mazeAllData(p)         // maze.go
+		s.growAllData(p)         // growth_role.go
 		s.sendSkins(p)           // entry.go: last, the client takes it as "all data is here"
 	case "transport":
 		s.handleTransport(p, msg.Fields) // transport.go
@@ -654,7 +673,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMailCmd(p, name, m.Data) && !s.handleAuctionCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleGrowCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMailCmd(p, name, m.Data) && !s.handleAuctionCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

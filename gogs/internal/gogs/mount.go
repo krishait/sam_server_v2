@@ -141,7 +141,7 @@ func (s *Server) mountOf(p *Player) *mountState {
 	}
 	m := &mountState{}
 	if p.info != nil {
-		m.data = parseMountData(p.info.Detail.MountData)
+		m.data = parseMountData(s.detailOf(p).MountData)
 	}
 	if m.data.current != 0 {
 		if lvl, ok := m.data.level(m.data.current); ok {

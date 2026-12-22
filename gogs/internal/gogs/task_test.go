@@ -261,6 +261,7 @@ func TestTaskRewardsSkillhost(t *testing.T) {
 
 	cfg := DefaultConfig()
 	cfg.GSConf, cfg.GSDataRoot, cfg.GSExtConf, cfg.SkillHost = conf, data, os.Getenv("GOGS_GS_EXT"), addr
+	cfg.GrowthHost = os.Getenv("GOGS_GROWTHHOST")
 	s := New(cfg)
 	if s.combat == nil {
 		t.Fatal("combat off")
@@ -340,4 +341,11 @@ func TestTaskRewardsSkillhost(t *testing.T) {
 		t.Fatal("no player_change_reputation")
 	}
 	t.Logf("S2C 137 %v, 139 %v", a, c)
+	if s.growth != nil { // growth_role.go: growthhost sees the finished quests
+		defer s.growth.close()
+		n := s.growRun(p, "finished", 0, growCallStep("_ZN13TaskInterface20GetTaskFinishedCountEj", 224, 0, 0))
+		if n == nil || len(n.results) == 0 || n.results[0] != 1 {
+			t.Fatalf("quest 224 finished in growthhost: %v", n.results)
+		}
+	}
 }

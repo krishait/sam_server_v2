@@ -11,7 +11,7 @@ package gogs
 //     and the player in no team; otherwise the team path (instance_team.go)
 //   - CheckPersonal: dead 0x177, level 0x178, premise item count 0x17b
 //   - every answer: instance_create_result (100) {i32 code, u32 tid, i64 role}
-// Not checked (no data on gogs): open times, premise grades, vitality, tower.
+// Not checked (no data on gogs): open times, premise grades, tower.
 // Type 14 is a fight of the oracle maze: maze.go gives its monster and drops.
 //
 // gogs then makes a copy of the instance map (world tid id_instance) under its
@@ -42,8 +42,8 @@ package gogs
 // role_in_war 9 marker (born_place_monster_id), revive at the nearest role 6
 // marker; markers (5, 6, 8, 9) are not spawned. world_status gives the
 // instance type, template, time left, time used.
-// The waves, bosses and doors: spawner.go, mobscript.go, commander.go. Not
-// done yet: vitality.
+// The waves, bosses and doors: spawner.go, mobscript.go, commander.go. The
+// vitality an instance costs: growth_role.go.
 
 import (
 	"encoding/binary"
@@ -70,6 +70,7 @@ const (
 	errInstLevel      = 0x178
 	errInstTimes      = 0x179
 	errInstItem       = 0x17b
+	errInstVital      = 0x18a
 	errInstNotUnique  = 0x17d
 	errInstNoTeam     = 0x17e
 	errInstNoInst     = 0x185
@@ -125,6 +126,7 @@ type instTempl struct {
 	openType                   int32       // instance_time.go
 	open                       []instOpenSlot
 	difficulty                 int32
+	vital                      int32             // vitality for the first enter (growth_role.go)
 	levelMode, level           int32             // npc_level.go
 	packs                      map[uint32]uint32 // the tower: monster package -> monster of this floor
 	resume                     bool              // back into it after a lost connection (instance_resume.go)
@@ -159,7 +161,7 @@ func (s *Server) instTemplOf(tid int32) *instTempl {
 		bornTid: g(0x50), rebornTid: g(0x54), commander: g(0x58), autoTask: g(0x5c), firstTask: g(0x60), finishSecs: g(0x64),
 		minTeam: g(0x6c), maxTeam: g(0x70), daily: g(0x74), shared: g(0x78),
 		minLvl: int32(uint8(g(0x84))), maxLvl: int32(uint8(g(0x88))),
-		itemID: g(0xa4), itemNeed: g(0xa8), itemCost: g(0xac)}
+		itemID: g(0xa4), itemNeed: g(0xa8), itemCost: g(0xac), vital: g(0x8c)}
 	if t.maxLvl == 0 {
 		t.maxLvl = 200
 	}
@@ -436,6 +438,9 @@ func (s *Server) instCheck(p *Player, t *instTempl, enter bool) int32 {
 			return errInstItem
 		}
 	}
+	if t.vital > 0 && !enter && !s.vitalEnough(p, t.vital) {
+		return errInstVital
+	}
 	return 0
 }
 
@@ -672,7 +677,8 @@ func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64
 	return true
 }
 
-// instFirstEnter is InstancePlayerImpl::OnEnterFirstTime (without vitality).
+// instFirstEnter is InstancePlayerImpl::OnEnterFirstTime, and the vitality
+// PlayerEnterWorld takes after it.
 func (s *Server) instFirstEnter(p *Player, inst *instWorld) int32 {
 	t := inst.t
 	lim := s.instLimitOf(p)
@@ -706,6 +712,7 @@ func (s *Server) instFirstEnter(p *Player, inst *instWorld) int32 {
 	if t.firstTask != 0 || t.autoTask != 0 {
 		go s.instGiveTasks(p, t.firstTask, t.autoTask)
 	}
+	s.vitalSpend(p, t.vital)
 	s.count("instance.first_enter")
 	return 0
 }
@@ -1224,6 +1231,20 @@ func (l *instLimit) addReset(diff int32) {
 		}
 	}
 	l.resets = append(l.resets, diff, 1)
+}
+
+// instTake adds the visits growthhost counted (instance_wipeout).
+func (s *Server) instTake(p *Player, before, after []byte) {
+	x, y := parseInstLimit(before), parseInstLimit(after)
+	l := s.instLimitOf(p)
+	st := s.instSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, tid := range y.order {
+		for n := x.times[tid]; n < y.times[tid]; n++ {
+			l.inc(tid)
+		}
+	}
 }
 
 // instNewDay is instance_limit_data::OnDailyUpdate for a player who is here.

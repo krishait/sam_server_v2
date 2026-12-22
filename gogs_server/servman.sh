@@ -121,7 +121,7 @@ setup_release() {
         "$BASE_DIR/server1/net/data" "$BASE_DIR/server1/net/logs" "$BASE_DIR/server1/game/logs"
 
     chmod +x "$BASE_DIR/servman.sh" 2>/dev/null || true
-    for b in samnet wdb2sqlite dbproxy gsbot gogs skillhost e2etest; do
+    for b in samnet wdb2sqlite dbproxy gsbot gogs skillhost growthhost e2etest; do
         [ -f "$BIN_DIR/$b" ] && chmod +x "$BIN_DIR/$b"
     done
     for b in SDK/billing/billing SDK/billing/billingctl SDK/logd/logd SDK/hestia/hestia; do

@@ -99,7 +99,7 @@ func loadDefaultSkins(el *gamedata.Elements) map[int]uint16 {
 func (s *Server) sendSkins(p *Player) {
 	var data []byte
 	if p.info != nil {
-		data = p.info.Detail.SkinData
+		data = s.detailOf(p).SkinData
 	}
 	s.sendCmd(p, "player_skin_data", skinFields(parseSkins(data, s.defaultSkins[int(p.Prof)], time.Now().Unix())))
 }

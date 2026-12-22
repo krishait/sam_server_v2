@@ -219,7 +219,8 @@ func (c *combatSys) addPlayer(p *Player) {
 			hp = -1 // skillhost: still dead (0 would mean full HP)
 		}
 	}
-	if c.actors[p.RoleID] == nil {
+	isNew := c.actors[p.RoleID] == nil
+	if isNew {
 		c.actors[p.RoleID] = &combatActor{}
 	}
 	c.mu.Unlock()
@@ -230,12 +231,14 @@ func (c *combatSys) addPlayer(p *Player) {
 	c.s.rewardTail(p, w) // reward.go
 	c.s.buffTail(p, w)   // buff.go
 	c.s.branchTail(p, w) // learn.go
+	c.s.growTail(p, w)   // growth_role.go
 	c.link.send(0x02, w)
 	if t := c.s.teamOf(p.RoleID); t != 0 { // team.go: skillhost op 0x17
 		c.link.send(0x17, (&skillW{}).i64(p.RoleID).i64(t))
 	}
-	c.s.mazeBuffsOn(p) // maze.go
-	c.s.taskLoad(p)    // task.go: the quests after the actor
+	c.s.pkSend(p, isNew) // pvp.go
+	c.s.mazeBuffsOn(p)   // maze.go
+	c.s.taskLoad(p)      // task.go: the quests after the actor
 }
 
 func (c *combatSys) remove(id int64) {
@@ -651,6 +654,8 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onBuffSave(r)
 	case 0x94: // buff.go: moved by a skill
 		s.onSkillMove(r)
+	case 0x9D: // pvp.go: fights between players
+		s.onPK(r)
 	case 0x9C: // npc_policy.go: a skill a script's monster learned
 		if id, cd, rng := r.i32(), r.i32(), r.f32(); !r.bad {
 			s.npcs.onLearnedSkill(id, cd, rng)
@@ -737,7 +742,8 @@ func (s *Server) playerDie(id, killer int64) {
 			"instance_reborn_times": 0})
 	}
 	s.sendCmd(p, "self_info_00", s.selfInfo00(p))
-	s.instPlayerDied(p) // instance.go
+	s.pkKilled(p, killer) // pvp.go
+	s.instPlayerDied(p)   // instance.go
 	if killer != 0 {
 		s.instPlayerEvent(v.WorldTid, id, 0, killer) // commander.go
 		s.scriptKill(killer, id)                     // mobscript.go

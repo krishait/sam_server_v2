@@ -13,6 +13,7 @@ gogs_server/
     samnet                   # unified network daemon: db + query + ctrl + gate + admin + IWEB
     gogs                     # Go gs game line
     skillhost                # C++ skill runner for gogs
+    growthhost               # progression systems, fight value and vitality for gogs (gogs starts it)
     libskill.so, libtask.so  # original shared libraries
     gs.gz                    # compressed C++ gs (unpacked to bin/gs by setup)
     wdb2sqlite, dbproxy, gsbot

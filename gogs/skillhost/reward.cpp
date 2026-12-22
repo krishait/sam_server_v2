@@ -101,7 +101,7 @@ bool profLimit(int tid, int& mask) {
   return fn(body, mask);
 }
 
-struct WorldConf { int type = 0; int share = 0; };
+struct WorldConf { int type = 0; int share = 0; WorldPK pk; };
 std::map<int, WorldConf> g_worldConf;  // gs.conf [World_*] by tid
 
 }  // namespace
@@ -132,6 +132,7 @@ void rw_load_worlds(const std::string& file) {
   int tid = 0, tid2 = 0;  // tid2: the section is for the worlds tid..tid2
   WorldConf c;
   auto flush = [&]() {
+    if (c.type == 5 || c.type == 12 || c.type == 13) c.pk.pk = 2;
     if (in && tid > 0)
       for (int t = tid; t == tid || t <= tid2; t++) g_worldConf[t] = c;
     tid = tid2 = 0;
@@ -159,6 +160,19 @@ void rw_load_worlds(const std::string& file) {
     else if (k == "tid2") tid2 = atoi(v.c_str());
     else if (k == "type") c.type = atoi(v.c_str());
     else if (k == "team_share_distance") c.share = atoi(v.c_str());
+    else if (k == "force_attack") c.pk.force = atoi(v.c_str());
+    else if (k == "is_arena") c.pk.arena = atoi(v.c_str()) != 0;
+    else if (k == "limit") {
+      for (size_t i = 0; i < v.size();) {
+        size_t e = v.find(';', i);
+        std::string t = v.substr(i, e == std::string::npos ? e : e - i);
+        if (t == "pk-punish") c.pk.pk = 0;
+        else if (t == "no-pk-punish") c.pk.pk = 2;
+        else if (t == "pk-forbidden") c.pk.pk = 1;
+        if (e == std::string::npos) break;
+        i = e + 1;
+      }
+    }
   }
   flush();
   fclose(f);
@@ -168,6 +182,11 @@ float rw_team_share_distance(int worldTid) {
   auto it = g_worldConf.find(worldTid);
   int d = it == g_worldConf.end() ? 0 : it->second.share;
   return d ? (float)d : 60.f;  // InitWorldLimit: 0 -> 60
+}
+
+WorldPK rw_world_pk(int worldTid) {
+  auto it = g_worldConf.find(worldTid);
+  return it == g_worldConf.end() ? WorldPK() : it->second.pk;
 }
 
 bool rw_unique_world(int worldTid) {  // World::IsUniqueWorld: type 1

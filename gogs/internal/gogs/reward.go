@@ -46,6 +46,7 @@ const (
 	matterStateItem = 2                // Matter matter_state
 	matterStateMony = 0x10
 	procBindOnPick  = 0x100 // Item::NeedBindOnPickup
+	expReasonAway   = 0x18  // gain_compensate_exp: not today's exp (IncExp)
 	expReasonKill   = 2     // change_reason 2 (receive_exp reason: x, z follow)
 )
 
@@ -154,6 +155,9 @@ func (s *Server) onExp(r *skillR) {
 	st.exp2[role] = exp2
 	st.mu.Unlock()
 	s.world.setLevelExp(p, level, exp)
+	if reason != expReasonAway {
+		s.growExpGain(p, int64(gained))
+	}
 	rx := newPkt(s2cReceiveExp).i32(gained).u8(typ).u8(reason).i32(param)
 	if reason == expReasonKill {
 		rx.f32bits(x).f32bits(z)
@@ -182,6 +186,7 @@ func (s *Server) onExp(r *skillR) {
 		m.Branch, m.Contribution, m.ContributionTotal = d.Branch, d.LeagueContribution, d.LeagueContributionTotal
 	}
 	_ = s.ctrl.send(uproto.TypeSyncRoleData, m)
+	s.growSoon(p) // growth_role.go: RefreshFightValue, what the level opens
 	log.Printf("gogs: role %d level up to %d", role, level)
 	s.count("reward.level_up")
 }

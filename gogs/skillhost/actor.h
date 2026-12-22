@@ -80,9 +80,20 @@ struct ActiveImpl {
 
   // NPC: experience (NPCTemplate::BuildBaseProp basic exp, from gogs), exp_mode
   // and the damage list (NPCImpl::AddHurtEntry: player -> damage, level, team).
+  std::vector<std::pair<uint16_t, uint32_t>> grow;  // properties of the progression systems (host.cpp setGrow)
   int expMode = 0;
   struct Hurt { int64_t dmg = 0; int level = 0; int64_t team = 0; };
   std::map<int64_t, Hurt> hurt;
+
+  // pvp.cpp: fights between players (gs PlayerPK, PlayerImpl + 0x25b8 / 0x48c8)
+  struct Pk {
+    char force = 0;             // C2S player_set_force_attack
+    int value = 0;              // PK value (PlayerPK::PointToValue)
+    int64_t league = 0;
+    int invader = 0, combat = 0;                // seconds left
+    int loginProtect = 0, deathProtect = 0;     // seconds left
+    bool sanctuary = false;     // in a peace zone (as the client knows)
+  } pk;
 
   // buffs.cpp: gs BuffMan (ActiveImpl + 0x1438), BuffNotifier (+0x40),
   // active_seal (+0x1428) and the property updates ObjectInterface asked for

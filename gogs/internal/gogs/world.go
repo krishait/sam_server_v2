@@ -27,13 +27,13 @@ type Player struct {
 	X, Y, Z  float32
 	Dir      uint8
 
-	login   uproto.PlayerLogin // ctrl's login: IP, channel, device (cash.go records)
-	info    *roleData          // what GetRole returned; saved back on logout
+	login     uproto.PlayerLogin // ctrl's login: IP, channel, device (cash.go records)
+	info      *roleData          // what GetRole returned; saved back on logout
 	visible   map[int64]bool
 	ready     bool          // initial entry started (EnterWorldEx or first C2S)
 	enterDone chan struct{} // closed when initial entry packets have been sent
 	cell      cellKey
-	sneak   bool // sneak.go: the others do not see the player
+	sneak     bool // sneak.go: the others do not see the player
 }
 
 type cellKey struct {
@@ -102,6 +102,17 @@ func (w *World) Get(roleID int64) *Player {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.players[roleID]
+}
+
+// all lists the players on the line.
+func (w *World) all() []*Player {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	l := make([]*Player, 0, len(w.players))
+	for _, p := range w.players {
+		l = append(l, p)
+	}
+	return l
 }
 
 // Count is the number of players on the line.

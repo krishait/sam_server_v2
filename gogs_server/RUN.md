@@ -13,6 +13,7 @@ gogs_server/
     samnet                   # єдиний мережевий сервіс: db + query + ctrl + gate + admin + IWEB
     gogs                     # лінія gs на Go
     skillhost                # C++ виконавець скілів для gogs
+    growthhost               # системи прокачки, бойова сила й «Бодрість» для gogs (gogs запускає його сам)
     libskill.so, libtask.so  # оригінальні бібліотеки
     gs.gz                    # стиснутий C++ gs (розпаковується в bin/gs командою setup)
     wdb2sqlite, dbproxy, gsbot
@@ -86,4 +87,4 @@ chmod +x servman.sh
 .\build_release.ps1
 ```
 
-Скрипт перезбирає всі модулі (`net_v2`, `gogs`, `sdk_v2`) під `linux/amd64` і копіює бінарники в `gogs_server/bin/` та `gogs_server/SDK/`. `skillhost` збирається на Linux у `gogs/skillhost/`: `LIBDIR=. OUT=../../gogs_server/bin/skillhost sh build.sh`.
+Скрипт перезбирає всі модулі (`net_v2`, `gogs`, `sdk_v2`) під `linux/amd64` і копіює бінарники в `gogs_server/bin/` та `gogs_server/SDK/`. `skillhost` збирається на Linux у `gogs/skillhost/`: `LIBDIR=. OUT=../../gogs_server/bin/skillhost sh build.sh` (поруч з'являється й `growthhost`).

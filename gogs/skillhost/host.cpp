@@ -16,6 +16,7 @@
 #include "items.h"
 #include "learn.h"
 #include "reward.h"
+#include "pvp.h"
 #include "subobj.h"
 #include "tasks.h"
 #include "world_terrain.h"
@@ -439,7 +440,7 @@ bool ObjectInterface::GetValidPos(Vector3& p, bool large) { return world_get_val
 bool ObjectInterface::GetMovePos(Vector3 p, Vector3& out) { return world_get_move_pos(A->world, A->pos, p, out); }
 bool ObjectInterface::IsCombatState() { return A->combatUntil > g_now; }
 char ObjectInterface::GetCombatState() { return A->combatUntil > g_now ? 1 : 0; }
-char ObjectInterface::GetForceAttack() const { return 0; }
+char ObjectInterface::GetForceAttack() const { return pvp_force(A); }
 int ObjectInterface::GetPropType() const { return 0; }
 
 // ActiveImpl::FillAttackMsg (gs 0x51d39e); SubObjectImpl::FillAttackMsg (0x777014) is a no-op
@@ -457,6 +458,7 @@ void ObjectInterface::FillAttackMsg(const XID&, AttackMSG& m) {
   m.ainfo.dir = A->dir;
   m.target_faction = 1;  // GetEnemyFaction(): who may be hit is decided in deliver()
   m.attacker_mode = 0;
+  pvp_fill(A, m);
   m.crit_rate = (float)c[260 / 4];
   m.pvp_damage = c[292 / 4];
   m.pvp_damage_ratio = cf[296 / 4];
@@ -488,16 +490,28 @@ static std::list<Pending> g_pending;
 // skill may touch. 1 self, 2 teammate, 4 friend player, 8 enemy player,
 // 0x10 friend NPC, 0x20 enemy NPC; pets, couple, master and specific NPC
 // (0x80, 0x100, 0x400, 0x200, 0x40) do not exist here. Enemy/friend is
-// ActiveObject::IsEnemyObject: never self, players vs monsters (no PvP yet).
+// ActiveObject::IsEnemyObject: never self, players vs monsters, players by the
+// PK rules (pvp.cpp).
 // Summons (NPCs with a master, gs MercenaryImpl: faction of the leader) are on
 // the players' side: they hit monsters, monsters hit them.
 static inline bool playerSide(const ActiveImpl* a) {
   return a->subobj ? a->subOwnerPlayer : (!a->npc || a->master != 0);
 }
+// the player behind an actor: itself, the owner of a SubObject, the master of a summon
+static ActiveImpl* playerOf(ActiveImpl* a) {
+  if (!a) return nullptr;
+  if (a->subobj) return a->subOwnerPlayer ? playerOf(findID(a->subOwner.id)) : nullptr;
+  if (!a->npc) return a;
+  return a->master ? playerOf(findID(a->master)) : nullptr;
+}
 static bool isEnemy(ActiveImpl* att, ActiveImpl* t) {
   if (t->subobj || t == att || t->unhittable) return false;
   if (att->subobj && t->id.id == att->subOwner.id) return false;
-  if (playerSide(att)) return t->npc && t->monster && !t->master;
+  if (playerSide(att)) {
+    if (t->npc && !t->master) return t->monster;
+    ActiveImpl *a = playerOf(att), *b = playerOf(t);
+    return a && b && pvp_enemy(a, b);
+  }
   if (!att->subobj && !att->monster) return !t->npc;  // other NPCs: players only, as before
   return playerSide(t);
 }
@@ -530,6 +544,7 @@ static bool canHit(ActiveImpl* att, ActiveImpl* t, int affect) {
   return dofilter(t, att, affect);
 }
 
+static bool g_pkFlag = false;  // the hit counts for the PK value (AttackMSG bit 3)
 static void deliver(int64_t attackerID, const Vector3& apos, ActiveImpl* t, AttackMSG m) {
   if (!t || t->dead || m.target_faction == 0) return;
   ActiveImpl* src = findID(attackerID);
@@ -539,12 +554,17 @@ static void deliver(int64_t attackerID, const Vector3& apos, ActiveImpl* t, Atta
     LOGV("skillhost: %lld drops skill %u from %lld (affect 0x%x)\n", (long long)t->id.id, m.skill_id, (long long)attackerID, m.affect_type);
     return;
   }
+  ActiveImpl* player = playerOf(src);
+  if (player && !t->npc && !pvp_recv(player, t, m)) return;
   // ActiveImpl::HandleEnchantMsg
   bool flag = !(m.attacker_mode & 0x20) && ((m.bitflag >> 3) & 1);
   ObjectInterface toi(t);
   XID ax = src->id;
   buffs_translate_recv(t, ax, m);  // BuffMan::EF_TranslateRecvAttack
+  bool was = g_pkFlag;
+  g_pkFlag = flag && player && !t->npc;
   t->skill.BeEnchanted(toi, ax, apos, m, flag);
+  g_pkFlag = was;
 }
 
 // gs tick rounding: 50 ms per tick (ms * 0.02f + 0.5f)
@@ -667,6 +687,7 @@ static void addHurt(ActiveImpl* t, const XID& att, int dmg) {
 
 static void die(ActiveImpl* t, const XID& killer) {
   if (t->dead) return;
+  if (!t->npc) pvp_death(t, playerOf(find(killer)), g_pkFlag);
   buffs_before_death(t);
   t->dead = true;
   t->hp() = 0;
@@ -684,6 +705,7 @@ int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool 
   if (t->dead) return 0;
   XID realAtt = (att.type == XID_SUBOBJECT) ? m.ainfo.attacker : att;
   markCombat(t, realAtt);
+  if (g_pkFlag && !t->npc) pvp_hit(playerOf(find(realAtt)), t, true);
   buffs_be_attacked(t, realAtt, m.ainfo, dmg, crit, m.attacker_mode, flags);  // BuffMan::EF_BeAttacked
   if (dmg > 0) {
     Out p;
@@ -700,7 +722,7 @@ int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool 
   return dmg;
 }
 void ObjectInterface::DoEnchant(const XID&, const AttackMSG&, int, bool, char, int, const Vector3&) {}
-void ObjectInterface::BeHurt(const XID& att, const attacker_info_t& ainfo, int dmg, bool, char) {
+void ObjectInterface::BeHurt(const XID& att, const attacker_info_t& ainfo, int dmg, bool flag, char) {
   ActiveImpl* t = A;
   if (t->dead || dmg <= 0) return;
   XID realAtt = (att.type == XID_SUBOBJECT) ? ainfo.attacker : att;
@@ -712,7 +734,12 @@ void ObjectInterface::BeHurt(const XID& att, const attacker_info_t& ainfo, int d
   if (t->hp() < 0) t->hp() = 0;
   sendHP(t, realAtt);
   addHurt(t, realAtt, dmg);
-  if (t->hp() == 0) die(t, realAtt);
+  if (t->hp() == 0) {  // a buff of an earlier hit carries its flag
+    bool was = g_pkFlag;
+    g_pkFlag = was || flag;
+    die(t, realAtt);
+    g_pkFlag = was;
+  }
 }
 void ObjectInterface::SendPerformSkill(unsigned short skill, unsigned char lvl, unsigned char stage, unsigned short ptime,
                                        unsigned char byServer, unsigned char flag, unsigned short, const XID* targets,
@@ -1215,6 +1242,66 @@ static void sendSkillData(ActiveImpl* a) {
   sendS2C(S2C_SELF, a->id, p);
 }
 
+// Properties of the progression systems (mounts, wings, servants, runes,
+// ranks ...), worked out by growthhost: u16 n, n x {u16 offset in active_prop,
+// u32 value}: an int to add, or a float at the offsets of growFloat. What was
+// added before is taken off first.
+static bool growFloat(int off) {
+  if (off >= 768 && off < 1920) {  // enh_param x3
+    switch ((off - 768) % 384) {
+      case 212: case 216: case 220: case 224: case 228: case 280: case 288: case 296: case 320: case 328: case 376: case 380: return true;
+    }
+    return false;
+  }
+  if (off < 4160) return (off - 1920) % 280 == 208;  // scale_enh_param x8: walk_speed
+  return (off >= 4656 && off < 4788) || off == 4796;
+}
+static void growAdd(ActiveImpl* a, int sign) {
+  for (auto& g : a->grow) {
+    if (g.first < 768 || g.first > 4796) continue;
+    if (growFloat(g.first)) {
+      float f;
+      memcpy(&f, &g.second, 4);
+      *(float*)(a->prop + g.first) += sign * f;
+    } else {
+      *(int*)(a->prop + g.first) += sign * (int)g.second;
+    }
+  }
+}
+static void setGrow(ActiveImpl* a, In& in) {
+  int n = in.get<uint16_t>();
+  std::vector<std::pair<uint16_t, uint32_t>> l;
+  for (int i = 0; i < n && !in.bad; i++) {
+    uint16_t off = in.get<uint16_t>();
+    uint32_t v = in.get<uint32_t>();
+    l.push_back({off, v});
+  }
+  if (in.bad) return;
+  growAdd(a, -1);
+  a->grow = l;
+  growAdd(a, 1);
+}
+
+// 0x1F: a progression command changed the player: {i64 role, u8 what (1: the
+// equipment follows as in ADD_PLAYER), u16 n, n x {u16 offset, u32 value}}.
+static void opGrowth(In& in) {
+  int64_t id = in.get<int64_t>();
+  uint8_t what = in.get<uint8_t>();
+  ActiveImpl* a = findID(id);
+  if (what & 1) {
+    in.get<uint8_t>();  // female: as it was
+    int n = in.get<uint16_t>();
+    std::vector<ItemRec> equipment;
+    for (int i = 0; i < n && !in.bad; i++) equipment.push_back(getItem(in));
+    if (!in.bad && a && !a->npc && a->eq) items_reload(a->eq, a->prop, equipment);
+  }
+  if (in.bad || !a || a->npc) return;
+  setGrow(a, in);
+  updateProps(a);
+  sendProps(a);
+  sendFullProps(a);
+}
+
 static void opAddPlayer(In& in) {
   int64_t id = in.get<int64_t>();
   int world = in.get<int32_t>();
@@ -1243,9 +1330,13 @@ static void opAddPlayer(In& in) {
   // optional tail after BuffData: u8 RoleDetail.Branch (active_prop::SetBranch)
   int branch = 0;
   if (!in.bad && in.off + 1 <= in.n) branch = in.get<uint8_t>();
+  // optional tail after the branch: the progression systems (setGrow)
   if (in.bad || !g_inited) return;
+  ActiveImpl::Pk pk;
+  if (ActiveImpl* old = findID(id)) pk = old->pk;  // added again: the marks and the protection stay
   delActor(id);
   ActiveImpl* a = new ActiveImpl();
+  a->pk = pk;
   a->id = XID(XID_PLAYER, id);
   a->world = world; a->pos = pos; setDir(a, dir);
   a->level() = level; a->prof() = prof;
@@ -1276,6 +1367,7 @@ static void opAddPlayer(In& in) {
     a->eq = items_new(female, a);
     items_load(a->eq, a->prop, equipment);  // PlayerImpl: Inventory load + RefreshEquipment
   }
+  if (in.off + 2 <= in.n) setGrow(a, in);
   updateProps(a);
   a->hp() = hp > 0 ? hp : a->maxHP();
   if (hp < 0) { a->hp() = 0; a->dead = true; }  // re-registered while dead
@@ -1450,6 +1542,7 @@ static void opCast(In& in, bool instant) {
 static void heartbeat() {
   for (auto& kv : g_actors) {
     ActiveImpl* a = kv.second;
+    if (!a->npc) pvp_heartbeat(a);
     if (a->dead) continue;
     buffs_heartbeat(a);
     if (a->dead) continue;
@@ -1709,7 +1802,13 @@ static void handle(uint8_t op, In& in) {
       int world = in.get<int32_t>();
       Vector3 pos = in.vec();
       unsigned char dir = in.get<uint8_t>();
-      if (ActiveImpl* a = findID(id)) { a->world = world; a->pos = pos; setDir(a, dir); }
+      if (ActiveImpl* a = findID(id)) {
+        bool came = a->world != world;
+        a->world = world;
+        a->pos = pos;
+        setDir(a, dir);
+        if (came && !a->npc) pvp_enter(a);
+      }
       break;
     }
     case 0x06: {
@@ -1766,6 +1865,19 @@ static void handle(uint8_t op, In& in) {
       break;
     }
     case 0x0C: opEquip(in); break;
+    case 0x1F: opGrowth(in); break;
+    case 0x20: {  // pvp.h: {i64 role, i8 mode, i32 PK value, i64 league, i32 seconds as an invader, u8 1: just came}
+      int64_t id = in.get<int64_t>();
+      int force = in.get<int8_t>(), value = in.get<int32_t>();
+      int64_t league = in.get<int64_t>();
+      int invader = in.get<int32_t>();
+      bool came = in.get<uint8_t>() != 0;
+      ActiveImpl* a = findID(id);
+      if (in.bad || !a || a->npc) break;
+      pvp_set(a, force, value, league, invader);
+      if (came) pvp_enter(a);
+      break;
+    }
     case 0x10: opTaskLoad(in); break;
     case 0x11: opTaskEvent(in); break;
     case 0x12: {  // S2C task_data (115) for get_task_data

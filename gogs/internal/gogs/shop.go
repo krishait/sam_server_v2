@@ -784,8 +784,8 @@ func (s *Server) vipLimit(p *Player, field string) int32 {
 func (s *Server) sendVip(p *Player) {
 	lv, charged := s.vipOf(p)
 	gifts := uint32(0)
-	if p.info != nil && len(p.info.Detail.VipData) >= 8 { // i32, i32 gifts received
-		gifts = binary.LittleEndian.Uint32(p.info.Detail.VipData[4:])
+	if d := s.detailOf(p); len(d.VipData) >= 8 { // i32, i32 gifts received
+		gifts = binary.LittleEndian.Uint32(d.VipData[4:])
 	}
 	s.invSend(p, newPkt(s2cVipInfo).u8(uint8(lv)).i32(charged).u32(gifts))
 }
