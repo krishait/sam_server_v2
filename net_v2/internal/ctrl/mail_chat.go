@@ -179,16 +179,16 @@ func (po *PostOffice) HandleGetMailAttach(p *PeerConn, fromLine bool, body []byt
 		}
 	}
 	if fromLine {
-		if syncRetcode == uproto.ErrSuccess && (dbRes.Exp > 0 || dbRes.ReputationInfo.ReputationId != 0 || dbRes.ReputationInfo.Reputation != 0) {
+		if syncRetcode == uproto.ErrSuccess && (dbRes.Exp > 0 || dbRes.AddCashReputation > 0 || dbRes.ReputationInfo.ReputationId != 0 || dbRes.ReputationInfo.Reputation != 0) {
 			var reps []uproto.ReputationInfo
 			if dbRes.ReputationInfo.ReputationId != 0 || dbRes.ReputationInfo.Reputation != 0 {
 				reps = []uproto.ReputationInfo{dbRes.ReputationInfo}
 			}
 			_ = p.SendProto(uproto.TypeGetExpFromMail, &uproto.GetExpFromMail{
-				MailId:      uproto.MailID{Roleid: msg.Roleid, MailId: msg.MailID},
-				Exp:         dbRes.Exp,
-				RoleLevel:   roleLevel,
-				Reputations: reps,
+				MailId:            uproto.MailID{Roleid: msg.Roleid, MailId: msg.MailID},
+				Exp:               dbRes.Exp,
+				AddCashReputation: dbRes.AddCashReputation, // VIP experience, not the role's level
+				Reputations:       reps,
 			})
 		}
 		po.sendVDataEndSync(p, msg.Roleid, syncRetcode, dbRes.Vdata)
@@ -239,12 +239,12 @@ func (po *PostOffice) HandleGGetAllMailAttach(p *PeerConn, body []byte) {
 			syncRetcode = dbRes.Retcode
 			partialOrFullOK = dbRes.Retcode == uproto.ErrSuccess || (dbRes.Retcode > 0x132 && dbRes.Retcode <= 0x135)
 			if partialOrFullOK {
-				if dbRes.Exp > 0 || len(dbRes.Reputations) > 0 {
+				if dbRes.Exp > 0 || dbRes.AddCashReputation > 0 || len(dbRes.Reputations) > 0 {
 					_ = p.SendProto(uproto.TypeGetExpFromMail, &uproto.GetExpFromMail{
-						MailId:      uproto.MailID{Roleid: msg.Roleid, MailId: 0},
-						Exp:         dbRes.Exp,
-						RoleLevel:   po.roleLevel(msg.Roleid),
-						Reputations: dbRes.Reputations,
+						MailId:            uproto.MailID{Roleid: msg.Roleid, MailId: 0},
+						Exp:               dbRes.Exp,
+						AddCashReputation: dbRes.AddCashReputation,
+						Reputations:       dbRes.Reputations,
 					})
 				}
 				if syncRetcode > 0x132 && syncRetcode <= 0x135 {
@@ -435,6 +435,29 @@ func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, fromLine bool, body []by
 	}
 }
 
+// systemMailAttr is what SystemSendMail::Handle marks: unread and the kinds of
+// attachments. The client shows "take" only by these bits, and a gs line
+// leaves them empty.
+func systemMailAttr(m *uproto.SystemSendMail) uint8 {
+	a, v := uint8(0x01), &m.Mail
+	if len(v.AttachObjs) > 0 {
+		a |= 0x02
+	}
+	if v.AttachMoney != 0 {
+		a |= 0x04
+	}
+	if v.AttachBindCash != 0 {
+		a |= 0x08
+	}
+	if v.AttachExp != 0 && v.Header.Attribute&0x40 == 0 { // 0x40: reputation in AttachExp
+		a |= 0x10
+	}
+	if m.ForceAttachCash == 1 && v.AttachCash != 0 {
+		a |= 0x20
+	}
+	return a
+}
+
 func (po *PostOffice) HandleSystemSendMail(body []byte) {
 	var msg uproto.SystemSendMail
 	if err := decodeProto(body, &msg); err != nil {
@@ -446,7 +469,7 @@ func (po *PostOffice) HandleSystemSendMail(body []byte) {
 	if msg.Mail.Header.SendTime == 0 {
 		msg.Mail.Header.SendTime = int32(time.Now().Unix())
 	}
-	msg.Mail.Header.Attribute |= 0x01
+	msg.Mail.Header.Attribute |= systemMailAttr(&msg)
 	resBytes, err := po.srv.db.CallRPCSync(uproto.TypeDBSendMail, &uproto.DBSendMailReq{
 		Mail: msg.Mail,
 	}, 10*time.Second)

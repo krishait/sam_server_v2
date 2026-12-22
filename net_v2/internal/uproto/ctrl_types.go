@@ -1164,16 +1164,16 @@ func (m *GetMailAttach) Decode(r *gnet.Reader) error {
 }
 
 type GetExpFromMail struct {
-	MailId      MailID
-	Exp         int64
-	RoleLevel   int32
-	Reputations []ReputationInfo
+	MailId            MailID
+	Exp               int64
+	AddCashReputation int32 // VIP reputation (63) of the crystals in the mail
+	Reputations       []ReputationInfo
 }
 
 func (m *GetExpFromMail) Encode(w *gnet.Writer) {
 	m.MailId.Encode(w)
 	w.I64(m.Exp)
-	w.I32(m.RoleLevel)
+	w.I32(m.AddCashReputation)
 	w.CompactUint(uint32(len(m.Reputations)))
 	for i := range m.Reputations {
 		m.Reputations[i].Encode(w)
@@ -1185,7 +1185,7 @@ func (m *GetExpFromMail) Decode(r *gnet.Reader) error {
 		return err
 	}
 	m.Exp = r.I64()
-	m.RoleLevel = r.I32()
+	m.AddCashReputation = r.I32()
 	n := r.CompactUint()
 	if r.Err() != nil {
 		return r.Err()

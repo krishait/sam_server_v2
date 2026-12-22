@@ -1,0 +1,349 @@
+package gogs
+
+import (
+	"encoding/binary"
+	"fmt"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"samnet/internal/gnet"
+	"samnet/internal/gsproto"
+	"samnet/internal/handler"
+	"samnet/internal/store"
+	"samnet/internal/uproto"
+)
+
+// mailOpCmd is C2S mail_op with a protocol in it.
+func mailOpCmd(typ uint32, m interface{ Encode(*gnet.Writer) }) []byte {
+	body := enc(m)
+	d := binary.LittleEndian.AppendUint16(nil, 58)
+	d = binary.LittleEndian.AppendUint32(d, typ)
+	d = binary.LittleEndian.AppendUint32(d, uint32(len(body)))
+	return append(d, body...)
+}
+
+// TestMailEndToEnd: db, ctrl and gate as they run, the Go gs as the line. The
+// client reads its mailbox through mail_op, takes attachments into the bag of
+// the line, gets the line's own mails, and the role saved at logout keeps it.
+func TestMailEndToEnd(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const role = int64(65537)
+	seedRole(t, st, "bot1", role, "Alpha", 1, 100, 100)
+	get := func(tbl string, v interface{ Decode(*gnet.Reader) error }) {
+		t.Helper()
+		if err := st.ReadTx(func(tx *store.Tx) error {
+			raw, ok, err := tx.Get(tbl, uproto.KeyI64(role))
+			if err != nil || !ok {
+				return err
+			}
+			return v.Decode(gnet.NewReader(raw))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bag := uproto.RoleBag{Money: 1000, BindCash: 10, NormalCapacity: 48, EquipCapacity: 48, ServantCapacity: 48,
+		NormalBackpack: []uproto.RoleItem{{Id: 700, Pos: 0, TotalCount: 5, MaxCount: 10}, {Id: 701, Pos: 1, TotalCount: 1, MaxCount: 1}}}
+	if err := st.WriteTx(func(tx *store.Tx) error { return tx.Put("bag", uproto.KeyI64(role), enc(&bag)) }); err != nil {
+		t.Fatal(err)
+	}
+	m1, err := handler.DeliverSystemMail(st, role, "GM", "one", "body", 500, 15, 0, []uproto.RoleItem{{Id: 700, TotalCount: 8, MaxCount: 10}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	line, enter := startTestLine(t, st, nil)
+	line.bagInit()
+	line.bags.mu.Lock()
+	line.bags.tmpls[700], line.bags.tmpls[701] = &itemTmpl{pile: 10}, &itemTmpl{pile: 1}
+	line.bags.mu.Unlock()
+	var mu sync.Mutex
+	frames := map[uint32][][]byte{}
+	b1, s1 := enter("bot1", role, func(typ uint32, payload []byte) {
+		mu.Lock()
+		frames[typ] = append(frames[typ], append([]byte(nil), payload...))
+		mu.Unlock()
+	})
+	defer b1.Close()
+	waitFor(t, "self_info", func() bool { return s1.Snapshot().Self.Known })
+	op := func(typ uint32, m interface{ Encode(*gnet.Writer) }) {
+		t.Helper()
+		if err := b1.SendRaw(mailOpCmd(typ, m)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer := func(typ uint32, m interface{ Decode(*gnet.Reader) error }) {
+		t.Helper()
+		waitFor(t, fmt.Sprintf("answer %d", typ), func() bool { mu.Lock(); defer mu.Unlock(); return len(frames[typ]) > 0 })
+		mu.Lock()
+		defer mu.Unlock()
+		if err := m.Decode(gnet.NewReader(frames[typ][0])); err != nil {
+			t.Fatal(err)
+		}
+		frames[typ] = nil
+	}
+
+	// the list and the text
+	op(uproto.TypeGetMailList, &uproto.GetMailList{Roleid: role})
+	var list uproto.GetMailListRe
+	answer(uproto.TypeGetMailListRe, &list)
+	if list.Retcode != 0 || len(list.MailList) != 1 || list.MailList[0].Id != m1 {
+		t.Fatalf("list %+v", list)
+	}
+	op(uproto.TypeGetMail, &uproto.GetMail{Roleid: role, MailID: m1})
+	var one uproto.GetMailRe
+	answer(uproto.TypeGetMailRe, &one)
+	if one.Retcode != 0 || one.Mail.AttachMoney != 500 || len(one.Mail.AttachObjs) != 1 {
+		t.Fatalf("mail %+v", one)
+	}
+	// another role's mailbox: error 3
+	op(uproto.TypeGetMailList, &uproto.GetMailList{Roleid: role + 1})
+	waitFor(t, "error", func() bool { return s1.Snapshot().Counts["error_message"] == 1 })
+
+	// one mail: 8 of item 700 onto the 5, the rest into the first empty slot
+	op(uproto.TypeGetMailAttach, &uproto.GetMailAttach{Roleid: role, MailID: m1})
+	var at uproto.GetMailAttachRe
+	answer(uproto.TypeGetMailAttachRe, &at)
+	if at.Retcode != 0 {
+		t.Fatalf("attach %+v", at)
+	}
+	waitFor(t, "bag on the line", func() bool { return line.Stats()["mail.sync"] == 1 })
+	p := line.World().Get(role)
+	b := line.bagOf(p)
+	check := func(money int64, bind int32, slots ...int64) {
+		t.Helper()
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.money != money || b.bindCash != bind {
+			t.Fatalf("money %d bind cash %d, want %d %d", b.money, b.bindCash, money, bind)
+		}
+		for i, n := range slots {
+			var have int64
+			if it := b.inv[invNormal].item(i); it != nil {
+				have = it.count
+			}
+			if have != n {
+				t.Fatalf("slot %d: %d, want %d", i, have, n)
+			}
+		}
+	}
+	check(1500, 25, 10, 1, 3, 0)
+	// a second time there is nothing in it
+	op(uproto.TypeGetMailAttach, &uproto.GetMailAttach{Roleid: role, MailID: m1})
+	answer(uproto.TypeGetMailAttachRe, &at)
+	waitFor(t, "second answer", func() bool { return line.Stats()["mail.sync"]+line.Stats()["mail.sync_refused"] == 2 })
+	check(1500, 25, 10, 1, 3, 0)
+
+	// the line's own mail: marked as one with an item, then "take all"
+	line.mailItem(role, &invItem{tid: 701, count: 1, pile: 1, proc: procBind2}, "test")
+	var mb uproto.MailBox
+	waitFor(t, "mail in the mailbox", func() bool { mb = uproto.MailBox{}; get("mailbox", &mb); return len(mb.SysMails) == 2 })
+	h := mb.SysMails[1].Header
+	if h.Sender != mailBagFull || h.SenderType != mailSender || h.Attribute != mailUnread|mailObj {
+		t.Fatalf("header %+v", h)
+	}
+	op(uproto.TypeGetAllMailAttach, &uproto.GetAllMailAttach{Roleid: role})
+	var all uproto.GetAllMailAttachRe
+	answer(uproto.TypeGetAllMailAttachRe, &all)
+	if all.Retcode != 0 || len(all.MailIDs) != 1 {
+		t.Fatalf("all %+v", all)
+	}
+	waitFor(t, "third answer", func() bool { return line.Stats()["mail.sync"] >= 2 && line.mail.idle(role) })
+	check(1500, 25, 10, 1, 3, 1)
+
+	op(uproto.TypeDeleteMail, &uproto.DeleteMail{Roleid: role, MailID: m1})
+	var del uproto.DeleteMailRe
+	answer(uproto.TypeDeleteMailRe, &del)
+	if del.Retcode != 0 || del.MailID != m1 {
+		t.Fatalf("delete %+v", del)
+	}
+
+	// attachments asked for right before the logout are saved too
+	if _, err := handler.DeliverSystemMail(st, role, "GM", "two", "body", 70, 0, 0, []uproto.RoleItem{{Id: 700, TotalCount: 4, MaxCount: 10}}); err != nil {
+		t.Fatal(err)
+	}
+	if !line.mailTakeAll(p) {
+		t.Fatal("take all refused")
+	}
+	if line.mailTakeAll(p) && line.Stats()["mail.sync"] < 3 {
+		t.Fatal("a second request before the answer")
+	}
+	line.leave(role)
+	var saved uproto.RoleBag
+	get("bag", &saved)
+	n := int32(0)
+	for _, it := range saved.NormalBackpack {
+		if it.Id == 700 {
+			n += it.TotalCount
+		}
+	}
+	if saved.Money != 1570 || saved.BindCash != 25 || n != 17 || len(saved.NormalBackpack) != 4 {
+		t.Fatalf("saved money %d bind cash %d item 700 x%d, %d slots", saved.Money, saved.BindCash, n, len(saved.NormalBackpack))
+	}
+}
+
+func (ms *mailState) idle(role int64) bool {
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	return ms.pend[role] == nil
+}
+
+// TestApplyVData: the answer is added to a bag that changed while it was on
+// its way: used and moved items, spent money, a slot taken meanwhile.
+func TestApplyVData(t *testing.T) {
+	s, sent := invTestServer(t, map[int32]*itemTmpl{500: {pile: 99}, 501: {pile: 1}, 502: {pile: 20}})
+	p := invPlayer(s, 7, uproto.RoleBag{Money: 1000, BindCash: 50, NormalCapacity: 48,
+		NormalBackpack: []uproto.RoleItem{ri(500, 0, 10), ri(502, 3, 6)}})
+	v := s.vitalData(p)
+	if v.Bag.Money != 1000 || len(v.Bag.NormalBackpack) != 2 || v.CashTotal != 500 || v.CashUsed != 120 {
+		t.Fatalf("vital data %+v", v)
+	}
+	b := s.bagOf(p)
+	// meanwhile: 4 of item 500 used, 300 spent, slot 1 taken, crystals charged
+	b.inv[invNormal].slots[0].count = 6
+	b.inv[invNormal].slots[1] = &invItem{tid: 501, count: 1, pile: 1}
+	b.money, b.cash, b.cashTotal = 700, 480, 600
+
+	got := uproto.VitalRoleData{CashTotal: 650, CashUsed: 120}
+	got.Bag = uproto.RoleBag{Money: 1200, BindCash: 40, NormalBackpack: []uproto.RoleItem{ri(500, 0, 15), ri(501, 1, 1), ri(502, 3, 4), ri(502, 2, 45)}}
+	s.applyVData(p, &v, &got)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.money != 900 || b.bindCash != 40 || b.cash != 530 || b.cashTotal != 650 {
+		t.Fatalf("money %d bind cash %d cash %d of %d", b.money, b.bindCash, b.cash, b.cashTotal)
+	}
+	want := map[int][2]int64{0: {500, 11}, 1: {501, 1}, 2: {501, 1}, 3: {502, 20}, 4: {502, 20}, 5: {502, 9}}
+	for i, it := range b.inv[invNormal].slots {
+		w, ok := want[i]
+		if (it != nil) != ok || ok && (int64(it.tid) != w[0] || it.count != w[1]) {
+			t.Fatalf("slot %d: %+v, want %v", i, it, w)
+		}
+	}
+	if len(pktsOf(*sent, s2cSelfItemInfo)) != 5 || len(pktsOf(*sent, s2cOwnMoney)) != 1 || !b.dirty {
+		t.Fatalf("shown: %d slots, %d money", len(pktsOf(*sent, s2cSelfItemInfo)), len(pktsOf(*sent, s2cOwnMoney)))
+	}
+}
+
+// TestMailOpRefused: what gs answers with error 3 (no ctrl here: a request
+// that cannot be sent leaves no lock behind).
+func TestMailOpRefused(t *testing.T) {
+	s, sent := invTestServer(t, map[int32]*itemTmpl{500: {pile: 99}})
+	bag := uproto.RoleBag{NormalCapacity: 48, NormalBackpack: []uproto.RoleItem{ri(500, 0, 10)}}
+	p := invPlayer(s, 7, bag)
+	bad := mailOpCmd(uproto.TypeGetMail, &uproto.GetMail{Roleid: 7, MailID: 1})
+	n := 0
+	for _, d := range [][]byte{
+		bad[:9],                // no header
+		bad[:len(bad)-1],       // shorter than it says
+		append(bad[:10:10], 1), // the same, no content
+		mailOpCmd(999, &uproto.GetMail{Roleid: 7}),
+		mailOpCmd(uproto.TypeGetMail, &uproto.GetMail{Roleid: 8}),
+		mailOpCmd(uproto.TypePlayerSendMail, &uproto.PlayerSendMail{Roleid: 7, Receiver: 7}),
+		mailOpCmd(uproto.TypePlayerSendMail, &uproto.PlayerSendMail{Roleid: 7, Receiver: 8, AttachObjPos: 0, AttachObjNum: 1}), // bound
+		mailOpCmd(uproto.TypeGetMailAttach, &uproto.GetMailAttach{Roleid: 7, MailID: 1}),                                       // ctrl is not there
+	} {
+		n++
+		if !s.handleMailCmd(p, "mail_op", d) {
+			t.Fatal("not handled")
+		}
+		if e := pktsOf(*sent, s2cErrorMessage); len(e) != n || le32(e[n-1], 2) != errInvCommand {
+			t.Fatalf("request %d: %d errors", n, len(e))
+		}
+	}
+	if !s.mail.idle(7) {
+		t.Fatal("still waiting for an answer")
+	}
+	// an answer nobody asked for changes nothing
+	s.syncEnd(&uproto.VDataEndSync{Roleid: 7, Vdata: uproto.VitalRoleData{Bag: uproto.RoleBag{Money: 5000}}})
+	if s.bagOf(p).money != 0 {
+		t.Fatal("money from a late answer")
+	}
+	// a role that leaves gets no new request; the wait ends without an answer
+	s.mail.pend = map[int64]*vsync{7: {p: p, at: time.Now().Add(-syncLeaveLimit + 50*time.Millisecond), done: make(chan struct{})}}
+	s.syncClose(7)
+	if !s.mail.idle(7) || s.syncStart(p, "x", func(uproto.VitalRoleData) error { return nil }) {
+		t.Fatal("request while leaving")
+	}
+	s.syncOpen(7)
+	if !s.syncStart(p, "x", func(uproto.VitalRoleData) error { return nil }) {
+		t.Fatal("refused after the role is saved")
+	}
+}
+
+// TestMailSkillhost: the items of a quest mail are made by the gs code, a
+// stored item that is not made yet (NeedInit, as the site sends them) becomes
+// a real one, the exp of a mail goes the way of gs.
+func TestMailSkillhost(t *testing.T) {
+	var l pktLog
+	s := startSkillhostTest(t, func(int64, *gsproto.Msg) {}, nil)
+	defer s.stopTaskBeat()
+	l.hook(s)
+	mails := make(chan *uproto.SystemSendMail, 4)
+	s.mail.out = func(m *uproto.SystemSendMail) error { mails <- m; return nil }
+	p := &Player{RoleID: 1011, Prof: 1, Level: 30, WorldTid: 1, X: 100, Z: 100, info: &roleData{}, visible: map[int64]bool{}}
+	p.info.Detail = uproto.RoleDetail{Prof: 1, Level: 30, WorldTid: 1, CampIndex: 255}
+	p.info.Bag = uproto.RoleBag{NormalCapacity: 48, EquipCapacity: 48, ServantCapacity: 48,
+		EquipBackpack: []uproto.RoleItem{{Id: 10, Location: 1, Pos: 5, TotalCount: 1, MaxCount: 1, Proctype: 0x20000010, Guid: 77}}}
+	s.world.add(p)
+	s.world.markReady(p)
+	s.combatEnter(p)
+	s.makeAllStored(p)
+	waitFor(t, "quests loaded", func() bool { return s.Stats()["task.loaded"] > 0 })
+
+	b := s.bagOf(p)
+	waitFor(t, "stored item made", func() bool { return s.Stats()["mail.item_made"] == 1 })
+	b.mu.Lock()
+	it := b.inv[invEquipBack].item(5)
+	b.mu.Unlock()
+	if it == nil || it.raw || it.tid != 10 || it.proc&procNeedInit != 0 || it.proc&procBind2 == 0 || len(it.data) == 0 || it.guid != 77 {
+		t.Fatalf("made item %+v", it)
+	}
+
+	recv := func() *uproto.SystemSendMail {
+		t.Helper()
+		select {
+		case m := <-mails:
+			return m
+		case <-time.After(5 * time.Second):
+			t.Fatal("no mail")
+			return nil
+		}
+	}
+	s.deliverMail(p, 9455) // 3 items, 30000 money, 200 bind cash
+	m := recv().Mail
+	if m.Header.Sender != 9455 || m.Header.Receiver != 1011 || m.Header.Attribute != mailUnread|mailObj|mailMoney|mailBind ||
+		m.AttachMoney != 30000 || m.AttachBindCash != 200 || len(m.AttachObjs) != 3 {
+		t.Fatalf("mail %+v", m)
+	}
+	if o := m.AttachObjs[0]; o.Id != 1394 || o.TotalCount != 5 || o.Pos != -1 || o.Proctype&procBind2 == 0 || o.MaxCount < 5 {
+		t.Fatalf("item %+v", o)
+	}
+
+	// a quest item that does not fit
+	b.mu.Lock()
+	for i := range b.inv[invNormal].slots {
+		b.inv[invNormal].slots[i] = &invItem{tid: 1, count: 1, pile: 1, proc: -1}
+	}
+	b.mu.Unlock()
+	s.taskEvent(p, tevDeliver, (&skillW{}).u32(1394).u32(2).u8(1).b)
+	m = recv().Mail
+	if m.Header.Sender != mailBagFull || len(m.AttachObjs) != 1 || m.AttachObjs[0].Id != 1394 || m.AttachObjs[0].TotalCount != 2 {
+		t.Fatalf("overflow mail %+v", m)
+	}
+
+	l.reset()
+	s.mailExp(&uproto.GetExpFromMail{MailId: uproto.MailID{Roleid: 1011, MailId: 4}, Exp: 321, Reputations: []uproto.ReputationInfo{{ReputationId: 58, Reputation: 9}}})
+	waitFor(t, "exp", func() bool { return l.count("receive_exp") == 1 && l.count("player_change_reputation") == 1 })
+	x, _, _ := l.find("receive_exp")
+	if v, _ := x.Int("exp"); v != 321 {
+		t.Fatalf("receive_exp %+v", x)
+	}
+	if s.repuOf(p, 58) != 9 {
+		t.Fatalf("reputation %d", s.repuOf(p, 58))
+	}
+}

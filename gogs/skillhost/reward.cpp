@@ -1,6 +1,7 @@
 // reward: gs experience tables and monster drops from the gs image (see reward.h).
 #include "reward.h"
 #include "gsimage.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -37,6 +38,7 @@ int (*GenFromConfig)(void*, unsigned, float, int, DropInfo*, unsigned long, unsi
 bool (*GenMoney)(void*, unsigned, long*, unsigned long, unsigned long&, float, int, int);
 void* (*GenerateItem)(void*, int, int*, void*, unsigned long);
 void (*FreeItem)(void*);
+const void* (*DataPtr)(void*, unsigned, int, int&);
 int (*PickUpDelay)(int);
 const int* g_cfg = nullptr;  // g_config (world_config)
 
@@ -61,6 +63,7 @@ bool resolve() {
   R(GenerateItem, "_ZN11ItemManager12GenerateItemER11itemdatamaniPiP12gen_item_argm");
   R(FreeItem, "_Z8FreeItemP8ItemData");
   R(PickUpDelay, "_Z17GetPickUpDelaySeci");
+  R(DataPtr, "_ZN11itemdataman12get_data_ptrEj8ID_SPACER9DATA_TYPE");
   R(g_cfg, "g_config");
 #undef R
   return true;
@@ -236,6 +239,44 @@ bool rw_gen_item(int tid, int count, bool bind, int expire, ItemRec& out) {
   out = items_from_data(d, 0);
   FreeItem(d);
   if (expire > 0) out.expire = expire;
+  return out.tid != 0;
+}
+
+// PlayerImpl::DeliverMail(int): the items of a SYSTEM_MAIL_CONFIG (5 x {tid,
+// count} at 0x14), bound, at most a pile each. false: no such mail.
+bool rw_mail_items(unsigned mail, std::vector<ItemRec>& out) {
+  if (!reward_ready()) return false;
+  int dt = 0;
+  const unsigned char* d = (const unsigned char*)DataPtr(items_dataman(), mail, 4 /* ID_SPACE_CONFIG */, dt);
+  if (!d || dt != 0x28) return false;
+  for (int i = 0; i < 5; i++) {
+    int tid, count;
+    memcpy(&tid, d + 0x14 + 8 * i, 4);
+    memcpy(&count, d + 0x18 + 8 * i, 4);
+    ItemRec r;
+    if (tid > 0 && count > 0 && rw_gen_item(tid, count, true, 0, r)) out.push_back(r);
+  }
+  return true;
+}
+
+// MakeItemEntry(Item&, GDB::itemdata const&) of an item with proc 0x20000000
+// (Item::NeedInit: web, IWEB and event mails store only tid and count): a new
+// item, bound, with the stored count, guid and an earlier expiry.
+bool rw_init_item(const ItemRec& in, ItemRec& out) {
+  if (!reward_ready() || (int)in.tid <= 0 || in.count <= 0) return false;
+  void* d = GenerateItem(items_dataman(), (int)in.tid, nullptr, nullptr, 0);
+  if (!d) return false;
+  ItemDataHead* h = (ItemDataHead*)d;
+  if (!h->pile) { FreeItem(d); return false; }
+  int expire = 0;
+  memcpy(&expire, (char*)d + 0x30, 4);
+  h->proc |= 0x10;
+  h->total = std::min<unsigned long>((unsigned long)std::max(1, in.count), h->pile);
+  h->mall = (unsigned long)std::max(0, std::min(in.mall, (int)h->total));
+  if (in.expire > 0 && in.expire < expire) memcpy((char*)d + 0x30, &in.expire, 4);
+  memcpy((char*)d + 0x20, &in.guid, 8);
+  out = items_from_data(d, in.index);
+  FreeItem(d);
   return out.tid != 0;
 }
 

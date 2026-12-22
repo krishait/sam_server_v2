@@ -76,17 +76,10 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timeout waiting for %s", what)
 }
 
-// TestGoLineEndToEnd runs db + ctrl + gate (all Go) with the Go gs as line 6
-// and two gsbot clients: login, enter world, see each other, move, leave.
-func TestGoLineEndToEnd(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	seedRole(t, st, "bot1", 65537, "Alpha", 1, 100, 100)
-	seedRole(t, st, "bot2", 65538, "Beta", 1, 120, 100)
-
+// startTestLine runs db + ctrl + gate (all Go) with the Go gs as line 6;
+// enter logs a gsbot client in on it.
+func startTestLine(t *testing.T, st *store.Store, edit func(*Config)) (*Server, func(uid string, roleID int64, onFrame ...func(uint32, []byte)) (*gsbot.Bot, *gsbot.State)) {
+	t.Helper()
 	dbAddr := freeAddr(t)
 	dbCfg := config.Default()
 	dbCfg.Listen = dbAddr
@@ -95,7 +88,7 @@ func TestGoLineEndToEnd(t *testing.T) {
 	if err := dbSrv.Listen(dbAddr); err != nil {
 		t.Fatal(err)
 	}
-	defer dbSrv.Close()
+	t.Cleanup(func() { dbSrv.Close() })
 
 	ctrlGate, ctrlLine := freeAddr(t), freeAddr(t)
 	cc := ctrl.DefaultConfig()
@@ -108,31 +101,34 @@ func TestGoLineEndToEnd(t *testing.T) {
 	if err := cs.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer cs.Close()
+	t.Cleanup(func() { cs.Close() })
 
 	gs := gate.NewGateServer(gate.InstanceConfig{ID: 1, GateListen: "127.0.0.1:0", LineListen: "127.0.0.1:0",
 		CtrlAddr: ctrlGate, MaxAccounts: 100, HalfLoginAccounts: 100, ClientVersion: 210})
 	if err := gs.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer gs.Close()
+	t.Cleanup(func() { gs.Close() })
 
 	cfg := DefaultConfig()
 	cfg.CtrlAddr, cfg.DBAddr = ctrlLine, dbAddr
 	cfg.Gates = []GateAddr{{ID: 1, Addr: gs.LineAddr().String()}}
 	cfg.DataDataVersion, cfg.DataStructVersion, cfg.TaskDataVersion, cfg.TaskStructVersion = 229089, 1, 231332, 101
 	cfg.SaveRoles = true
+	if edit != nil {
+		edit(&cfg)
+	}
 	line := New(cfg)
 	line.Start()
-	defer line.Close()
+	t.Cleanup(line.Close)
 	waitFor(t, "line registered", func() bool {
 		s := line.Stats()
 		return line.Ready() && s["ctrl.LineRegister"] > 0 && s["gate.LineRegister"] > 0
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	enter := func(uid string, roleID int64) (*gsbot.Bot, *gsbot.State) {
+	t.Cleanup(cancel)
+	return line, func(uid string, roleID int64, onFrame ...func(uint32, []byte)) (*gsbot.Bot, *gsbot.State) {
 		var b *gsbot.Bot
 		var err error
 		for i := 0; i < 50; i++ { // gate needs a moment to learn line limits
@@ -156,11 +152,27 @@ func TestGoLineEndToEnd(t *testing.T) {
 			t.Fatalf("%s enter world: %v", uid, err)
 		}
 		stt := b.Track()
+		if len(onFrame) > 0 {
+			b.OnFrame = onFrame[0]
+		}
 		go func() { _ = b.Run(ctx) }()
 		_ = b.Send("get_all_data", nil)
 		return b, stt
 	}
+}
 
+// TestGoLineEndToEnd runs db + ctrl + gate (all Go) with the Go gs as line 6
+// and two gsbot clients: login, enter world, see each other, move, leave.
+func TestGoLineEndToEnd(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	seedRole(t, st, "bot1", 65537, "Alpha", 1, 100, 100)
+	seedRole(t, st, "bot2", 65538, "Beta", 1, 120, 100)
+
+	line, enter := startTestLine(t, st, nil)
 	b1, s1 := enter("bot1", 65537)
 	defer b1.Close()
 	waitFor(t, "bot1 self_info", func() bool { return s1.Snapshot().Self.Known })

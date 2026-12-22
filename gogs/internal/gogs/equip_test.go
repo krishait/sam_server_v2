@@ -142,6 +142,7 @@ func TestEquipSkillhost(t *testing.T) {
 	s.combat.start()
 	defer s.combat.close()
 	waitFor(t, "skillhost link", s.combat.link.up)
+	time.Sleep(200 * time.Millisecond) // a new link registers the players of the world: not this one twice
 
 	p := &Player{RoleID: 1003, Prof: 3, Gender: 1, Level: 30, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
 	p.info.Detail = uproto.RoleDetail{Prof: 3, Level: 30}

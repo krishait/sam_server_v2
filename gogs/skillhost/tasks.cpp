@@ -349,8 +349,15 @@ void TaskInterface::SendChannelMessage(unsigned, unsigned char ch, int) { host_l
 void TaskInterface::SendChannelMessage(unsigned char ch, const char*) { host_log(true, "skillhost task %lld: channel message %u\n", (long long)CTX->role, ch); }
 void TaskInterface::SendSystemMail(unsigned id) {
   TaskCtx* c = CTX;
+  std::vector<ItemRec> items;
+  if (!rw_mail_items(id, items)) {
+    host_log(false, "skillhost task %lld: no system mail %u\n", (long long)c->role, id);
+    return;
+  }
   act(c, TACT_MAIL);
   put<uint32_t>(c->out, id);
+  put<uint8_t>(c->out, (uint8_t)items.size());
+  for (auto& r : items) putItemRec(c->out, r);
 }
 void TaskInterface::ForceMove(unsigned path) { host_log(true, "skillhost task %lld: force move %u not done\n", (long long)CTX->role, path); }
 void TaskInterface::SetReturnPoint(unsigned, const float*) {}
@@ -1293,6 +1300,9 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
     }
     case TEV_MIDAS:
       OnTaskMidas(t);
+      break;
+    case TEV_MAIL:
+      t->SendSystemMail(arg<uint32_t>(a, n));
       break;
     case TEV_VIP_UP:
       OnTaskVipLevelUp(t);

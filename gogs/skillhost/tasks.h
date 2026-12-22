@@ -67,6 +67,7 @@ enum TaskEv {
   TEV_CASH = 19,          // u32 cash spent, u32 bind cash spent: OnTaskConsumeCash, OnTaskConsumeBindCash
   TEV_MIDAS = 20,         // money bought for crystals: OnTaskMidas
   TEV_VIP_UP = 21,        // a new VIP level: OnTaskVipLevelUp
+  TEV_MAIL = 22,          // u32 mail: PlayerImpl::DeliverMail (the answer is TACT_MAIL)
 };
 
 // Actions (skillhost -> gogs, in 0x90 {i64 role, u16 n, actions}).
@@ -78,7 +79,7 @@ enum TaskAct {
   TACT_DATA = 5,        // u32 n, task data (RoleTask.TaskData, save it)
   TACT_TITLE = 6,       // i32 title, u8 1 give / 0 take away
   TACT_CASH = 7,        // i32 cash delta, i32 bind cash delta, u32 task
-  TACT_MAIL = 8,        // u32 mail id (SendSystemMail)
+  TACT_MAIL = 8,        // u32 mail id, u8 n, n items (SendSystemMail)
   TACT_SKILL = 9,       // u32 skill, u32 level (DeliverSkill; no longer sent: learn.cpp learns it)
   TACT_REPU = 10,       // i32 id, i32 new value, u8 notify, u16 n, reputation_data after it
   TACT_ACHIEVE = 11,    // u32 achievement points now (DeliverAchievementPoint)

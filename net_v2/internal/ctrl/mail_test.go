@@ -65,7 +65,7 @@ func TestMailAttachAndClaimAllSendVDataEndSync(t *testing.T) {
 	if err := expMsg.Decode(gnet.NewReader(expFr.payload)); err != nil {
 		t.Fatal(err)
 	}
-	if expMsg.MailId.Roleid != roleID || expMsg.MailId.MailId != m1 || expMsg.Exp != 777 {
+	if expMsg.MailId.Roleid != roleID || expMsg.MailId.MailId != m1 || expMsg.Exp != 777 || expMsg.AddCashReputation != 0 {
 		t.Fatalf("unexpected GetExpFromMail: %+v", expMsg)
 	}
 
@@ -261,5 +261,26 @@ func TestPlayerSendMailUsesSenderNameNotReceiverName(t *testing.T) {
 	_ = selfRe.Decode(gnet.NewReader(selfReFr.payload))
 	if selfRe.Retcode != 0x12f {
 		t.Fatalf("expected 0x12f PlayerSendMailRe for self mail, got %d", selfRe.Retcode)
+	}
+}
+
+// TestSystemMailAttr: a gs line sends its mails without the attachment bits;
+// the client offers "take" only by them.
+func TestSystemMailAttr(t *testing.T) {
+	item := []uproto.RoleItem{{Id: 5, TotalCount: 1}}
+	for i, c := range []struct {
+		m    uproto.SystemSendMail
+		want uint8
+	}{
+		{uproto.SystemSendMail{}, 0x01},
+		{uproto.SystemSendMail{Mail: uproto.Mail{AttachObjs: item}}, 0x03},
+		{uproto.SystemSendMail{Mail: uproto.Mail{AttachMoney: 1, AttachBindCash: 2, AttachExp: 3}}, 0x1d},
+		{uproto.SystemSendMail{Mail: uproto.Mail{AttachCash: 4}}, 0x01},
+		{uproto.SystemSendMail{Mail: uproto.Mail{AttachCash: 4}, ForceAttachCash: 1}, 0x21},
+		{uproto.SystemSendMail{Mail: uproto.Mail{Header: uproto.MailHeader{Attribute: 0x40}, AttachExp: 58<<32 | 10}}, 0x01},
+	} {
+		if got := systemMailAttr(&c.m); got != c.want {
+			t.Errorf("%d: %#x, want %#x", i, got, c.want)
+		}
 	}
 }

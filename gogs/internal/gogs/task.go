@@ -16,7 +16,7 @@ package gogs
 //     pick-up: OnTaskGetItem(tid); heartbeat: TaskInterface::OnHeartbeat once
 //     a second; PlayerEnterWorld: GS_OnPlayerEnterWorld.
 //   - DeliverItem: generated, bound if asked, into the bag of its type,
-//     obtain_item (77); a full bag mails it in gs (here: lost, logged).
+//     obtain_item (77); what does not fit goes by mail (mail.go).
 //     TakeAwayItem: player_drop_item (85) drop type 2 (task), param task id.
 //     DeliverMoney: deliver_money (118) {amount, money, reason 4}; spending:
 //     spend_money (84) {cost, reason 0}. Exp: receive_exp reason 4, param
@@ -299,6 +299,9 @@ func (s *Server) taskRepu(p *Player, id, v int32, notify uint8, data []byte) {
 	t.rewardMod = true
 	st.mu.Unlock()
 	s.invSend(p, newPkt(s2cChangeRepu).i32(id).i32(v).u8(notify))
+	if id == repuVip { // counts for the VIP level (shop.go)
+		s.sendVip(p)
+	}
 	s.count("task.reputation")
 }
 
@@ -478,9 +481,16 @@ func (s *Server) onTaskActions(r *skillR) {
 				s.taskCash(p, cash, bind, task)
 			}
 		case tactMail:
-			id := r.u32()
-			log.Printf("gogs: role %d quest mail %d not done on this line", role, id)
-			s.count("task.mail_skipped")
+			id := r.i32()
+			var items []*invItem
+			for n := int(r.u8()); n > 0 && !r.bad; n-- {
+				if it := s.getSkillItem(r); it != nil {
+					items = append(items, it)
+				}
+			}
+			if !r.bad {
+				s.questMail(role, id, items) // mail.go
+			}
 		case tactSkill:
 			id, lvl := r.u32(), r.u32()
 			log.Printf("gogs: role %d quest skill %d level %d not done on this line", role, id, lvl)
@@ -538,8 +548,9 @@ func (s *Server) taskGiveItem(p *Player, it *invItem, task uint32) {
 		s.count("task.item_given")
 	}
 	if put < it.count {
-		log.Printf("gogs: role %d quest %d item %d x%d: bag full, %d lost (gs mails it)", p.RoleID, task, it.tid, it.count, it.count-put)
-		s.count("task.item_lost")
+		rest := it.clone()
+		rest.count -= put
+		s.mailItem(p.RoleID, rest, "backpack full") // mail.go
 	}
 }
 

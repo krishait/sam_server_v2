@@ -124,6 +124,7 @@ type Server struct {
 	mazeOnce sync.Once
 	team     *teamState // team.go
 	teamOnce sync.Once
+	mail     mailState // mail.go
 }
 
 // New makes a line; Start connects it.
@@ -288,7 +289,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		}
 	case uproto.TypeKeepAlive:
 	default:
-		if !s.onInstanceCtrl(typeID, payload) && !s.onTeamCtrl(typeID, payload) { // instance.go, team.go
+		if !s.onInstanceCtrl(typeID, payload) && !s.onTeamCtrl(typeID, payload) && !s.onMailCtrl(typeID, payload) { // instance.go, team.go, mail.go
 			s.count(fmt.Sprintf("ctrl.%d", typeID))
 		}
 	}
@@ -351,6 +352,8 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 
 // leave removes a player, tells the players around and saves the role.
 func (s *Server) leave(roleID int64) {
+	s.syncClose(roleID) // mail.go: attachments on their way are saved too
+	defer s.syncOpen(roleID)
 	p, watchers := s.world.remove(roleID)
 	if p == nil {
 		return
@@ -589,7 +592,8 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.refreshNPCs(p)
 		s.sendWorldStatus(p) // entry.go: the client creates its HUD on this
 		s.combatEnter(p)
-		s.teamEnter(p) // team.go
+		s.teamEnter(p)     // team.go
+		s.makeAllStored(p) // mail.go
 	}
 	id := binary.LittleEndian.Uint16(m.Data)
 	msg := s.spec.Decode(gsproto.C2S, m.Data)
@@ -627,7 +631,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMailCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

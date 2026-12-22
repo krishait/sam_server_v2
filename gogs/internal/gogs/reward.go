@@ -16,9 +16,9 @@ package gogs
 // items by quality (GetPickUpDelaySec: green/blue/rare_drop_show_time, else
 // 1), money after money_drop_show_time. A partly picked item (bag full) waits
 // one more delay. An item lives 30 heartbeats (_life), then object_disappear;
-// money matters have no life in gs, here they get the same 30 s. Teams, mail
-// of lost rare items, exp ratios (exp items, server stage, double exp) and
-// fatigue are not on this line.
+// money matters have no life in gs, here they get the same 30 s; a rare item
+// (quality > 3) goes to its owner by mail then (mail.go). Exp ratios (exp
+// items, server stage, double exp) and fatigue are not on this line.
 
 import (
 	"log"
@@ -57,6 +57,7 @@ type matter struct {
 	owner    int64
 	money    uint32   // money matter
 	item     *invItem // item matter
+	quality  uint8    // of the item (ItemMatterImpl): a rare one is mailed when it vanishes
 	loc      uint8    // backpack of the item (PlayerImpl::GetLocation)
 	delay    time.Duration
 	deadline time.Time
@@ -234,12 +235,12 @@ func (s *Server) onDrop(r *skillR) {
 	var list []*matter
 	nItems := int(r.u16())
 	for i := 0; i < nItems && !r.bad; i++ {
-		_, delay := r.u8(), r.u8()
+		quality, delay := r.u8(), r.u8()
 		it := s.getSkillItem(r)
 		if it == nil {
 			continue
 		}
-		m := &matter{world: world, owner: owner, item: it, loc: itemLoc(it.location), delay: time.Duration(delay) * time.Second}
+		m := &matter{world: world, owner: owner, item: it, quality: quality, loc: itemLoc(it.location), delay: time.Duration(delay) * time.Second}
 		m.x, m.y, m.z = s.dropPos(world, x, y, z, nItems, body)
 		list = append(list, m)
 	}
@@ -361,6 +362,15 @@ func (s *Server) matterExpire(m *matter) {
 	if roles := s.removeMatter(m); roles != nil {
 		s.sendToRoles(roles, newPkt(s2cObjectDisappear).i64(m.id))
 		s.count("reward.matter_expired")
+		if m.item == nil || m.quality <= mailRare || !isPlayerID(m.owner) {
+			return
+		}
+		it := m.item.clone()
+		if it.proc&procBindOnPick != 0 {
+			it.proc |= procBind2
+		}
+		it.proc = trimBind(it.proc)
+		s.mailItem(m.owner, it, "not picked up")
 	}
 }
 

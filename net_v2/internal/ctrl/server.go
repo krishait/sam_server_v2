@@ -752,6 +752,8 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 		s.handleDisconnectPlayerFromLine(p, payload)
 	case uproto.TypePlayerChangeLineRe:
 		go s.handlePlayerChangeLineRe(p, payload)
+	case uproto.TypeBlockPlayerMail: // the client reaches it only through its line (mail_op)
+		go s.social.HandleBlockPlayerMail(p, payload)
 	case uproto.TypeSystemSendMail:
 		go s.postOffice.HandleSystemSendMail(payload)
 	case uproto.TypeGetMailList:

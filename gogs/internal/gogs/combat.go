@@ -635,6 +635,8 @@ func (c *combatSys) onEvent(e skillEvent) {
 		if !r.bad && len(pkt) >= 2 {
 			s.deliverS2CPos(world, x, z, pkt)
 		}
+	case 0x9B: // mail.go: a stored item made
+		s.onItemMade(r)
 	case 0x95: // learn.go: a skill learned (or refused)
 		s.onLearnResult(r)
 	case 0x96: // learn.go: the skills to keep

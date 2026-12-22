@@ -59,3 +59,9 @@ void rw_mine_drop(const unsigned* tables, int n, Drop& out);
 // ItemManager::GenerateItem for a quest reward: count clamped to the pile
 // size, bind sets the bound flag, expire (unix time, 0: none) as given.
 bool rw_gen_item(int tid, int count, bool bind, int expire, ItemRec& out);
+
+// The items of a system mail (PlayerImpl::DeliverMail); false: no such mail.
+bool rw_mail_items(unsigned mail, std::vector<ItemRec>& out);
+
+// A stored item with proc 0x20000000 made for real (MakeItemEntry, NeedInit).
+bool rw_init_item(const ItemRec& in, ItemRec& out);

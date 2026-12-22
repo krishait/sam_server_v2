@@ -450,33 +450,39 @@ func (s *Server) invSave(p *Player, v *roleData) {
 	if !b.dirty {
 		return
 	}
-	bag := v.Bag
+	b.store(&v.Bag)
+	v.DataMask |= 0x01
+}
+
+// store puts the bag as it is now over the one from the DB (b.mu held).
+func (b *playerBag) store(bag *uproto.RoleBag) {
 	bag.Money, bag.BindCash = b.money, b.bindCash
 	bag.NormalCapacity, bag.EquipCapacity, bag.ServantCapacity = uint16(b.inv[invNormal].size()), uint16(b.inv[invEquipBack].size()), uint16(b.inv[invServant].size())
 	bag.NormalBackpack = b.inv[invNormal].dbItems()
 	bag.EquipBackpack = b.inv[invEquipBack].dbItems()
 	bag.ServantBackpack = b.inv[invServant].dbItems()
 	bag.Equipment = b.inv[invEquipment].dbItems()
-	v.Bag = bag
-	v.DataMask |= 0x01
 }
 
 // dbItems is Inventory::GetDBData + ConvertToDBItem.
 func (v *inventory) dbItems() []uproto.RoleItem {
 	var out []uproto.RoleItem
 	for i, it := range v.slots {
-		if it == nil {
-			continue
+		if it != nil {
+			out = append(out, it.dbItem(int32(i)))
 		}
-		ri := uproto.RoleItem{Id: it.tid, Location: it.location, Pos: int32(i), TotalCount: int32(it.count),
-			MallCount: int32(it.mall), MaxCount: int32(it.pile), Data: it.data, Proctype: it.proc,
-			ClientSize: int32(len(it.data)), ExpireDate: it.expire, Guid: it.guid}
-		if it.raw {
-			ri.ClientSize = it.clientSize
-		}
-		out = append(out, ri)
 	}
 	return out
+}
+
+func (it *invItem) dbItem(pos int32) uproto.RoleItem {
+	ri := uproto.RoleItem{Id: it.tid, Location: it.location, Pos: pos, TotalCount: int32(it.count),
+		MallCount: int32(it.mall), MaxCount: int32(it.pile), Data: it.data, Proctype: it.proc,
+		ClientSize: int32(len(it.data)), ExpireDate: it.expire, Guid: it.guid}
+	if it.raw {
+		ri.ClientSize = it.clientSize
+	}
+	return ri
 }
 
 // ---- client data ----

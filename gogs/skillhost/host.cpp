@@ -1605,6 +1605,28 @@ static void handle(uint8_t op, In& in) {
       }
       break;
     }
+    case 0x1A: {  // a stored item that still has to be made (Item::NeedInit): {i64 role, u8 loc, item}
+      // -> 0x9B {i64 role, u8 loc, u8 ok, u32 tid, item}
+      int64_t role = in.get<int64_t>();
+      uint8_t loc = in.get<uint8_t>();
+      ItemRec it = getItem(in), r;
+      if (in.bad) break;
+      bool ok = rw_init_item(it, r);
+      Out o;
+      o.i64(role).u8(loc).u8(ok ? 1 : 0).u32(it.tid);
+      r.index = it.index;
+      putItem(o, r);
+      sendFrame(0x9B, o);
+      break;
+    }
+    case 0x1B: {  // exp of a mail: {i64 role, i64 exp, u8 reason, i32 param} (player_get_exp_from_mail -> ReceiveExp)
+      int64_t role = in.get<int64_t>(), exp = in.get<int64_t>();
+      int reason = in.get<uint8_t>(), param = in.get<int32_t>();
+      ActiveImpl* a = findID(role);
+      if (!in.bad && a && !a->npc && exp > 0) incExp(a, exp, a->pos, reason, param);
+      taskLevelUps();
+      break;
+    }
     case 0x15: {  // a buff like the quest award DeliverBuff: {i64 role, u16 skill buff id, u8 1: not saved (oracle maze)}
       int64_t role = in.get<int64_t>();
       unsigned id = in.get<uint16_t>();
