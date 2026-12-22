@@ -189,7 +189,8 @@ func (r *liveRun) play(s *Server, start time.Time) {
 			if r.known[id].IsZero() {
 				r.known[id] = now
 			}
-			die = best.sc == nil || now.Sub(r.known[id]) > 25*time.Second
+			// one that just appeared has its script from the next beat on
+			die = best.sc == nil && int32(le32(best.cb.raw, 300)) >= 0 || now.Sub(r.known[id]) > 25*time.Second
 		}
 	}
 	var goal *regionState

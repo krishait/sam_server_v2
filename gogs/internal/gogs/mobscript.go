@@ -43,11 +43,12 @@ import (
 // that monster.
 
 const (
-	scriptBeat    = time.Second
-	scriptMaxRun  = 2 * time.Second
-	scriptTaskMax = 4
-	scriptMoveMax = 120 * time.Second // NPCPatrolSession: 0x78 beats
-	scriptFar     = 40                // TargetFar / TargetNear
+	scriptBeat      = time.Second
+	scriptMaxRun    = 2 * time.Second
+	scriptSkillWait = 3 * time.Second
+	scriptTaskMax   = 4
+	scriptMoveMax   = 120 * time.Second // NPCPatrolSession: 0x78 beats
+	scriptFar       = 40                // TargetFar / TargetNear
 )
 
 const (
@@ -77,9 +78,13 @@ type mobScript struct {
 	next   time.Time
 	task   *mobTask // being done: move or silence (a skill is NPC.ai.task)
 	queue  []*mobTask
+	begun  bool // had its first beat
 	fight  bool
 	dead   bool
-	ended  int32 // skill whose OnCastSkillEnd comes with the next beat
+	ended  int32     // skill whose OnCastSkillEnd comes with the next beat
+	learn  []int32   // skills it learned (LearnSkillToTemplateLevel)
+	taught bool      // skillhost knows them
+	asked  time.Time // Battle waits for their cooldowns since then
 }
 
 // scriptLib has the compiled scripts of the line.
@@ -280,10 +285,36 @@ func (n *npcSystem) scriptReborn(w *npcWorld, old, o *NPC) {
 	n.scriptEvent(w, o, "OnEventReborn")
 }
 
+// waitSkills: Battle reads the cooldowns of the learned skills once, so the
+// first fight waits a moment for skillhost to tell them.
+func (sc *mobScript) waitSkills(now time.Time) bool {
+	for _, id := range sc.learn {
+		if _, ok := sc.n.ext.skills[id]; ok {
+			continue
+		}
+		if sc.asked.IsZero() {
+			sc.asked = now
+		}
+		return now.Sub(sc.asked) < scriptSkillWait
+	}
+	return false
+}
+
 // scriptBeat is AIScriptPolicy::OnHeartbeat for one AI beat. Caller holds n.mu.
 func (n *npcSystem) scriptBeat(c *aiCtx, sc *mobScript) {
 	sc.now, sc.w, sc.o = c.now, c.w, c.o
-	if fight := n.inCombat(c.o); fight != sc.fight {
+	fight := n.inCombat(c.o)
+	if !sc.begun {
+		// Main comes first even when a player stood where the monster appeared
+		// and the fight is on already: Battle uses what Main prepared.
+		if sc.begun = true; fight {
+			sc.call("Heartbeat")
+		}
+	}
+	if fight && !sc.fight && sc.waitSkills(c.now) {
+		return
+	}
+	if fight != sc.fight {
 		sc.fight = fight
 		sc.clearTasks()
 		if fight {

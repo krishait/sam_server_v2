@@ -151,6 +151,7 @@ class SkillInterface {
   void EventReset(ObjectInterface&);
   int Learn(uint16_t, ObjectInterface, bool, int);
   int GetCoolDownTime(uint16_t, unsigned char, ObjectInterface);
+  float GetSkillMinRange(uint16_t, ObjectInterface);
   int AddSkillBuff(ObjectInterface, unsigned short, bool, int);
   int Upgrade(int, unsigned int, ObjectInterface);  // equipment: enhance_skill_addon
   int Degrade(int, unsigned int, ObjectInterface);

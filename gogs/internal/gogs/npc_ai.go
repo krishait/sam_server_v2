@@ -2,6 +2,7 @@ package gogs
 
 import (
 	"math"
+	"math/rand"
 	"time"
 )
 
@@ -334,6 +335,7 @@ type npcAIOut struct {
 	needReg  []int64                // roles whose monsters must be registered first
 	casts    []npcCastReq           // policy skills (0x0B)
 	casters  []int64                // of them those skillhost does not know yet
+	learns   []npcLearn             // skills of the fighters (0x1E)
 	unsummon []int64                // summon.go: summons that go
 }
 
@@ -386,6 +388,13 @@ func (s *Server) npcAIBeat() {
 	}
 	for _, id := range out.healed {
 		c.link.send(0x09, (&skillW{}).i64(id).f32(1))
+	}
+	for _, l := range out.learns {
+		w := (&skillW{}).i64(l.npc).i32(l.level).i32(int32(len(l.skills)))
+		for _, id := range l.skills {
+			w.i32(id)
+		}
+		c.link.send(0x1E, w)
 	}
 	for _, r := range out.casts {
 		c.link.send(0x0B, (&skillW{}).i64(r.npc).i64(r.target).i32(r.skill).i32(r.level))
@@ -449,6 +458,7 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 		players[k] = v
 	}
 	n.summonTargets(players) // summon.go: monsters fight them like players
+	near := n.inspired(masters)
 	for _, w := range n.worlds {
 		for _, o := range w.npcs {
 			if o.cb.dead || o.cb.raw == nil {
@@ -481,12 +491,23 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 					n.polFire(pc, st, aiEvStart)
 				}
 			}
-			if st != nil {
+			awake := n.thinks(o, near[w.tid], now)
+			if st != nil && awake {
 				n.polBeat(pc, st)
 			}
 			sc := n.script(w, o, now) // mobscript.go
-			if sc != nil {
+			if sc != nil && awake {
 				n.scriptBeat(pc, sc)
+			}
+			if sc != nil && o.cb.reg && !sc.taught {
+				sc.taught = true
+				if len(sc.learn) > 0 {
+					l := npcLearn{npc: o.ID, level: int32(o.Level), skills: sc.learn}
+					if le32(o.cb.raw, 64) != 0 && l.level <= 20 { // gs teaches the fighters nothing up to level 20
+						l.level = 0
+					}
+					out.learns = append(out.learns, l)
+				}
 			}
 			if w.npcs[o.ID] != o { // it took itself off the map
 				continue
@@ -538,6 +559,65 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 		n.ext.casts = n.ext.casts[:0]
 	}
 	return out
+}
+
+// Which monsters think. gs beats a monster every second only while a player
+// was near in the last 20 s (Grid::InspireNPC from the player's heartbeat: the
+// slices within mob_probe_range) or its template says is_fast; the others get
+// one heartbeat in 30 (Game::Insertor::push_back(NPC)). Their timers count
+// heartbeats, so they stand nearly still too.
+const (
+	aiSliceStep  = 14 // gs.conf slice_step
+	aiSliceNear  = 4  // BuildSliceMask of mob_probe_range 50
+	aiAwakeTime  = 20 * time.Second
+	aiDozeBeat   = 30 * time.Second
+	aiFastOffset = 384 // MONSTER_CONFIG is_fast
+)
+
+// inspired is the slices the players stand in, by world. Caller holds n.mu.
+func (n *npcSystem) inspired(players map[int64]npcAIPlayer) map[int32][][2]int32 {
+	if n.ext != nil && n.ext.people != nil { // the dead ones too
+		players = n.ext.people
+	}
+	out := map[int32][][2]int32{}
+	for _, p := range players {
+		out[p.world] = append(out[p.world], aiSlice(p.x, p.z))
+	}
+	return out
+}
+
+func aiSlice(x, z float32) [2]int32 {
+	return [2]int32{int32(math.Floor(float64(x) / aiSliceStep)), int32(math.Floor(float64(z) / aiSliceStep))}
+}
+
+// thinks: does its policy or script get this beat? Caller holds n.mu.
+func (n *npcSystem) thinks(o *NPC, near [][2]int32, now time.Time) bool {
+	if o.ai != nil || len(o.cb.raw) >= aiFastOffset+4 && le32(o.cb.raw, aiFastOffset) == 1 {
+		return true
+	}
+	at := aiSlice(o.X, o.Z)
+	for _, p := range near {
+		if dx, dz := at[0]-p[0], at[1]-p[1]; max(dx, -dx, dz, -dz) <= aiSliceNear {
+			o.awake = now.Add(aiAwakeTime)
+			break
+		}
+	}
+	if o.awake.IsZero() {
+		// In gs the first heartbeat of a distant monster comes up to 30 s after
+		// it appears; a script that sets the scene data of a dungeon up in Main
+		// (policy8.lua) then wipes what a quick group did by then. Here it
+		// begins at once, and dozes off at a random moment.
+		o.awake = now.Add(aiAwakeTime)
+		o.doze = o.awake.Add(time.Duration(rand.Int63n(int64(aiDozeBeat))))
+	}
+	if now.Before(o.awake) {
+		return true
+	}
+	if now.Before(o.doze) {
+		return false
+	}
+	o.doze = now.Add(aiDozeBeat)
+	return true
 }
 
 // aggressive: an aggressive monster takes a player it sees (sight_range).
@@ -625,7 +705,7 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 	}
 	if t := ai.task; t != nil { // policy skill (SkillTask2)
 		if _, ok := ai.aggro[t.target]; (!ok && t.target != o.ID) || now.Sub(t.at) > npcTaskTimeout {
-			ai.task = nil
+			o.skillDone(t)
 		} else if t.sent {
 			return nil // skillhost answers (0x8A)
 		} else if tp, ok := players[t.target]; ok {
@@ -643,9 +723,9 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 			if p.run > 0 {
 				return n.aiStep(w, o, p, tp.x, tp.z, d-t.rng*0.8)
 			}
-			ai.task = nil
+			o.skillDone(t)
 		} else {
-			ai.task = nil
+			o.skillDone(t)
 		}
 	}
 	pl := players[target]

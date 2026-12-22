@@ -214,10 +214,11 @@ type npcExt struct {
 	casts   []npcCastReq // to skillhost (0x0B) at the next AI beat
 	unknown map[int]bool // ops logged once
 
-	lib       *scriptLib            // mobscript.go
-	people    map[int64]npcAIPlayer // the players of the line, the dead too
-	sceneVars map[int32][]int32     // commander.go
-	aggroEv   atomic.Bool           // skillhost sends AddAggro events (0x87)
+	skills    map[int32]npcSkillInfo // of the skills scripts learned, from skillhost
+	lib       *scriptLib             // mobscript.go
+	people    map[int64]npcAIPlayer  // the players of the line, the dead too
+	sceneVars map[int32][]int32      // commander.go
+	aggroEv   atomic.Bool            // skillhost sends AddAggro events (0x87)
 }
 
 type npcCastReq struct {
@@ -226,7 +227,7 @@ type npcCastReq struct {
 }
 
 func newNPCExt(pol *aiPolicies) *npcExt {
-	return &npcExt{pol: pol, states: map[int64]*npcPolicy{}, scene: map[int32]map[int32]int32{},
+	return &npcExt{pol: pol, skills: map[int32]npcSkillInfo{}, states: map[int64]*npcPolicy{}, scene: map[int32]map[int32]int32{},
 		common: map[int32]int32{}, unknown: map[int]bool{}}
 }
 
@@ -645,6 +646,28 @@ func (n *npcSystem) polDeath(w *npcWorld, o *NPC, killer int64) {
 	}
 }
 
+// npcLearn is NpcLearnSkill of a script's monster.
+type npcLearn struct {
+	npc    int64
+	level  int32 // 0: only asks about them
+	skills []int32
+}
+
+type npcSkillInfo struct {
+	cd  int32 // ms
+	rng float32
+}
+
+// onLearnedSkill is skillhost's answer (0x9C) to a learned skill.
+func (n *npcSystem) onLearnedSkill(skill, cd int32, rng float32) {
+	if n == nil || n.ext == nil {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.ext.skills[skill] = npcSkillInfo{cd: cd, rng: rng}
+}
+
 // onPolicyCast is skillhost's answer to a policy skill (0x8A): ret 0 cast,
 // -1 busy (try again), -2 too far (range), else refused.
 func (n *npcSystem) onPolicyCast(id int64, skill, ret int32, rng float32) {
@@ -664,12 +687,21 @@ func (n *npcSystem) onPolicyCast(id int64, skill, ret int32, rng float32) {
 	case -2:
 		t.sent, t.rng = false, rng
 	default:
-		o.ai.task = nil
+		o.skillDone(t)
 	}
 	if ret == 0 && o.sc != nil && !o.sc.dead {
 		w, _ := n.find(id)
 		n.scriptEvent(w, o, "OnCastSkillStart", skill)
-		o.sc.ended = skill
+	}
+}
+
+// skillDone ends a skill task. ~SkillTask2 tells the script OnCastSkillEnd
+// also when the skill was refused or its target got away: the scripts choose
+// the next skill there.
+func (o *NPC) skillDone(t *npcSkillTask) {
+	o.ai.task = nil
+	if o.sc != nil {
+		o.sc.ended = t.skill
 	}
 }
 

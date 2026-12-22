@@ -651,6 +651,10 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onBuffSave(r)
 	case 0x94: // buff.go: moved by a skill
 		s.onSkillMove(r)
+	case 0x9C: // npc_policy.go: a skill a script's monster learned
+		if id, cd, rng := r.i32(), r.i32(), r.f32(); !r.bad {
+			s.npcs.onLearnedSkill(id, cd, rng)
+		}
 	case 0x8A: // npc_policy.go: policy skill answer
 		id, skill, ret, rng := r.i64(), r.i32(), r.i32(), r.f32()
 		if !r.bad {

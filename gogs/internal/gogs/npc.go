@@ -82,6 +82,9 @@ type NPC struct {
 
 	category int32 // of the summon pack
 	born     time.Time
+
+	awake time.Time // npc_ai.go: a player was near, it thinks every second until then
+	doze  time.Time // when it thinks next with nobody near
 }
 
 type npcTmpl struct {

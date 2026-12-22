@@ -2,6 +2,7 @@ package gogs
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -408,10 +409,23 @@ func (sc *mobScript) env() {
 	})
 	set("ClearAITask", func(L *lua.LState) int { sc.clearTasks(); return 0 })
 
-	// shadow fighters, weddings, houses, leagues: nothing on this line
-	set("GetSkillCD", ret(num(0)))
+	// the monsters that fight like players (policy200.lua): the profession is
+	// is_player_shadow of the template, their skills are learned at its level
+	set("GetFakeProfID", func(L *lua.LState) int { return push(L, num(float64(le32(sc.o.cb.raw, 64)))) })
+	set("LearnSkillToTemplateLevel", func(L *lua.LState) int {
+		if id := argInt(L, 2); id > 0 && id <= 0xffff && !slices.Contains(sc.learn, id) {
+			sc.learn, sc.taught = append(sc.learn, id), false
+		}
+		return 0
+	})
+	set("GetSkillCD", func(L *lua.LState) int { return push(L, num(float64(n.ext.skills[argInt(L, 2)].cd))) }) // ms
+
+	// shadows of players, weddings, houses, leagues: nothing on this line
 	set("GetSkillDistance", func(L *lua.LState) int {
-		r := sc.o.cb.atkRange
+		r := n.ext.skills[argInt(L, 2)].rng
+		if r <= 0 {
+			r = sc.o.cb.atkRange
+		}
 		if r <= 0 {
 			r = npcAIDefaultRange
 		}
@@ -422,7 +436,6 @@ func (sc *mobScript) env() {
 	set("GetPortraitSkillInfo", func(L *lua.LState) int { return push(L, L.NewTable(), num(0), num(0)) })
 	set("GetPortraitSkillList", func(L *lua.LState) int { return push(L, L.NewTable()) })
 	set("GetPortraitSkillLevel", ret(num(0)))
-	set("GetFakeProfID", ret(num(0)))
 	set("GetWeddingPlayerName", ret(lua.LString(""), lua.LString("")))
 	set("IsPurgatoryWarDay", ret(lua.LFalse))
 	set("IsCampWarDay", ret(lua.LFalse))
@@ -434,7 +447,7 @@ func (sc *mobScript) env() {
 	set("GetTableTop", ret(luaID(0), num(0)))
 	set("GetLeagueMaster", ret(luaID(0)))
 	set("GetDropOwnerList", func(L *lua.LState) int { return push(L, L.NewTable()) })
-	for _, k := range []string{"DropItem", "ChangeTarget", "StartMoveWhileSkilling", "LearnSkillToTemplateLevel", "SetPortraitInfo",
+	for _, k := range []string{"DropItem", "ChangeTarget", "StartMoveWhileSkilling", "SetPortraitInfo",
 		"TriggerQTE", "AddForceMoveTask", "GiveUpTask", "ModifyLeagueReputation"} {
 		set(k, nop)
 	}

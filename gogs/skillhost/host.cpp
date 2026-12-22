@@ -1680,6 +1680,22 @@ static void handle(uint8_t op, In& in) {
       if (!in.bad && a && a->npc) a->unhittable = no;
       break;
     }
+    case 0x1E: {  // a script's monster learns skills (script_LearnSkillToTemplateLevel): {i64 id, i32 level (0: only ask), i32 n, n * i32 skill}
+      ActiveImpl* a = findID(in.get<int64_t>());
+      int level = in.get<int32_t>(), n = in.get<int32_t>();
+      for (int i = 0; i < n && !in.bad; i++) {
+        int skill = in.get<int32_t>();
+        if (in.bad || !a || !a->npc || skill <= 0 || skill > 0xffff) continue;
+        ObjectInterface oi(a);
+        if (level > 0) a->skill.NpcLearnSkill((uint16_t)skill, oi, level);
+        Out o;  // {i32 skill, i32 cooldown ms, f32 range}: GetSkillCD, GetSkillDistance
+        o.i32(skill).i32(a->skill.GetCoolDownTime((uint16_t)skill, 1, oi)).f32(a->skill.GetSkillMinRange((uint16_t)skill, oi));
+        LOGV("skillhost: npc %lld skill %d cd %d range %.1f cast range %.1f\n", (long long)a->id.id, skill,
+             a->skill.GetCoolDownTime((uint16_t)skill, 1, oi), a->skill.GetSkillMinRange((uint16_t)skill, oi), a->skill.NpcCastRange((uint16_t)skill, oi, 1));
+        sendFrame(0x9C, o);
+      }
+      break;
+    }
     case 0x15: {  // a buff like the quest award DeliverBuff: {i64 role, u16 skill buff id, u8 1: not saved (oracle maze)}
       int64_t role = in.get<int64_t>();
       unsigned id = in.get<uint16_t>();

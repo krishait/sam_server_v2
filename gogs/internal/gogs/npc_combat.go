@@ -126,6 +126,9 @@ func (n *npcSystem) dropRegistered() {
 	for _, w := range n.worlds {
 		for _, o := range w.npcs {
 			o.cb.reg = false
+			if o.sc != nil {
+				o.sc.taught = false
+			}
 		}
 	}
 }
