@@ -14,6 +14,7 @@
 #include "gsimage.h"
 #include "wrapper.h"
 #include "tasks.h"
+#include "world_terrain.h"
 
 #include <algorithm>
 #include <climits>
@@ -170,6 +171,8 @@ class BuffMan {
   std::vector<Buff*> addQ, delQ;  // +0x208, +0x228
   int depth = 0;                  // +0x248 (OperationEnv)
   int nextTimeout = 0;            // +0x24c
+  bool adding = false;            // the buffs added now are not for BuffData
+  std::vector<Buff*> unsaved;     // those: they end with the stay in this world
 
   struct Env {
     BuffMan& m;
@@ -179,6 +182,10 @@ class BuffMan {
 
   using It = std::multimap<int, Buff*>::iterator;
 
+  void forget(Buff* b) {
+    unsaved.erase(std::remove(unsaved.begin(), unsaved.end(), b), unsaved.end());
+    release(b);
+  }
   void removeFromPool(Buff* b) {
     for (int i = 0; i < P_COUNT; i++) {
       if (!((R(b)->mask >> i) & 1)) continue;
@@ -192,6 +199,7 @@ class BuffMan {
   }
   void rawAdd(Buff* b) {
     map.emplace(R(b)->id, b);
+    if (adding) unsaved.push_back(b);
     for (int i = 0; i < P_COUNT; i++)
       if ((R(b)->mask >> i) & 1) pool[i].push_back(b);
     attach(b);
@@ -211,7 +219,7 @@ class BuffMan {
     for (It it = map.lower_bound(R(b)->id); it != map.end() && it->first == R(b)->id; ++it) {
       if (it->second != b) continue;
       removeFromPool(b);
-      release(b);
+      forget(b);
       map.erase(it);
       return;
     }
@@ -226,7 +234,7 @@ class BuffMan {
     owner->buffSaveDirty = true;
     if (depth == 1) {
       removeFromPool(b);
-      release(b);
+      forget(b);
       it = map.erase(it);
       return;
     }
@@ -249,7 +257,7 @@ class BuffMan {
     if (num == 0 || num >= pile) {
       if (depth == 1) {
         removeFromPool(b);
-        release(b);
+        forget(b);
         it = map.erase(it);
         return;
       }
@@ -450,6 +458,7 @@ class BuffMan {
       if (vc<int>(b, V_GETTIMEOUT) > 0 && b->GetTimeLeft() <= 0) continue;
       int mask = R(b)->mask;
       if (!(mask & 0x100000) || (mask & 0x200000)) continue;
+      if (std::find(unsaved.begin(), unsaved.end(), b) != unsaved.end()) continue;
       list << (int)R(b)->id;
       base_wrapper one;
       vc<void>(b, V_SAVE, &one);
@@ -508,6 +517,7 @@ class BuffMan {
     for (auto& v : pool) v.clear();
     addQ.clear();
     delQ.clear();
+    unsaved.clear();
   }
 };
 
@@ -670,10 +680,12 @@ bool host_buff_exist(int64_t role, int id) { ActiveImpl* a = findID(role); retur
 int host_buff_level(int64_t role, int id) { ActiveImpl* a = findID(role); return a && a->buffs ? a->buffs->MaxLevel(id) : 0; }
 int host_buff_time_left(int64_t role, int id) { ActiveImpl* a = findID(role); return a && a->buffs ? a->buffs->TimeLeft(id) : 0; }
 void host_buff_remove(int64_t role, int id) { if (ActiveImpl* a = findID(role)) if (a->buffs) a->buffs->Remove(id); }
-void host_buff_deliver(int64_t role, unsigned id) {
+void host_buff_deliver(int64_t role, unsigned id, bool keep) {
   ActiveImpl* a = findID(role);
   if (!a || a->npc) return;
+  if (a->buffs) a->buffs->adding = !keep;
   int r = a->skill.AddSkillBuff(ObjectInterface(a), (unsigned short)id, false, 0);  // TaskInterface::DeliverBuff
+  if (a->buffs) a->buffs->adding = false;
   LOGV("skillhost: %lld quest buff %u -> %d\n", (long long)role, id, r);
 }
 
@@ -964,7 +976,7 @@ void ObjectInterface::SetSpeedLimit(bool isMax, bool on, float v) {
 // addon ratio); player_be_healed to the healed, notify_healer to the healer
 void ObjectInterface::Heal(const XID& healer, unsigned long amount, bool notify) {
   if (!ours(_imp)) return;
- 
+  if (world_instance_type(A->world) == kInstMaze) return;  // nothing heals in the oracle maze
   int64_t x = (int64_t)amount + A->gsf<int>(0x3fc);
   float f = (float)x + (float)x * A->gsf<float>(0x1404);
   int amt = f <= 0 ? 0 : f >= 2.0e9f ? 2000000000 : (int)f;

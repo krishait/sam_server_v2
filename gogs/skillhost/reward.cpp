@@ -190,6 +190,24 @@ void rw_drop(int monsterTid, int ownerLevel, int ownerProf, int difficulty, bool
   if (out.moneyDelay == 0) out.moneyDelay = 1;
 }
 
+void rw_table_drop(const std::vector<unsigned>& tables, int ownerProf, int difficulty, Drop& out,
+                   std::vector<std::pair<int, int>>& got) {
+  if (tables.empty() || !reward_ready()) return;
+  DropInfo l[kDropMax];
+  memset(l, 0, sizeof l);
+  int n = 0;
+  for (unsigned t : tables) {
+    if (n >= kDropMax) break;
+    int k = GenFromTable(items_dataman(), t, BindAdjust(0), l + n, (unsigned long)(kDropMax - n), (unsigned char)ownerProf,
+                         0.f, 1.f, difficulty, false, 1.f);
+    if (k > 0) n += k;
+  }
+  if (n <= 0) return;
+  makeItems(l, n, out);
+  for (int i = 0; i < n && i < kDropMax; i++)
+    if (l[i].tid > 0 && l[i].count > 0) got.push_back({l[i].tid, (int)l[i].count});
+}
+
 // MineMatterImpl::PlayerGatherMine: GenItemFromDroptable(table, 0, list, 32 -
 // n, 0, 0, 1, 0, false, 1) for each drop table, at most 32 entries.
 void rw_mine_drop(const unsigned* tables, int n, Drop& out) {

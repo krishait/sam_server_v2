@@ -299,8 +299,9 @@ func TestInstanceDropSkillhost(t *testing.T) {
 	s.combat.start()
 	defer s.combat.close()
 	waitFor(t, "skillhost link", s.combat.link.up)
-	const kills = 4
-	run := func(role int64, key, diff int32) int {
+	// The hard tables give nothing in about 40 % of the kills: up to 16 of them,
+	// to the first item.
+	run := func(role int64, key, diff int32, kills int) int {
 		it := *s.instTemplOf(63)
 		it.difficulty = diff
 		st := s.instSt()
@@ -362,15 +363,21 @@ func TestInstanceDropSkillhost(t *testing.T) {
 			if !dead() {
 				t.Fatalf("monster %d not dead, stats %v", o.TID, s.Stats())
 			}
+			time.Sleep(300 * time.Millisecond)
+			mu.Lock()
+			got := items[key]
+			mu.Unlock()
+			if got > 0 {
+				break
+			}
 		}
-		time.Sleep(300 * time.Millisecond)
 		s.leave(role)
 		mu.Lock()
 		defer mu.Unlock()
 		return items[key]
 	}
-	normal, hard := run(1021, instKeyBase+1, 1), run(1022, instKeyBase+2, 2)
-	t.Logf("monsters %v: %d items in a normal instance, %d in a hard one", tids[:min(len(tids), kills)], normal, hard)
+	normal, hard := run(1021, instKeyBase+1, 1, 4), run(1022, instKeyBase+2, 2, 16)
+	t.Logf("monsters %v: %d items in a normal instance, %d in a hard one", tids[:min(len(tids), 4)], normal, hard)
 	if normal != 0 || hard == 0 {
 		t.Fatalf("items: normal %d, hard %d", normal, hard)
 	}

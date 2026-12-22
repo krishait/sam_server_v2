@@ -12,8 +12,7 @@ package gogs
 //   - CheckPersonal: dead 0x177, level 0x178, premise item count 0x17b
 //   - every answer: instance_create_result (100) {i32 code, u32 tid, i64 role}
 // Not checked (no data on gogs): open times, premise grades, vitality, tower.
-// Type 14 (apocalypse maze) needs its monster and drops from
-// PlayerApocalypseMaze: refused with 0x176.
+// Type 14 is a fight of the oracle maze: maze.go gives its monster and drops.
 //
 // gogs then makes a copy of the instance map (world tid id_instance) under its
 // own world key (instKeyBase + slot: NPCs, mines, drops and players of the
@@ -227,6 +226,7 @@ type instWorld struct {
 	empty     int             // seconds without players
 	closeTold bool            // ctrl was told that the team's instance is closed
 	last      map[int64]place // instance_resume.go: where the connection was lost
+	mobDrops  []uint32        // maze.go: drop tables of the floor's monster
 	stop      chan struct{}
 }
 
@@ -385,9 +385,6 @@ func (t *instTempl) personalType() bool {
 // into an instance that is there already, the times and the item are then only
 // checked by the first enter (instFirstEnter).
 func (s *Server) instCheck(p *Player, t *instTempl, enter bool) int32 {
-	if t.typ == instTypeMaze {
-		return errInstNoTemplate
-	}
 	if s.isDead(p) {
 		return errInstState
 	}
@@ -455,7 +452,7 @@ func (s *Server) requestCreateInstance(p *Player, tid int32) {
 		s.instCreateResult(p, code, tid)
 		return
 	}
-	if s.cfg.InstancesViaGS {
+	if s.cfg.InstancesViaGS && t.typ != instTypeMaze { // gs wants the maze data with the request
 		s.requestCreateViaGS(p, tid, 0, []*Player{p})
 		return
 	}
@@ -470,6 +467,15 @@ func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Pl
 	if s.npcs == nil || s.ctrl == nil {
 		s.instCreateResult(p, -1, t.id)
 		return
+	}
+	var mob uint32
+	var drops []uint32
+	if t.typ == instTypeMaze { // maze.go: not the cell the player chose
+		if mob, drops = s.mazeInst(p, t.id); mob == 0 {
+			s.count("instance.refused")
+			s.instCreateResult(p, errInstNoTemplate, t.id)
+			return
+		}
 	}
 	st := s.instSt()
 	st.mu.Lock()
@@ -491,7 +497,7 @@ func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Pl
 		timeout: int(t.lastSecs), opened: time.Now(),
 		entered: map[int64]bool{}, pending: map[int64]place{}, players: map[int64]*instPlayer{},
 		dying: map[int64]int{}, damage: map[int64]int64{}, stop: make(chan struct{}),
-		team: team, orig: map[int64]bool{}, left: map[int64]bool{}, last: map[int64]place{}}
+		team: team, orig: map[int64]bool{}, left: map[int64]bool{}, last: map[int64]place{}, mobDrops: drops}
 	for _, m := range members {
 		v := s.world.snap(m)
 		inst.pending[m.RoleID] = place{v.WorldTid, v.X, v.Y, v.Z, v.Dir}
@@ -503,7 +509,7 @@ func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Pl
 	n := s.npcs
 	n.mu.Lock()
 	n.insts[key] = &npcInstWorld{mapTid: t.mapTid, ctrl: t.ctrl, bornTid: t.bornTid, rebornTid: t.rebornTid,
-		ratio: t.mobRatio(len(members)), level: s.instLevel(t, members), difficulty: t.difficulty}
+		ratio: t.mobRatio(len(members)), level: s.instLevel(t, members), difficulty: t.difficulty, mazeMob: mob}
 	w := n.world(key) // InitWorld: spawn now, the born place comes from the markers
 	entry := w.inst != nil && w.inst.hasEntry
 	n.mu.Unlock()
@@ -635,6 +641,9 @@ func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64
 		st.mu.Unlock()
 	}
 	s.instTeamEnter(inst, p.RoleID) // instance_team.go
+	if inst.t.typ == instTypeMaze {
+		s.mazeEnter(p)
+	}
 	return true
 }
 
@@ -953,6 +962,7 @@ func (s *Server) leaveInstance(p *Player) {
 	}
 	st.mu.Unlock()
 	if inst != nil {
+		s.mazeLost(p) // maze.go
 		s.instKickout(p, inst, reason)
 	}
 }
@@ -1041,6 +1051,15 @@ func (s *Server) instPlayerDied(p *Player) {
 		inst.result = instResultFail
 		inst.finish()
 	}
+}
+
+// instNoRevive: IsTowerInstance or IsApocalypseInstance (PlayerImpl::OnDeath).
+func (s *Server) instNoRevive(role int64) bool {
+	st := s.instSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	inst := st.in[role]
+	return inst != nil && (inst.t.typ == instTypeTower || inst.t.typ == instTypeMaze)
 }
 
 // ---- line switch into the same line ----

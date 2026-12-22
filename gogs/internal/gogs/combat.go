@@ -176,11 +176,17 @@ func (c *combatSys) ensureWorldMap(worldKey int32) {
 	c.worldMaps[worldKey] = mapTid
 	c.mu.Unlock()
 	typ, diff := int32(0), int32(0)
+	var drops []uint32
 	if inst := c.s.instOfKey(worldKey); inst != nil {
-		typ, diff = inst.t.typ, inst.t.difficulty
+		typ, diff, drops = inst.t.typ, inst.t.difficulty, inst.mobDrops
 	}
-	// u8 World::GetInstanceType, u8 GetInstanceDifficulty (drop tables)
-	c.link.send(0x18, (&skillW{}).i32(worldKey).i32(mapTid).u8(uint8(typ)).u8(uint8(diff)))
+	// u8 World::GetInstanceType, u8 GetInstanceDifficulty (drop tables),
+	// u8 n, n x u32 the drop tables of the floor's monster (maze.go)
+	w := (&skillW{}).i32(worldKey).i32(mapTid).u8(uint8(typ)).u8(uint8(diff)).u8(uint8(len(drops)))
+	for _, d := range drops {
+		w.u32(d)
+	}
+	c.link.send(0x18, w)
 }
 
 // forgetWorldMap: the instance copy is closed, its key may be used again.
@@ -224,7 +230,8 @@ func (c *combatSys) addPlayer(p *Player) {
 	if t := c.s.teamOf(p.RoleID); t != 0 { // team.go: skillhost op 0x17
 		c.link.send(0x17, (&skillW{}).i64(p.RoleID).i64(t))
 	}
-	c.s.taskLoad(p) // task.go: the quests after the actor
+	c.s.mazeBuffsOn(p) // maze.go
+	c.s.taskLoad(p)    // task.go: the quests after the actor
 }
 
 func (c *combatSys) remove(id int64) {
@@ -628,6 +635,7 @@ func (s *Server) onHP(id int64) {
 func (s *Server) playerDie(id, killer int64) {
 	c := s.combat
 	p := s.world.Get(id)
+	inTower := s.instNoRevive(id) // a tower or the maze: no count, no wait, the client offers no revive
 	c.mu.Lock()
 	a := c.actors[id]
 	if a == nil || p == nil {
@@ -635,7 +643,9 @@ func (s *Server) playerDie(id, killer int64) {
 		return
 	}
 	a.dead, a.hp, a.deathAt = true, 0, time.Now()
-	a.deaths++
+	if !inTower {
+		a.deaths++
+	}
 	k := int(a.deaths)
 	if k > len(c.waits) {
 		k = len(c.waits)
@@ -649,15 +659,18 @@ func (s *Server) playerDie(id, killer int64) {
 	// gs PlayerDispatcher::on_death: player_be_killed (client HOST_DIED, the
 	// only packet that marks the host dead) to self, player_dead to others.
 	v := s.world.snap(p)
-	s.sendCmd(p, "player_be_killed", map[string]any{"idKiller": killer, "x": v.X, "y": v.Y, "z": v.Z, "autoRevive": 0})
+	s.sendCmd(p, "player_be_killed", map[string]any{"idKiller": killer, "x": v.X, "y": v.Y, "z": v.Z, "autoRevive": b2i(inTower)})
 	pkt := map[string]any{"idKiller": killer, "idPlayer": id}
 	for _, o := range s.world.watchers(p) {
 		s.sendCmd(o, "player_dead", pkt)
 	}
-	s.sendCmd(p, "resurrect_info", map[string]any{"dead_count": deaths, "resurrect_delay": int32(wait / time.Second),
-		"instance_reborn_times": 0})
+	if !inTower {
+		s.sendCmd(p, "resurrect_info", map[string]any{"dead_count": deaths, "resurrect_delay": int32(wait / time.Second),
+			"instance_reborn_times": 0})
+	}
 	s.sendCmd(p, "self_info_00", s.selfInfo00(p))
 	s.instPlayerDied(p) // instance.go
+	s.mazeLost(p)       // maze.go
 	log.Printf("gogs: role %d killed by %d (death %d)", id, killer, deaths)
 }
 

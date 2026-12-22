@@ -266,6 +266,19 @@ void world_set_map_tid(int worldKey, int mapTid, int instanceType, int difficult
   g_worldKeyToDifficulty[worldKey] = difficulty;
 }
 
+static std::map<int, std::vector<unsigned>> g_worldKeyToBossDrops;
+
+void world_set_boss_drops(int worldKey, const std::vector<unsigned>& tables) {
+  if (tables.empty()) g_worldKeyToBossDrops.erase(worldKey);
+  else g_worldKeyToBossDrops[worldKey] = tables;
+}
+
+const std::vector<unsigned>& world_boss_drops(int worldKey) {
+  static const std::vector<unsigned> none;
+  auto it = g_worldKeyToBossDrops.find(worldKey);
+  return it == g_worldKeyToBossDrops.end() ? none : it->second;
+}
+
 int world_instance_type(int worldKey) {
   auto it = g_worldKeyToType.find(worldKey);
   return it == g_worldKeyToType.end() ? 0 : it->second;
@@ -282,6 +295,7 @@ void world_clear_maps() {
   g_worldKeyToTid.clear();
   g_worldKeyToType.clear();
   g_worldKeyToDifficulty.clear();
+  g_worldKeyToBossDrops.clear();
 }
 
 float world_terrain_height(int worldKey, const Vector3& p) {

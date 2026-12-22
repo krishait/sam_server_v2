@@ -15,8 +15,10 @@ package gogs
 //     money use the difficulty in skillhost (reward.cpp).
 //
 // The result is a copy of the MONSTER_CONFIG record, so all that reads the
-// record of a monster takes it. Not done: the monsters of the apocalypse
-// instances (GetApocalypseMonsterID).
+// record of a monster takes it.
+//   - In a fight of the oracle maze (maze.go) all of this starts from the
+//     props of the floor's monster (GetApocalypseMonsterID) for every monster;
+//     what is not a prop (skills, AI, drops, look) stays its own.
 
 import (
 	"encoding/binary"
@@ -31,6 +33,7 @@ const (
 	monAdaptive   = 116
 	monAdaptRange = 120
 	monExpMode    = 160
+	monWalkSpeed  = 292
 	monExpFactor  = 492
 	monHP         = 504
 	monHPFactor   = 508
@@ -42,6 +45,7 @@ const (
 	monDmgHigh    = 548
 	monDef        = 552
 	monResistEnd  = 704 // prop_master, prop_resist: 584..704
+	monHPGen      = 760
 	monBPGen      = 768
 	monEnhance    = 1160 // 3 x 44: on, damage, defense, HP, BP, BP gen, level, money min, max, exp, HP layers
 	monEnhanceLen = 44
@@ -142,20 +146,36 @@ func (n *npcSystem) buildInstMob(iw *npcInstWorld, t npcTmpl, raw []byte) *instM
 	if len(raw) < monEnhanceEnd {
 		return nil
 	}
-	adaptive := iw.level > 0 && le32(raw, monAdaptive) != 0
+	base := raw // the record the props come from
+	if iw.mazeMob != 0 {
+		r, err := n.elems.GetByName("MONSTER_CONFIG", iw.mazeMob)
+		if err != nil || len(r.Raw) < monEnhanceEnd {
+			return nil
+		}
+		base = r.Raw
+	}
+	adaptive := iw.level > 0 && le32(base, monAdaptive) != 0
 	var enh []byte
 	if i := int(iw.difficulty) - 2; i >= 0 && i < 3 {
 		if e := raw[monEnhance+i*monEnhanceLen:][:monEnhanceLen]; le32(e, 0) != 0 {
 			enh = e
 		}
 	}
-	if !adaptive && enh == nil {
+	if !adaptive && enh == nil && iw.mazeMob == 0 {
 		return nil
 	}
 	out := append([]byte(nil), raw...)
 	level, hp := int32(t.level), t.hp
+	if iw.mazeMob != 0 {
+		level = int32(le32(base, monLevel))
+		copy(out[monWalkSpeed:monWalkSpeed+8], base[monWalkSpeed:]) // walk, run
+		copy(out[monHP:monResistEnd], base[monHP:])
+		copy(out[monHPGen:monHPGen+12], base[monHPGen:]) // HP, MP, BP
+		hp = max(int32(float32(int32(le32(base, monHP)))*math.Float32frombits(le32(base, monHPFactor))), int32(le32(base, monHPMin)))
+		t.walkSpeed = math.Float32frombits(le32(base, monWalkSpeed))
+	}
 	if adaptive {
-		level = min(max(int32(le32(raw, monAdaptRange))+iw.level, 1), levelTableLen)
+		level = min(max(int32(le32(base, monAdaptRange))+iw.level, 1), levelTableLen)
 		if n.mobLevels == nil {
 			n.mobLevels = levelTable(n.elems, "COMMON_MONSTER_CONFIG")
 		}
@@ -166,6 +186,10 @@ func (n *npcSystem) buildInstMob(iw *npcInstWorld, t npcTmpl, raw []byte) *instM
 		hp = adaptRaw(out, r.Raw)
 	}
 	exp, _ := npcExp(out)
+	if iw.mazeMob != 0 {
+		exp, _ = npcExp(base)
+		putF(out, monExpFactor, float32(exp)/100) // for exp mode 2, else set below
+	}
 	if enh != nil {
 		add := func(off, field int) { put32(out, off, le32(out, off)+le32(enh, field)) }
 		add(monDmgLow, 4)

@@ -963,6 +963,19 @@ static void incExp(ActiveImpl* a, int64_t exp, const Vector3& pos, int reason = 
 // 0x8E: {i64 npc, i64 owner, i32 world, f32 x, y, z, f32 body, u16 n, n x {u32
 // money, u8 delay}, u16 n, n x {u8 quality, u8 delay, item}}: the matters
 // gogs puts around the corpse; the owner picks each up after its delay.
+// The drop tables of the oracle maze's monster (DropMananger::PlayerItemMatter,
+// IsApocalypseInstance); apocalypse_maze_drop tells the client each of them
+// (CreateItemMatter). gs leaves a player in a team without these: done for both.
+static void mazeDrop(ActiveImpl* npc, ActiveImpl* p, int difficulty, Drop& d) {
+  std::vector<std::pair<int, int>> got;
+  rw_table_drop(world_boss_drops(npc->world), p->prof(), difficulty, d, got);
+  for (auto& g : got) {
+    Out o;
+    o.u16(379).i32(g.first).i32(g.second);  // apocalypse_maze_drop
+    sendS2C(S2C_SELF, p->id, o);
+  }
+}
+
 static void sendDrop(ActiveImpl* npc, ActiveImpl* owner, const Drop& d) {
   Out o;
   o.i64(npc->id.id).i64(owner->id.id).i32(npc->world).vec(npc->pos).f32(npc->body);
@@ -1113,6 +1126,8 @@ static void onKilled(ActiveImpl* npc) {
     for (ActiveImpl* p : reach[ownerTeam]) tm.push_back(TeamMember{p->id.id, p->level(), p->prof()});
     std::map<int64_t, Drop> drops;
     rw_team_drop(npc->tid, npc->level(), rw_unique_world(mapTid), difficulty, teamInst, tm, drops);
+    if (!world_boss_drops(npc->world).empty())
+      for (ActiveImpl* p : reach[ownerTeam]) mazeDrop(npc, p, difficulty, drops[p->id.id]);
     for (auto& kv : drops) {
       ActiveImpl* p = findID(kv.first);
       if (p && (!kv.second.money.empty() || !kv.second.items.empty())) sendDrop(npc, p, kv.second);
@@ -1126,6 +1141,7 @@ static void onKilled(ActiveImpl* npc) {
   Drop d;
   rw_drop(npc->tid, hurt[owner->id.id].level ? hurt[owner->id.id].level : owner->level(), owner->prof(),
           difficulty, teamInst, d);
+  mazeDrop(npc, owner, difficulty, d);
   if (!d.money.empty() || !d.items.empty()) sendDrop(npc, owner, d);
   LOGV("skillhost: npc %lld tid %d drops %zu money, %zu items for %lld\n", (long long)npc->id.id, npc->tid, d.money.size(),
        d.items.size(), (long long)owner->id.id);
@@ -1403,7 +1419,8 @@ static void heartbeat() {
     if (a->dead) continue;
     buffs_heartbeat(a);
     if (a->dead) continue;
-    if (g_genHPMP) g_genHPMP(a->prop, a->combatUntil > g_now);
+    // PlayerImpl::OnHeartbeat: nothing comes back in the oracle maze
+    if (g_genHPMP && (a->npc || world_instance_type(a->world) != kInstMaze)) g_genHPMP(a->prop, a->combatUntil > g_now);
     if (a->hp() != a->sentHP || a->mp() != a->sentMP) sendProps(a);
   }
 }
@@ -1568,6 +1585,11 @@ static void handle(uint8_t op, In& in) {
       int type = in.n - in.off >= 1 ? in.get<uint8_t>() : 0;
       int diff = in.n - in.off >= 1 ? in.get<uint8_t>() : 0;
       if (!in.bad) world_set_map_tid(worldKey, mapTid, type, diff);
+      // u8 n, n x u32: the drop tables of the oracle maze's monster (type 14)
+      std::vector<unsigned> boss;
+      for (int i = in.n - in.off >= 1 ? in.get<uint8_t>() : 0; i > 0 && !in.bad; i--)
+        if (unsigned t = in.get<uint32_t>()) boss.push_back(t);
+      if (!in.bad) world_set_boss_drops(worldKey, boss);
       break;
     }
     case 0x19: {  // stop_charge: {i64 role, u16 skill_id} (PlayerImpl::CmdStopCharge)
@@ -1583,10 +1605,11 @@ static void handle(uint8_t op, In& in) {
       }
       break;
     }
-    case 0x15: {  // a buff like the quest award DeliverBuff (tests, GM): {i64 role, u16 skill buff id}
+    case 0x15: {  // a buff like the quest award DeliverBuff: {i64 role, u16 skill buff id, u8 1: not saved (oracle maze)}
       int64_t role = in.get<int64_t>();
       unsigned id = in.get<uint16_t>();
-      if (!in.bad) host_buff_deliver(role, id);
+      bool keep = in.n - in.off < 1 || in.get<uint8_t>() != 1;
+      if (!in.bad) host_buff_deliver(role, id, keep);
       break;
     }
     case 0x04: { int64_t id = in.get<int64_t>(); tasks_drop(id); delActor(id); break; }

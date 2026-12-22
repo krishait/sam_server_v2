@@ -62,6 +62,8 @@ enum TaskEv {
                              // u8 m, m x {u32 item, u32 count}: InstancePlayerImpl::DoInstanceGradeAward
   TEV_TEAM_KILL = 15,     // u32 tid, u32 level: OnTaskTeamKillMonster (team exp of a kill)
   TEV_TEAM_MINING = 16,   // u32 mine tid: OnTaskTeamMining (a member within reach gathered a mine)
+  TEV_REPU = 17,          // i32 id, i32 delta (0: only the new snapshot): ChangeRegionReputation(id, delta, true)
+  TEV_DELIVER = 18,       // u32 item, u32 count, u8 bind: PlayerImpl::DeliverItem
 };
 
 // Actions (skillhost -> gogs, in 0x90 {i64 role, u16 n, actions}).
@@ -97,7 +99,7 @@ bool host_buff_exist(int64_t role, int id);
 int host_buff_level(int64_t role, int id);
 int host_buff_time_left(int64_t role, int id);
 void host_buff_remove(int64_t role, int id);
-void host_buff_deliver(int64_t role, unsigned skillBuffID);  // SkillInterface::AddSkillBuff
+void host_buff_deliver(int64_t role, unsigned skillBuffID, bool keep = true);  // SkillInterface::AddSkillBuff; keep false: not in BuffData
 uint64_t host_now_ms();
 void learn_deliver(int64_t role, unsigned skill);  // learn.cpp: TaskInterface::DeliverSkill
 void tasks_learn_skill(int64_t role, unsigned skill, unsigned level);  // OnTaskLearnSkill (learn.cpp)

@@ -115,6 +115,8 @@ type Server struct {
 	exchOnce sync.Once
 	inst     *instState // instance.go
 	instOnce sync.Once
+	maze     *mazeSys // maze.go
+	mazeOnce sync.Once
 	team     *teamState // team.go
 	teamOnce sync.Once
 }
@@ -344,6 +346,7 @@ func (s *Server) leave(roleID int64) {
 		s.sendCmd(o, "object_leave_slice", map[string]any{"id": roleID})
 	}
 	s.npcs.forget(roleID)
+	s.mazeOut(p) // maze.go: needs the HP
 	s.combatLeave(roleID)
 	if s.cfg.SaveRoles {
 		if err := s.putRole(p); err != nil {
@@ -360,6 +363,7 @@ func (s *Server) leave(roleID int64) {
 	s.teamLeave(roleID)   // team.go
 	s.exchLeave(roleID)
 	s.instLeave(roleID)
+	s.mazeLeave(roleID)
 	s.taskLeave(roleID)
 	log.Printf("gogs: role %d left", roleID)
 }
@@ -425,6 +429,7 @@ func (s *Server) roleValue(p *Player, all bool) roleData {
 	s.instSave(p, &v)                                       // instance.go: instance_limit_data
 	s.buffSave(p, &v)                                       // buff.go: buffs (RoleDetail.BuffData)
 	s.skillSave(p, &v)                                      // learn.go: skills (RoleDetail.SkillData)
+	s.mazeSave(p, &v)                                       // maze.go: apocalypse_maze_data
 	if all {
 		s.taskKeep(p, &v)   // task.go
 		s.combatKeep(p, &v) // combat.go
@@ -599,6 +604,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.taskAllData(p, m.Data) // task.go: task_data
 		s.exchAllData(p)         // exchange.go: long_cooldown_data
 		s.instAllData(p)         // instance.go: instance times, first enter
+		s.mazeAllData(p)         // maze.go
 		s.sendSkins(p)           // entry.go: last, the client takes it as "all data is here"
 	case "transport":
 		s.handleTransport(p, msg.Fields) // transport.go
@@ -607,7 +613,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

@@ -217,6 +217,8 @@ type playerBag struct {
 	inv      [5]*inventory
 	money    int64
 	bindCash int32
+	cashUsed int32 // spent here (maze.go useCash), not yet in p.info
+	cashOps  int32
 	cash     int32
 	effect   uint8 // RoleDetail.EffectLevel
 	maxEff   uint8 // RoleDetail.MaxEffectLevel
@@ -438,6 +440,8 @@ func (s *Server) invSave(p *Player, v *roleData) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	v.CashUsed += b.cashUsed
+	v.CashSerial += b.cashOps
 	if !b.dirty {
 		return
 	}

@@ -41,6 +41,11 @@ struct Drop {
 // tables, then ItemMatterFromConfig) and PlayerMoneyMatter.
 void rw_drop(int monsterTid, int ownerLevel, int ownerProf, int difficulty, bool teamInst, Drop& out);
 
+// The entries of drop tables (GenItemFromDroptable), as PlayerItemMatter does
+// for the monster of an oracle maze instance; got: {item, count} of each.
+void rw_table_drop(const std::vector<unsigned>& tables, int ownerProf, int difficulty, Drop& out,
+                   std::vector<std::pair<int, int>>& got);
+
 // DropMananger::GenerateRewardForTeam for the members in reach
 // (Team::CollectDispatchList): the drop of each member that gets one.
 struct TeamMember { int64_t id; int level, prof; };

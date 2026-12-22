@@ -2,6 +2,7 @@
 #include "abi.h"
 
 #include <string>
+#include <vector>
 
 // Loads gs world terrain (heightmap.bytes), convex collision (convexdata.bytes)
 // and navmesh (navmesh.bytes) lazily per map tid using the mapped gs image.
@@ -9,6 +10,9 @@ bool world_init(const std::string& gsDir);
 
 // Maps an instance world key to its template map tid (for lazy loading).
 void world_set_map_tid(int worldKey, int mapTid, int instanceType = 0, int difficulty = 0);
+const int kInstMaze = 14;  // World::IsApocalypseInstance: the oracle maze
+void world_set_boss_drops(int worldKey, const std::vector<unsigned>& tables);  // type 14: InstanceWorldImpl::SetMOnsterDropTID
+const std::vector<unsigned>& world_boss_drops(int worldKey);
 int world_instance_type(int worldKey);  // gs World::GetInstanceType; 0 outside instances
 int world_instance_difficulty(int worldKey);  // gs World::GetInstanceDifficulty; 0 outside instances
 int world_map_tid(int worldKey);  // the key itself when it is not an instance copy

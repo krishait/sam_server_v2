@@ -111,7 +111,8 @@ type npcInstWorld struct {
 	reborn    [][3]float32
 	ratio     mobRatio // damage, defense, HP, BP of its monsters (instance.go)
 
-	level, difficulty int32 // npc_level.go
+	level, difficulty int32  // npc_level.go
+	mazeMob           uint32 // maze.go: all monsters have the props of this one
 	mobs              map[uint32]*instMob
 }
 

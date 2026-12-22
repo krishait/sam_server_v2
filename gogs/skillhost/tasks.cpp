@@ -1270,6 +1270,17 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
       host_log(true, "skillhost task %lld: instance %u finished, grade %u, exp %lld\n", (long long)role, tid, grade, (long long)exp);
       break;
     }
+    case TEV_REPU: {
+      int32_t id = arg<int32_t>(a, n), d = arg<int32_t>(a, n);
+      repuChange(c, id, d, true);
+      break;
+    }
+    case TEV_DELIVER: {
+      uint32_t tid = arg<uint32_t>(a, n), cnt = arg<uint32_t>(a, n);
+      bool bind = arg<uint8_t>(a, n) != 0;
+      if (tid && cnt) t->DeliverItem(tid, cnt, bind, 0, 0);
+      break;
+    }
     case TEV_USE_ITEM: {
       // gs TaskDiceItem::IsItemCanUse + OnUse (the cooldown and the random
       // pick are done by gogs): every quest of the item must pass

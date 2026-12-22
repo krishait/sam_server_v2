@@ -70,6 +70,7 @@ func (s *Server) handleChangeLine(m *uproto.PlayerChangeLine) {
 			re.UclientSid = p.UclientSid
 		}
 		if m.LineID == s.cfg.LineID { // instance.go: in or out of an instance on this line
+			s.mazeOut(p) // maze.go
 			s.instStashHandoff(p)
 		}
 		s.leave(m.Roleid)
