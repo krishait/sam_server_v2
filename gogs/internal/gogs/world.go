@@ -29,9 +29,10 @@ type Player struct {
 
 	login   uproto.PlayerLogin // ctrl's login: IP, channel, device (cash.go records)
 	info    *roleData          // what GetRole returned; saved back on logout
-	visible map[int64]bool
-	ready   bool // the first client command arrived (gate forwards S2C now)
-	cell    cellKey
+	visible   map[int64]bool
+	ready     bool          // initial entry started (EnterWorldEx or first C2S)
+	enterDone chan struct{} // closed when initial entry packets have been sent
+	cell      cellKey
 	sneak   bool // sneak.go: the others do not see the player
 }
 
@@ -195,6 +196,18 @@ func (w *World) markReady(p *Player) (aoiDiff, bool) {
 	}
 	p.ready = true
 	return w.refresh(p), true
+}
+
+// beginEnter marks p ready once and returns a channel closed when entry finishes.
+func (w *World) beginEnter(p *Player) (aoiDiff, bool, chan struct{}) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if p.ready {
+		return aoiDiff{}, false, p.enterDone
+	}
+	p.ready = true
+	p.enterDone = make(chan struct{})
+	return w.refresh(p), true, p.enterDone
 }
 
 func (w *World) refresh(p *Player) aoiDiff {

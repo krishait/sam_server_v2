@@ -251,6 +251,14 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 				})
 			}
 		}
+	case uproto.TypeEnterWorldEx:
+		var m uproto.EnterWorld
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.count("ctrl.EnterWorldEx")
+			if p := s.world.Get(m.Roleid); p != nil && (m.UclientSid == 0 || p.UclientSid == m.UclientSid) {
+				go s.enterPlayer(p)
+			}
+		}
 	case uproto.TypePlayerLogin:
 		var m uproto.PlayerLogin
 		if m.Decode(gnet.NewReader(payload)) == nil {
@@ -576,6 +584,31 @@ func (s *Server) applyDiff(p *Player, d aoiDiff, move map[string]any) {
 	}
 }
 
+// enterPlayer sends the initial world entry packets (self_info, AOI, NPCs,
+// world_status, combat/team/stored items) once per login. Concurrent callers
+// (e.g. a C2S command arriving while EnterWorldEx is running) wait until
+// initial entry packets have been queued so S2C order is preserved.
+func (s *Server) enterPlayer(p *Player) {
+	if p == nil {
+		return
+	}
+	d, first, done := s.world.beginEnter(p)
+	if !first {
+		if done != nil {
+			<-done
+		}
+		return
+	}
+	defer close(done)
+	s.sendSelf(p)
+	s.applyDiff(p, d, nil)
+	s.refreshNPCs(p)
+	s.sendWorldStatus(p) // entry.go: the client creates its HUD on this
+	s.combatEnter(p)
+	s.teamEnter(p)     // team.go
+	s.makeAllStored(p) // mail.go
+}
+
 func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	p := s.world.Get(m.Roleid)
 	if p == nil || len(m.Data) < 2 {
@@ -584,17 +617,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	if p.UclientSid != m.UclientSid && m.UclientSid != 0 {
 		return
 	}
-	// The gate forwards our S2C only once the client entered the world,
-	// which is when its first gs command arrives.
-	if d, first := s.world.markReady(p); first {
-		s.sendSelf(p)
-		s.applyDiff(p, d, nil)
-		s.refreshNPCs(p)
-		s.sendWorldStatus(p) // entry.go: the client creates its HUD on this
-		s.combatEnter(p)
-		s.teamEnter(p)     // team.go
-		s.makeAllStored(p) // mail.go
-	}
+	s.enterPlayer(p)
 	id := binary.LittleEndian.Uint16(m.Data)
 	msg := s.spec.Decode(gsproto.C2S, m.Data)
 	name := msg.Name

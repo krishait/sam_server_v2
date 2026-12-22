@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"samnet/internal/gnet"
 	"samnet/internal/gsproto"
 	"samnet/internal/uproto"
 )
@@ -141,4 +142,47 @@ func TestDefaultSkinsData(t *testing.T) {
 		t.Error("world types not read from gs.conf")
 	}
 	t.Logf("default skins %v", s.defaultSkins)
+}
+
+// TestEnterWorldExSendsSelfAndWorldStatus ensures gogs sends self_info,
+// self_info_00 and world_status immediately when ctrl delivers EnterWorldEx (19),
+// even before the client sends any C2S command (required by WebGL clients).
+func TestEnterWorldExSendsSelfAndWorldStatus(t *testing.T) {
+	s := New(DefaultConfig())
+	s.defaultSkins = map[int]uint16{2: 1201}
+	s.bags.out = func(*Player, []byte) {}
+	p := &Player{RoleID: 42, GateID: 1, UclientSid: 9, Prof: 2, Level: 30, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
+	s.world.add(p)
+
+	next := testGateCapture(t, s)
+	w := gnet.NewWriter(32)
+	(&uproto.EnterWorld{Roleid: 42, GateID: 1, UclientSid: 9}).Encode(w)
+	s.onCtrlFrame(nil, uproto.TypeEnterWorldEx, w.Bytes())
+
+	var names []string
+	for i := 0; i < 3; i++ {
+		names = append(names, next().Name)
+	}
+	if want := []string{"self_info", "self_info_00", "world_status"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("EnterWorldEx sent %v, want %v", names, want)
+	}
+
+	// Subsequent get_all_data must NOT duplicate self_info or world_status.
+	c2sDone := make(chan struct{})
+	go func() {
+		defer close(c2sDone)
+		s.handleC2S(&uproto.C2SLineData{Roleid: 42, UclientSid: 9, Data: []byte{8, 0, 1, 1, 1}})
+	}()
+	var after []string
+	for i := 0; i < 2; i++ {
+		after = append(after, next().Name)
+	}
+	<-c2sDone
+	if want := []string{"branch_skill_data", "player_skin_data"}; !reflect.DeepEqual(after, want) {
+		t.Fatalf("get_all_data after EnterWorldEx sent %v, want %v", after, want)
+	}
+	count := func(name string) int { return s.Stats()["s2c."+name] }
+	if count("self_info") != 1 || count("world_status") != 1 || count("player_skin_data") != 1 {
+		t.Fatalf("unexpected counts: %v", s.Stats())
+	}
 }

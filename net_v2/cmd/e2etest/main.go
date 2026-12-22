@@ -258,15 +258,16 @@ func (lb *liveBot) switchLine(targetLine int32, timeout time.Duration) error {
 	if err := lb.bot.ConfirmEnterWorld(); err != nil {
 		return fmt.Errorf("ConfirmEnterWorld(line %d): %w", targetLine, err)
 	}
-	if err := lb.bot.Send("get_all_data", nil); err != nil {
-		return fmt.Errorf("get_all_data(line %d): %w", targetLine, err)
-	}
+	// Wait for self_info WITHOUT sending get_all_data first (matches WebGL client).
 	m, err := lb.waitS2CFrom(sMark, timeout, "self_info")
 	if err != nil {
 		return fmt.Errorf("waiting self_info on line %d: %w", targetLine, err)
 	}
 	if cid, ok := m.Fields.Int("cid"); !ok || cid != lb.bot.RoleID {
 		return fmt.Errorf("self_info cid mismatch on line %d: got %v want %d", targetLine, cid, lb.bot.RoleID)
+	}
+	if err := lb.bot.Send("get_all_data", nil); err != nil {
+		return fmt.Errorf("get_all_data(line %d): %w", targetLine, err)
 	}
 	return nil
 }
@@ -317,10 +318,8 @@ func connectAndEnter(c *cfg, uid string, lineID int32) (*liveBot, error) {
 		return nil, fmt.Errorf("enter world line %d: %w", lineID, err)
 	}
 	lb.startRun()
-	if err := b.Send("get_all_data", nil); err != nil {
-		lb.cleanLogout()
-		return nil, fmt.Errorf("get_all_data on line %d: %w", lineID, err)
-	}
+	// Wait for self_info WITHOUT sending get_all_data first (matches WebGL client:
+	// UEHostPlayer.InitFirst waits for self_info before sending get_all_data).
 	m, err := lb.waitS2CFrom(0, c.timeout, "self_info")
 	if err != nil {
 		lb.cleanLogout()
@@ -331,6 +330,10 @@ func connectAndEnter(c *cfg, uid string, lineID int32) (*liveBot, error) {
 	if cid != b.RoleID || lvl < 1 {
 		lb.cleanLogout()
 		return nil, fmt.Errorf("unexpected self_info: cid=%d (want %d) level=%d", cid, b.RoleID, lvl)
+	}
+	if err := b.Send("get_all_data", nil); err != nil {
+		lb.cleanLogout()
+		return nil, fmt.Errorf("get_all_data on line %d: %w", lineID, err)
 	}
 	return lb, nil
 }
