@@ -219,6 +219,7 @@ type playerBag struct {
 	bindCash  int32
 	cash      int32 // left: cashTotal - used (cash.go)
 	cashTotal int32
+	cashAdd   int32 // charged crystals of the account (VIP level)
 	cashUsed  int32 // spent here, not yet in p.info
 	cashOps   int32
 	effect    uint8 // RoleDetail.EffectLevel
@@ -394,7 +395,7 @@ func (s *Server) loadBag(p *Player) *playerBag {
 	var bag *uproto.RoleBag
 	if p.info != nil {
 		bag = &p.info.Bag
-		b.cash, b.cashTotal = p.info.CashTotal-p.info.CashUsed, p.info.CashTotal
+		b.cash, b.cashTotal, b.cashAdd = p.info.CashTotal-p.info.CashUsed, p.info.CashTotal, p.info.CashAdd
 		b.effect, b.maxEff = p.info.Detail.EffectLevel, p.info.Detail.MaxEffectLevel
 	} else {
 		bag = &uproto.RoleBag{}
@@ -442,7 +443,7 @@ func (s *Server) invSave(p *Player, v *roleData) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if v.CashTotal != b.cashTotal { // a top-up while here (onCashNotify)
-		v.CashTotal = b.cashTotal
+		v.CashTotal, v.CashAdd = b.cashTotal, b.cashAdd
 	}
 	v.CashUsed += b.cashUsed
 	v.CashSerial += b.cashOps
@@ -451,6 +452,7 @@ func (s *Server) invSave(p *Player, v *roleData) {
 	}
 	bag := v.Bag
 	bag.Money, bag.BindCash = b.money, b.bindCash
+	bag.NormalCapacity, bag.EquipCapacity, bag.ServantCapacity = uint16(b.inv[invNormal].size()), uint16(b.inv[invEquipBack].size()), uint16(b.inv[invServant].size())
 	bag.NormalBackpack = b.inv[invNormal].dbItems()
 	bag.EquipBackpack = b.inv[invEquipBack].dbItems()
 	bag.ServantBackpack = b.inv[invServant].dbItems()

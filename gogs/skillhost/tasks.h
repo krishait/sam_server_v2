@@ -65,6 +65,8 @@ enum TaskEv {
   TEV_REPU = 17,          // i32 id, i32 delta (0: only the new snapshot): ChangeRegionReputation(id, delta, true)
   TEV_DELIVER = 18,       // u32 item, u32 count, u8 bind: PlayerImpl::DeliverItem
   TEV_CASH = 19,          // u32 cash spent, u32 bind cash spent: OnTaskConsumeCash, OnTaskConsumeBindCash
+  TEV_MIDAS = 20,         // money bought for crystals: OnTaskMidas
+  TEV_VIP_UP = 21,        // a new VIP level: OnTaskVipLevelUp
 };
 
 // Actions (skillhost -> gogs, in 0x90 {i64 role, u16 n, actions}).

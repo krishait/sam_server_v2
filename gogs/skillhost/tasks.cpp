@@ -200,6 +200,8 @@ void OnTaskFinishInstance(TaskInterface*, unsigned, unsigned, unsigned);
 void OnTaskGetAchievementPoint(TaskInterface*);
 void OnTaskGetBuff(TaskInterface*, unsigned);
 void OnTaskConsumeCash(TaskInterface*, unsigned);
+void OnTaskMidas(TaskInterface*);
+void OnTaskVipLevelUp(TaskInterface*);
 void OnTaskConsumeBindCash(TaskInterface*, unsigned);
 void OnTaskLearnSkill(TaskInterface*, unsigned, unsigned);
 namespace TaskLogic {
@@ -1289,6 +1291,12 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
       if (bind) OnTaskConsumeBindCash(t, bind);
       break;
     }
+    case TEV_MIDAS:
+      OnTaskMidas(t);
+      break;
+    case TEV_VIP_UP:
+      OnTaskVipLevelUp(t);
+      break;
     case TEV_USE_ITEM: {
       // gs TaskDiceItem::IsItemCanUse + OnUse (the cooldown and the random
       // pick are done by gogs): every quest of the item must pass

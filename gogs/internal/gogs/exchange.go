@@ -10,7 +10,7 @@ package gogs
 // (result code):
 //   - store exists (1), its active_task_id is an active quest (0x5f: not
 //     checked here, gogs does not know active quests; 3 stores have one)
-//   - the id is in store_items (1); random stores (2) are not done: refused (1)
+//   - the id is in store_items, or in what a random store holds now (shop.go) (1)
 //   - ITEM_EXCHANGE_CONFIG exists (1); the backpack of the item's type has a
 //     free slot (0x12)
 //   - limit: long cooldown key (1<<32)+id, TestCoolDown(key, is_limited) (9)
@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"samnet/internal/gamedata"
+	"samnet/internal/uproto"
 )
 
 const (
@@ -66,20 +67,30 @@ type longCD struct {
 }
 
 type exchRole struct {
-	cds     map[int64]longCD
-	cdMod   bool
-	limits  map[int32]int32 // limited cost item -> used today (PlayerExchange+0x18, not saved by gs)
-	limitAt time.Time
+	cds    map[int64]longCD
+	cdMod  bool
+	limits map[int32]int32 // limited cost item -> used today (RandomStoreData)
+	day    time.Time       // dailyBegin of limits and midas
+
+	// shop.go
+	smu      sync.Mutex // one refresh of the random stores at a time
+	stores   []randomStore
+	storeAt  int64 // begin of the period they were drawn in
+	storeLv  uint8 // level of the last look (OnFuncOpen)
+	storeMod bool
+	midas    int32 // PlayerMidas times today
+	midasMod bool
 }
 
 type exchState struct {
-	mu     sync.Mutex
-	roles  map[int64]*exchRole
-	limits map[int32]int32 // daily limited items (data_base)
+	mu      sync.Mutex
+	roles   map[int64]*exchRole
+	limits  map[int32]int32 // daily limited items (data_base)
+	cleared map[int64]int64 // role -> daily begin when gogs cleared its day (as instState.cleared)
 }
 
 func (s *Server) exchSt() *exchState {
-	s.exchOnce.Do(func() { s.exch = &exchState{roles: map[int64]*exchRole{}} })
+	s.exchOnce.Do(func() { s.exch = &exchState{roles: map[int64]*exchRole{}, cleared: map[int64]int64{}} })
 	return s.exch
 }
 
@@ -117,11 +128,20 @@ func (s *Server) exchRole(p *Player) *exchRole {
 	defer st.mu.Unlock()
 	r := st.roles[p.RoleID]
 	if r == nil {
-		var raw []byte
+		var d uproto.RoleDetail
 		if p.info != nil {
-			raw = p.info.Detail.LongCooldownData
+			d = p.info.Detail
 		}
-		r = &exchRole{cds: parseLongCD(raw), limits: map[int32]int32{}, limitAt: time.Now()}
+		r = &exchRole{cds: parseLongCD(d.LongCooldownData)}
+		r.stores, r.storeAt, r.limits = loadRandomStores(d.RandomStoreData)
+		if m := d.MidasData; len(m) >= 8 { // PlayerMidas::Load
+			r.midas = int32(binary.LittleEndian.Uint32(m[4:]))
+		}
+		r.day = dailyBegin(time.Now())
+		if p.info != nil && !dailyBegin(time.Unix(int64(d.LastTimeDailyUpdate), 0)).Equal(r.day) && st.cleared[p.RoleID] != r.day.Unix() {
+			r.newDay(r.day) // as instLimitOf
+			st.cleared[p.RoleID] = r.day.Unix()
+		}
 		st.roles[p.RoleID] = r
 	}
 	return r
@@ -190,16 +210,24 @@ func (r *exchRole) setCoolDown(key int64, typ uint8, now int32) longCD {
 	return e
 }
 
-// exchSave: LongCooldownData into PutRole when it changed.
+// exchSave: LongCooldownData, RandomStoreData and MidasData into PutRole when they changed.
 func (s *Server) exchSave(p *Player, v *roleData) {
 	st := s.exchSt()
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	r := st.roles[p.RoleID]
-	if r == nil || !r.cdMod {
+	if r == nil {
 		return
 	}
-	v.Detail.LongCooldownData = saveLongCD(r.cds)
+	if r.cdMod {
+		v.Detail.LongCooldownData = saveLongCD(r.cds)
+	}
+	if r.storeMod {
+		v.Detail.RandomStoreData = saveRandomStores(r.stores, r.storeAt, r.limits, func(tid int32) int32 { return st.limits[tid] })
+	}
+	if r.midasMod {
+		v.Detail.MidasData = binary.LittleEndian.AppendUint32([]byte{1, 0, 0, 0}, uint32(r.midas))
+	}
 }
 
 func (s *Server) exchLeave(roleID int64) {
@@ -307,11 +335,9 @@ func (s *Server) exchangeItem(p *Player, storeID, id int32) int32 {
 	if err != nil || store == nil {
 		return exchBadItem
 	}
-	if recInt(store, "is_random_store") != 0 {
-		return exchBadItem // random stores (RandomStoreData) not on this line
-	}
-	inStore := false
-	for i := 0; i < 256; i++ {
+	random := recInt(store, "is_random_store") != 0
+	inStore := random && s.inRandomStore(p, storeID, id) // shop.go
+	for i := 0; i < 256 && !random; i++ {
 		if int32(recInt(store, "store_items["+strconv.Itoa(i)+"].item_id")) == id {
 			inStore = true
 			break
@@ -425,13 +451,11 @@ func (s *Server) exchangeItem(p *Player, storeID, id int32) int32 {
 	// daily limits of limited cost items (not for random stores)
 	lims := make([]int32, len(costs))
 	for i, k := range costs {
-		lims[i] = s.limitOf(k.tid)
+		if !random {
+			lims[i] = s.limitOf(k.tid)
+		}
 	}
 	st.mu.Lock()
-	if !dailyBegin(r.limitAt).Equal(dailyBegin(now)) {
-		r.limits = map[int32]int32{}
-		r.limitAt = now
-	}
 	for i, k := range costs {
 		if lim := lims[i]; lim != 0 && int64(r.limits[k.tid])+k.count > int64(lim) {
 			st.mu.Unlock()
@@ -456,6 +480,7 @@ func (s *Server) exchangeItem(p *Player, storeID, id int32) int32 {
 		if lims[i] != 0 {
 			st.mu.Lock()
 			r.limits[k.tid] += int32(k.count)
+			r.storeMod = true
 			st.mu.Unlock()
 			limited = true
 		}

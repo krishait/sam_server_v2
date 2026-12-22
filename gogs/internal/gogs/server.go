@@ -116,6 +116,8 @@ type Server struct {
 	mineOnce sync.Once
 	exch     *exchState // exchange.go
 	exchOnce sync.Once
+	shop     *shopData // shop.go
+	shopOnce sync.Once
 	inst     *instState // instance.go
 	instOnce sync.Once
 	maze     *mazeSys // maze.go
@@ -436,7 +438,7 @@ func (s *Server) roleValue(p *Player, all bool) roleData {
 	s.rewardSave(p, &v)                                     // reward.go: level, exp, stored exp
 	s.taskSave(p, &v)                                       // task.go: quest data (save_tasks only)
 	s.taskRewardSave(p, &v)                                 // task.go: achievement points, reputation
-	s.exchSave(p, &v)                                       // exchange.go: long cooldowns (exchange limits)
+	s.exchSave(p, &v)                                       // exchange.go: long cooldowns (exchange limits), random stores, midas
 	s.instSave(p, &v)                                       // instance.go: instance_limit_data
 	s.buffSave(p, &v)                                       // buff.go: buffs (RoleDetail.BuffData)
 	s.skillSave(p, &v)                                      // learn.go: skills (RoleDetail.SkillData)
@@ -613,6 +615,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "get_all_data":
 		s.invAllData(p, m.Data)  // inventory.go
 		s.taskAllData(p, m.Data) // task.go: task_data
+		s.shopAllData(p)         // shop.go: VIP, random stores, midas
 		s.exchAllData(p)         // exchange.go: long_cooldown_data
 		s.instAllData(p)         // instance.go: instance times, first enter
 		s.mazeAllData(p)         // maze.go
@@ -624,7 +627,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

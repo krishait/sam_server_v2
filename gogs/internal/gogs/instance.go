@@ -253,7 +253,7 @@ type instHandoff struct {
 type instLimit struct {
 	times  map[int32]int32
 	order  []int32
-	resets []int32 // {tid, count} pairs kept as read
+	resets []int32 // {difficulty, times bought today} pairs
 	mod    bool
 }
 
@@ -1089,44 +1089,43 @@ func (s *Server) instTakeHandoff(roleID int64) *roleData {
 // ---- instance_limit_data ----
 
 // parseInstLimit is instance_limit_data::Init: i32 1, i32 n, n x {tid, times},
-// i32 m, m x {tid, times}.
+// i32 m, m x {difficulty, times}, little-endian as raw_wrapper has it. (Until
+// 2026-12-22 gogs wrote it big-endian, which the C++ lines ignored.)
 func parseInstLimit(b []byte) *instLimit {
 	l := &instLimit{times: map[int32]int32{}}
-	r := gnet.NewReader(b)
-	if len(b) < 12 || r.I32() != 1 {
+	r := &leReader{b: b}
+	if len(b) < 12 || r.i32() != 1 {
 		return l
 	}
-	n := r.I32()
-	for i := int32(0); i < n && r.Err() == nil; i++ {
-		tid, c := r.I32(), r.I32()
-		if r.Err() == nil {
+	n := r.i32()
+	for i := int32(0); i < n && !r.bad; i++ {
+		tid, c := r.i32(), r.i32()
+		if !r.bad {
 			l.times[tid] = c
 			l.order = append(l.order, tid)
 		}
 	}
-	m := r.I32()
-	for i := int32(0); i < m && r.Err() == nil; i++ {
-		tid, c := r.I32(), r.I32()
-		if r.Err() == nil {
-			l.resets = append(l.resets, tid, c)
+	m := r.i32()
+	for i := int32(0); i < m && !r.bad; i++ {
+		diff, c := r.i32(), r.i32()
+		if !r.bad {
+			l.resets = append(l.resets, diff, c)
 		}
 	}
 	return l
 }
 
 func (l *instLimit) bytes() []byte {
-	w := gnet.NewWriter(16 + 8*len(l.order) + 4*len(l.resets))
-	w.I32(1)
-	w.I32(int32(len(l.order)))
+	w := &pktW{}
+	w.i32(1).i32(int32(len(l.order)))
 	for _, tid := range l.order {
-		w.I32(tid)
-		w.I32(l.times[tid])
+		w.i32(tid).i32(l.times[tid])
 	}
-	w.I32(int32(len(l.resets) / 2))
+	w.i32(int32(len(l.resets) / 2))
 	for _, v := range l.resets {
-		w.I32(v)
+		w.i32(v)
 	}
-	return w.Bytes()
+	return w.b
 }
 
 func (l *instLimit) get(tid int32) int32 { return l.times[tid] }
@@ -1166,8 +1165,50 @@ func (s *Server) instLimitOf(p *Player) *instLimit {
 	return l
 }
 
-// instSendTimes is instance_limit_data::SendClientData: all (tids nil) or the changed ones.
-func (s *Server) instSendTimes(p *Player, tids []int32) {
+// resetTimes is GetResetTimes: entries bought today for a difficulty (shop.go).
+func (l *instLimit) resetTimes(diff int32) int32 {
+	for i := 0; i+1 < len(l.resets); i += 2 {
+		if l.resets[i] == diff {
+			return l.resets[i+1]
+		}
+	}
+	return 0
+}
+
+// addReset is IncreaseResetTimes.
+func (l *instLimit) addReset(diff int32) {
+	l.mod = true
+	for i := 0; i+1 < len(l.resets); i += 2 {
+		if l.resets[i] == diff {
+			l.resets[i+1]++
+			return
+		}
+	}
+	l.resets = append(l.resets, diff, 1)
+}
+
+// instNewDay is instance_limit_data::OnDailyUpdate for a player who is here.
+func (s *Server) instNewDay(p *Player, day time.Time) {
+	l := s.instLimitOf(p)
+	st := s.instSt()
+	st.mu.Lock()
+	tids := append([]int32{}, l.order...)
+	var diffs []int32
+	for i := 0; i+1 < len(l.resets); i += 2 {
+		diffs = append(diffs, l.resets[i])
+	}
+	l.mod = l.mod || len(tids)+len(diffs) > 0
+	l.times, l.order, l.resets = map[int32]int32{}, nil, nil
+	st.cleared[p.RoleID] = day.Unix()
+	st.mu.Unlock()
+	if len(tids)+len(diffs) > 0 {
+		s.instSendTimes(p, tids, diffs...) // all of them, now 0
+	}
+}
+
+// instSendTimes is instance_limit_data::SendClientData: all (tids nil) or the
+// changed ones, with the difficulties whose bought entries changed.
+func (s *Server) instSendTimes(p *Player, tids []int32, diffs ...int32) {
 	l := s.instLimitOf(p)
 	st := s.instSt()
 	st.mu.Lock()
@@ -1175,16 +1216,17 @@ func (s *Server) instSendTimes(p *Player, tids []int32) {
 	if all {
 		tids = append([]int32(nil), l.order...)
 	}
-	resets := 0
 	if all {
-		resets = len(l.resets) / 2
+		for i := 0; i+1 < len(l.resets); i += 2 {
+			diffs = append(diffs, l.resets[i])
+		}
 	}
-	w := newPkt(s2cInstTimesData).u16(uint16(len(tids))).u16(uint16(resets))
+	w := newPkt(s2cInstTimesData).u16(uint16(len(tids))).u16(uint16(len(diffs)))
 	for _, tid := range tids {
 		w.u32(uint32(tid)).u16(uint16(l.times[tid]))
 	}
-	for i := 0; i < resets; i++ {
-		w.u8(uint8(l.resets[2*i])).u16(uint16(l.resets[2*i+1]))
+	for _, d := range diffs {
+		w.u8(uint8(d)).u16(uint16(l.resetTimes(d)))
 	}
 	st.mu.Unlock()
 	s.invSend(p, w)

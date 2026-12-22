@@ -19,8 +19,7 @@ package gogs
 //
 // Not here: the records for the LINE messenger platform (LineCashLog,
 // LineCoinUseNotify), the activity awards for spending
-// (PlayerActivityAward::OnCostCash; no activities on this line), the VIP level
-// in the records (0).
+// (PlayerActivityAward::OnCostCash; no activities on this line).
 
 import (
 	"fmt"
@@ -56,7 +55,8 @@ const (
 
 // cashReasonName is GetCashChangeReason without CASH_CHANGE_REASON_ (used ones).
 var cashReasonName = map[int32]string{cashTask: "TASK", cashInstance: "INSTANCE", cashResurrect: "RESURRECT",
-	cashExchange: "EXCHANGE_ITEM", cashExchange2: "EXCHANGE_ITEM2", cashMaze: "APOCALYPSE_MAZE"}
+	cashExchange: "EXCHANGE_ITEM", cashExchange2: "EXCHANGE_ITEM2", cashMaze: "APOCALYPSE_MAZE",
+	cashInstTimes: "BUY_INSTANCE_TIMES", cashMidas: "MIDAS", cashFastShopping: "FAST_SHOPPING", cashPackSize: "SET_INV_SIZE", cashRefreshStore: "REFRESH_STORE"}
 
 // cashReason is change_reason: why, and what for (quest, instance, exchange id).
 type cashReason struct {
@@ -188,13 +188,22 @@ func (s *Server) onCashNotify(m *uproto.CashNotify) {
 	if p == nil || p.info == nil {
 		return
 	}
+	vip, _ := s.vipOf(p)
 	b := s.bagOf(p)
 	b.mu.Lock()
 	add := m.CashTotal - b.cashTotal
+	charged := m.CashAdd != b.cashAdd
+	b.cashAdd = m.CashAdd
 	b.cashTotal = m.CashTotal
 	b.cash += add
 	cur := b.cash
 	b.mu.Unlock()
+	if charged { // AccountVipInfo::VipLevelUp
+		s.sendVip(p)
+		if now, _ := s.vipOf(p); now > vip && s.taskOn() {
+			s.taskEvent(p, tevVipUp, nil)
+		}
+	}
 	if add == 0 {
 		return
 	}
@@ -231,8 +240,9 @@ func (s *Server) biRole(p *Player) string {
 	if p.info != nil {
 		aid, cluster = p.info.Accountid, p.info.SrcClusterId
 	}
-	return fmt.Sprintf("IP{%s}|gameid{0}|clientid{%d}|snid{%d}|openid{%s}|roleid{%d}|level{%d}|vip_level{0}",
-		ip, cluster, p.login.ChannelID, aid, p.RoleID, s.world.snap(p).Level)
+	vip, _ := s.vipOf(p) // shop.go
+	return fmt.Sprintf("IP{%s}|gameid{0}|clientid{%d}|snid{%d}|openid{%s}|roleid{%d}|level{%d}|vip_level{%d}",
+		ip, cluster, p.login.ChannelID, aid, p.RoleID, s.world.snap(p).Level, vip)
 }
 
 // logSys is the line's client of logd (gs UENET::LogClient): RemoteLog

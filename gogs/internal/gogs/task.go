@@ -143,10 +143,11 @@ func (s *Server) taskSnap(p *Player, w *skillW, npc int64, npcTid uint32, npcWor
 		spouse, marry = p.info.SpouseId, int32(p.info.MarryStatus)
 		league, caste = p.info.LeagueId, int32(p.info.LeagueCaste)
 	}
+	vip, _ := s.vipOf(p) // shop.go
 	b := s.bagOf(p)
 	b.mu.Lock()
 	w.u8(female).u8(dead).i32(s.mapTid(v.WorldTid)).f32(v.X).f32(v.Y).f32(v.Z).i32(s.cfg.LineID)
-	w.i64(b.money).i32(b.cash).i32(b.bindCash).i32(0) // vip: not on this line yet
+	w.i64(b.money).i32(b.cash).i32(b.bindCash).i32(vip)
 	w.i32(create).i32(rename).i64(spouse).i32(marry).i64(league).i32(caste)
 	n := 0
 	for loc := invNormal; loc <= invServant; loc++ {
@@ -344,6 +345,7 @@ func (s *Server) startTaskBeat() {
 				return
 			case <-t.C:
 				s.taskBeat()
+				s.shopBeat(time.Now()) // shop.go
 			}
 		}
 	}()
