@@ -215,7 +215,7 @@ func TestCombatSkillhost(t *testing.T) {
 	w := n.world(2)
 	var mon *NPC
 	for _, o := range w.npcs {
-		if o.cb.raw != nil && o.Level <= 10 && (mon == nil || o.ID < mon.ID) {
+		if o.cb.raw != nil && o.Level <= 10 && n.hittable(o) && (mon == nil || o.ID < mon.ID) {
 			mon = o
 		}
 	}

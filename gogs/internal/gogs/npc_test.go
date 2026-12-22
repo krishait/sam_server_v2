@@ -28,7 +28,7 @@ func testNPCSystem(t *testing.T) (*npcSystem, *npcWorld) {
 	}
 	w := &npcWorld{tid: 101, npcs: map[int64]*NPC{}, cells: map[cellKey][]*NPC{}, skipped: map[string]int{}}
 	n.worlds[101] = w
-	n.spawnAll(w, g)
+	n.loadSpawners(w, g)
 	if len(w.npcs) == 0 {
 		t.Fatalf("nothing spawned: %v", w.skipped)
 	}
@@ -80,7 +80,7 @@ func TestNPCControllerOff(t *testing.T) {
 		n.disabled[c.CID] = true
 	}
 	w := &npcWorld{tid: 102, npcs: map[int64]*NPC{}, cells: map[cellKey][]*NPC{}, skipped: map[string]int{}}
-	n.spawnAll(w, g)
+	n.loadSpawners(w, g)
 	if len(w.npcs) >= len(all.npcs) && w.skipped["controller off in ext conf"] == 0 {
 		t.Fatalf("controllers off: %d npcs (all on: %d), skipped %v", len(w.npcs), len(all.npcs), w.skipped)
 	}

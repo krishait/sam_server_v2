@@ -42,8 +42,8 @@ package gogs
 // role_in_war 9 marker (born_place_monster_id), revive at the nearest role 6
 // marker; markers (5, 6, 8, 9) are not spawned. world_status gives the
 // instance type, template, time left, time used.
-// Not done yet: commander AI messages, controllers turned on later by AI,
-// vitality.
+// The waves, bosses and doors: spawner.go, mobscript.go, commander.go. Not
+// done yet: vitality.
 
 import (
 	"encoding/binary"
@@ -111,6 +111,7 @@ type instTempl struct {
 	minLvl, maxLvl             int32
 	itemID, itemNeed, itemCost int32
 	lastSecs, winTid, ctrl     int32
+	commander                  int32 // commander.go
 	bornTid, rebornTid         int32
 	autoTask, firstTask        int32
 	finishSecs                 int32
@@ -124,8 +125,9 @@ type instTempl struct {
 	openType                   int32       // instance_time.go
 	open                       []instOpenSlot
 	difficulty                 int32
-	levelMode, level           int32 // npc_level.go
-	resume                     bool  // back into it after a lost connection (instance_resume.go)
+	levelMode, level           int32             // npc_level.go
+	packs                      map[uint32]uint32 // the tower: monster package -> monster of this floor
+	resume                     bool              // back into it after a lost connection (instance_resume.go)
 }
 
 // mobRatio is what InstanceManager::InitWorld sets on the world for its
@@ -154,7 +156,7 @@ func (s *Server) instTemplOf(tid int32) *instTempl {
 	g := func(off int) int32 { return int32(binary.LittleEndian.Uint32(r.Raw[off:])) }
 	t := &instTempl{id: tid, mapTid: g(0x14), typ: g(0x8),
 		forceDeadLeave: g(0x40) != 0, lastSecs: g(0x44), winTid: g(0x48), ctrl: g(0x4c),
-		bornTid: g(0x50), rebornTid: g(0x54), autoTask: g(0x5c), firstTask: g(0x60), finishSecs: g(0x64),
+		bornTid: g(0x50), rebornTid: g(0x54), commander: g(0x58), autoTask: g(0x5c), firstTask: g(0x60), finishSecs: g(0x64),
 		minTeam: g(0x6c), maxTeam: g(0x70), daily: g(0x74), shared: g(0x78),
 		minLvl: int32(uint8(g(0x84))), maxLvl: int32(uint8(g(0x88))),
 		itemID: g(0xa4), itemNeed: g(0xa8), itemCost: g(0xac)}
@@ -169,6 +171,14 @@ func (s *Server) instTemplOf(tid int32) *instTempl {
 		if len(r.Raw) >= 0x1bc {
 			f := func(off int) float32 { return math.Float32frombits(uint32(g(off + 4*i))) }
 			t.ratios[i] = mobRatio{f(0x16c), f(0x180), f(0x194), f(0x1a8)}
+		}
+	}
+	for i := 0; t.typ == instTypeTower && i < 5 && len(r.Raw) >= 0x2c0; i++ { // summon_monster
+		if pack, mob := g(0x298+8*i), g(0x29c+8*i); pack != 0 && mob > 0 {
+			if t.packs == nil {
+				t.packs = map[uint32]uint32{}
+			}
+			t.packs[uint32(pack)] = uint32(mob)
 		}
 	}
 	t.openType, t.open = instOpenTimes(len(r.Raw), g)
@@ -344,7 +354,8 @@ func (s *Server) instLeave(roleID int64) {
 	delete(st.grades, roleID)
 	st.mu.Unlock()
 	if inst != nil {
-		s.instTeamLeave(inst, roleID) // instance_team.go
+		s.instPlayerEvent(inst.key, roleID, 0, 0) // commander.go
+		s.instTeamLeave(inst, roleID)             // instance_team.go
 	}
 }
 
@@ -508,8 +519,9 @@ func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Pl
 
 	n := s.npcs
 	n.mu.Lock()
-	n.insts[key] = &npcInstWorld{mapTid: t.mapTid, ctrl: t.ctrl, bornTid: t.bornTid, rebornTid: t.rebornTid,
-		ratio: t.mobRatio(len(members)), level: s.instLevel(t, members), difficulty: t.difficulty, mazeMob: mob}
+	n.insts[key] = &npcInstWorld{mapTid: t.mapTid, packs: t.packs, ctrl: t.ctrl, bornTid: t.bornTid, rebornTid: t.rebornTid,
+		ratio: t.mobRatio(len(members)), level: s.instLevel(t, members), difficulty: t.difficulty, mazeMob: mob,
+		commander: t.commander, members: int32(len(members))}
 	w := n.world(key) // InitWorld: spawn now, the born place comes from the markers
 	entry := w.inst != nil && w.inst.hasEntry
 	n.mu.Unlock()
@@ -535,16 +547,25 @@ func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Pl
 
 // instMarker is InstanceWorldImpl::RecordBattleNPC for a spawn of an
 // instance copy: true = a marker, not spawned. Caller holds n.mu.
-func (n *npcSystem) instMarker(w *npcWorld, a *gamedata.NPCArea, tid uint32, t npcTmpl, dir uint8) bool {
-	switch t.roleInWar {
+func (n *npcSystem) instMarker(w *npcWorld, sa *spawnArea) bool {
+	a, tid := sa.a, sa.a.Gens[0].TID
+	if a.Gens[0].NPCType != 1 && a.Gens[0].NPCType != 2 {
+		return false
+	}
+	switch n.tmpl(tid, a.Gens[0].NPCType == 2).roleInWar {
 	case roleBornPlace:
 		if int32(tid) == w.inst.bornTid {
-			w.inst.entry, w.inst.entryDir, w.inst.hasEntry = a.Pos, dir, true
+			w.inst.entry, w.inst.entryDir, w.inst.hasEntry = a.Pos, sa.dir, true
 		}
 		return true
 	case roleRebornPlace:
 		if int32(tid) == w.inst.rebornTid {
-			w.inst.reborn = append(w.inst.reborn, a.Pos)
+			// the first one is in use, the others when their controller goes on
+			rp := rebornPos{pos: a.Pos, on: len(w.inst.reborn) == 0}
+			if sa.ctrl != nil {
+				rp.cid = sa.ctrl.c.CID
+			}
+			w.inst.reborn = append(w.inst.reborn, rp)
 		}
 		return true
 	case 5, 8:
@@ -570,7 +591,7 @@ func (s *Server) instEntry(inst *instWorld) (float32, float32, float32, uint8) {
 	return 0, 0, 0, 0
 }
 
-// instRebornPos is InstanceWorldImpl::GetRebornPos: the nearest revive marker.
+// instRebornPos is InstanceWorldImpl::GetRebornPos: the nearest revive marker in use.
 func (s *Server) instRebornPos(key int32, x, z float32) (float32, float32, float32, bool) {
 	n := s.npcs
 	if n == nil {
@@ -583,13 +604,17 @@ func (s *Server) instRebornPos(key int32, x, z float32) (float32, float32, float
 		return 0, 0, 0, false
 	}
 	best, bd := -1, float32(math.MaxFloat32)
-	for i, r := range iw.reborn {
+	for i, rp := range iw.reborn {
+		r := rp.pos
+		if !rp.on {
+			continue
+		}
 		if d := (r[0]-x)*(r[0]-x) + (r[2]-z)*(r[2]-z); d < bd {
 			best, bd = i, d
 		}
 	}
 	if best >= 0 {
-		r := iw.reborn[best]
+		r := iw.reborn[best].pos
 		return r[0], r[1], r[2], true
 	}
 	if iw.hasEntry {
@@ -746,6 +771,7 @@ func (s *Server) instAllData(p *Player) {
 		s.instSendTimes(p, ids)
 	}
 	s.invSend(p, newPkt(s2cInstFirstEnter).u32(inst.id).u8(uint8(b2i(first))))
+	s.instPlayerEvent(inst.key, p.RoleID, 1, 0) // commander.go
 }
 
 // instWorldStatus is world_status for an instance world: gs.conf type of the
@@ -1007,9 +1033,22 @@ func (s *Server) instClose(inst *instWorld) {
 			}
 		}
 		delete(n.worlds, inst.key)
+		if n.ext != nil { // the next copy with this key starts anew
+			delete(n.ext.scene, inst.key)
+			n.act(func(s *Server) {
+				if s.combat != nil && s.combat.link.up() {
+					s.combat.link.send(0x1D, (&skillW{}).i32(inst.key).i32(0).i32(0))
+				}
+			})
+			for _, id := range ids {
+				delete(n.ext.states, id)
+			}
+		}
 		delete(n.insts, inst.key)
 		n.mu.Unlock()
 	}
+	s.mineWorldGone(inst.key) // mine.go
+	s.npcFlush()
 	if s.combat != nil {
 		for _, id := range ids {
 			s.combat.remove(id)

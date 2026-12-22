@@ -324,6 +324,8 @@ func TestInstanceDropSkillhost(t *testing.T) {
 				}
 				o.TID, o.MaxHP, o.Level = tid, 50, 30
 				o.cb.raw, o.cb.hp = r.Raw, 50
+				o.Faction = 256
+				o.noHit = !n.hittable(o)
 				mons = append(mons, o)
 			}
 		}

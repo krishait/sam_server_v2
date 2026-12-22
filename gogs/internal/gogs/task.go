@@ -63,6 +63,9 @@ const (
 	tactSkill     = 9
 	tactRepu      = 10
 	tactAchieve   = 11
+	tactScene     = 14
+	tactCtrl      = 15
+	tactMines     = 16
 
 	s2cObtainItem   = 77
 	s2cSpendMoney   = 84
@@ -506,6 +509,30 @@ func (s *Server) onTaskActions(r *skillR) {
 			if p != nil && !r.bad {
 				s.taskAchieve(p, v)
 			}
+		case tactScene: // PutStageValue / ModifyStageValue: scene data of the player's world
+			key, v, add := r.i32(), r.i32(), r.u8()
+			if p != nil && !r.bad {
+				s.taskWorld(p, func(n *npcSystem, w *npcWorld) {
+					if add != 0 {
+						n.addScene(w.tid, key, v)
+					} else {
+						n.setScene(w.tid, key, v)
+					}
+				})
+			}
+		case tactCtrl: // SetMonsterController (spawner.go)
+			cid, on := r.i32(), r.u8()
+			if p != nil && !r.bad {
+				s.taskWorld(p, func(n *npcSystem, w *npcWorld) { n.activeSpawn(w, cid, on != 0) })
+			}
+		case tactMines: // SummonMineNearPlayer (minion.go)
+			pack := r.i32()
+			if p != nil && !r.bad {
+				v := s.world.snap(p)
+				s.taskWorld(p, func(n *npcSystem, w *npcWorld) {
+					n.createMines(w, minionSrc{x: v.X, y: v.Y, z: v.Z, dir: v.Dir}, pack)
+				})
+			}
 		case tactUseItem: // useitem.go
 			where, idx, tid, res := r.u8(), r.u16(), r.i32(), r.i32()
 			if p != nil && !r.bad {
@@ -521,6 +548,21 @@ func (s *Server) onTaskActions(r *skillR) {
 			return
 		}
 	}
+}
+
+// taskWorld does something to the world of the player.
+func (s *Server) taskWorld(p *Player, f func(*npcSystem, *npcWorld)) {
+	n := s.npcs
+	if n == nil {
+		return
+	}
+	world := s.world.snap(p).WorldTid
+	n.mu.Lock()
+	if n.ext != nil {
+		f(n, n.world(world))
+	}
+	n.mu.Unlock()
+	s.npcFlush()
 }
 
 // taskGiveItem is PlayerImpl::DeliverItem: into the bag of its type, obtain_item.

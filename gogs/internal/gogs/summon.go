@@ -298,28 +298,9 @@ func (s *Server) npcRemove(id int64) {
 		n.mu.Unlock()
 		return
 	}
-	delete(w.npcs, id)
-	cell := w.cells[o.cell]
-	for i, v := range cell {
-		if v == o {
-			w.cells[o.cell] = append(cell[:i:i], cell[i+1:]...)
-			break
-		}
-	}
-	var roles []int64
-	for role, ids := range n.seen {
-		if ids[id] {
-			delete(ids, id)
-			roles = append(roles, role)
-		}
-	}
+	n.removeLocked(w, o) // spawner.go
 	n.mu.Unlock()
-	for _, role := range roles {
-		if p := s.world.Get(role); p != nil {
-			s.sendCmd(p, "object_disappear", map[string]any{"idObj": id})
-		}
-	}
-	s.combat.remove(id)
+	s.npcFlush()
 }
 
 // summonLeave: the master left the line, its summons go.

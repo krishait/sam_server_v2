@@ -85,9 +85,14 @@ enum TaskAct {
   TACT_ACHIEVE = 11,    // u32 achievement points now (DeliverAchievementPoint)
   TACT_USE_ITEM = 12,   // u8 where, u16 index, u32 tid, i32 result (0 used, else error_message code)
   TACT_CREATE_INSTANCE = 13,  // i32 instance tid (TaskInterface::CreateInstance)
+  TACT_SCENE = 14,      // i32 key, i32 value, u8 1 add / 0 set (PutStageValue, ModifyStageValue)
+  TACT_CONTROLLER = 15, // i32 controller, u8 on (SetMonsterController)
+  TACT_MINES = 16,      // i32 mine pack (SummonMineNearPlayer)
 };
 
 // Calls into host.cpp (the player actor there).
+void task_scene(int world, int key, int value);  // op 0x1D
+int host_player_world(int64_t role);   // the world key of gogs, 0: no such player
 int host_player_level(int64_t role);   // -1: no such player
 int host_player_prof(int64_t role);
 int64_t host_player_team(int64_t role);  // 0: in no team

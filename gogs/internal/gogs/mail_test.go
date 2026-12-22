@@ -339,18 +339,22 @@ func TestMailSkillhost(t *testing.T) {
 		t.Fatalf("made item %+v", it)
 	}
 
-	recv := func() *uproto.SystemSendMail {
+	recv := func(sender int64) *uproto.SystemSendMail { // a quest of the level may send its own
 		t.Helper()
-		select {
-		case m := <-mails:
-			return m
-		case <-time.After(5 * time.Second):
-			t.Fatal("no mail")
-			return nil
+		for end := time.After(5 * time.Second); ; {
+			select {
+			case m := <-mails:
+				if int64(m.Mail.Header.Sender) == sender {
+					return m
+				}
+			case <-end:
+				t.Fatal("no mail")
+				return nil
+			}
 		}
 	}
 	s.deliverMail(p, 9455) // 3 items, 30000 money, 200 bind cash
-	m := recv().Mail
+	m := recv(9455).Mail
 	if m.Header.Sender != 9455 || m.Header.Receiver != 1011 || m.Header.Attribute != mailUnread|mailObj|mailMoney|mailBind ||
 		m.AttachMoney != 30000 || m.AttachBindCash != 200 || len(m.AttachObjs) != 3 {
 		t.Fatalf("mail %+v", m)
@@ -366,7 +370,7 @@ func TestMailSkillhost(t *testing.T) {
 	}
 	b.mu.Unlock()
 	s.taskEvent(p, tevDeliver, (&skillW{}).u32(1394).u32(2).u8(1).b)
-	m = recv().Mail
+	m = recv(mailBagFull).Mail
 	if m.Header.Sender != mailBagFull || len(m.AttachObjs) != 1 || m.AttachObjs[0].Id != 1394 || m.AttachObjs[0].TotalCount != 2 {
 		t.Fatalf("overflow mail %+v", m)
 	}

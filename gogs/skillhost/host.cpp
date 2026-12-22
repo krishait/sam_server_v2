@@ -495,7 +495,7 @@ static inline bool playerSide(const ActiveImpl* a) {
   return a->subobj ? a->subOwnerPlayer : (!a->npc || a->master != 0);
 }
 static bool isEnemy(ActiveImpl* att, ActiveImpl* t) {
-  if (t->subobj || t == att || (t->master && t->unhittable)) return false;
+  if (t->subobj || t == att || t->unhittable) return false;
   if (att->subobj && t->id.id == att->subOwner.id) return false;
   if (playerSide(att)) return t->npc && t->monster && !t->master;
   if (!att->subobj && !att->monster) return !t->npc;  // other NPCs: players only, as before
@@ -1344,7 +1344,7 @@ static void opAddNPC(In& in) {
   int64_t npcExp = 0;  // optional: i64 kill exp, u8 exp_mode (reward)
   int expMode = 0;
   if (in.off + 9 <= in.n) { npcExp = in.get<int64_t>(); expMode = in.get<uint8_t>(); }
-  if (in.off + 9 <= in.n) {  // summon: master, u8 bit 0 link_kill_to_master, bit 1 not attackable
+  if (in.off + 9 <= in.n) {  // summon: master (0: none), u8 bit 0 link_kill_to_master, bit 1 not attackable
     a->master = in.get<int64_t>();
     int f = in.get<uint8_t>();
     a->killToMaster = f & 1;
@@ -1426,6 +1426,7 @@ static void heartbeat() {
 }
 
 // ------------------------------------------------------------------ quests (tasks.cpp)
+int host_player_world(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc ? a->world : 0; }
 int host_player_level(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc ? a->level() : -1; }
 int host_player_prof(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc ? a->prof() : -1; }
 int64_t host_player_team(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc ? a->team : 0; }
@@ -1625,6 +1626,18 @@ static void handle(uint8_t op, In& in) {
       ActiveImpl* a = findID(role);
       if (!in.bad && a && !a->npc && exp > 0) incExp(a, exp, a->pos, reason, param);
       taskLevelUps();
+      break;
+    }
+    case 0x1D: {  // scene data of a world for the quests: {i32 world, i32 key, i32 value} (key 0: world gone)
+      int world = in.get<int32_t>(), key = in.get<int32_t>(), value = in.get<int32_t>();
+      if (!in.bad) task_scene(world, key, value);
+      break;
+    }
+    case 0x1C: {  // players may (not) hit a monster: {i64 id, u8 1: not} (faction, SetForbidBeSelected)
+      int64_t id = in.get<int64_t>();
+      bool no = in.get<uint8_t>() != 0;
+      ActiveImpl* a = findID(id);
+      if (!in.bad && a && a->npc) a->unhittable = no;
       break;
     }
     case 0x15: {  // a buff like the quest award DeliverBuff: {i64 role, u16 skill buff id, u8 1: not saved (oracle maze)}

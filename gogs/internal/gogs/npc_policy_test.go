@@ -232,7 +232,7 @@ func TestNPCPolicyHPAndScene(t *testing.T) {
 	}
 	n.mu.Lock()
 	w, _ := n.find(o.ID)
-	n.polDeath(w, o)
+	n.polDeath(w, o, 0)
 	n.mu.Unlock()
 	if v := n.ext.scene[2][111]; v != 7 || n.ext.states[o.ID] != nil {
 		t.Fatalf("death trigger: scene %d", v)
@@ -279,7 +279,7 @@ func TestNPCHealTauntAggro(t *testing.T) {
 // that can help; the attack reach is the skill range plus the body.
 func TestNPCHelpAndBody(t *testing.T) {
 	mk := func(i int, x float32, ask, can uint32) *NPC {
-		o := &NPC{ID: npcID(2, i), TID: 5, World: 2, X: x, Strong: 2}
+		o := &NPC{ID: npcID(2, i), TID: 5, World: 2, X: x, Strong: 2, Faction: 256}
 		o.cb = npcCombat{raw: testMonsterRaw(false, 20, 40, 40, 4, 3), reg: true, atkRange: 2}
 		binary.LittleEndian.PutUint32(o.cb.raw[36:], math.Float32bits(1.5))
 		binary.LittleEndian.PutUint32(o.cb.raw[244:], 1)

@@ -63,7 +63,7 @@ struct ActiveImpl {
   bool dead = false;
   int64_t master = 0;      // NPC: summoned by this player (gs MercenaryImpl leader), fights on its side
   bool killToMaster = false;  // SUMMON_MONSTER_NPC_PACK_CONFIG link_kill_to_master: its damage counts for the master
-  bool unhittable = false;    // summon: MONSTER_CONFIG can_be_attack 0
+  bool unhittable = false;    // monster: MONSTER_CONFIG can_be_attack 0, no enemy of the players, ...
   int64_t team = 0;           // player: team id (gogs op 0x17, gs player_team / Player+0x388)
   uint64_t combatUntil = 0;   // ms; gs combat timer: 10 heartbeats after a hit given or taken
   int sentHP = -1, sentMP = -1;  // last values sent to gogs

@@ -1,7 +1,6 @@
 package gogs
 
 import (
-	"math"
 	"time"
 
 	"samnet/internal/gamedata"
@@ -41,6 +40,7 @@ type npcCombat struct {
 	dir     uint8
 	raw     []byte // MONSTER_CONFIG record; nil = service NPC, not attackable
 	area    *gamedata.NPCArea
+	gen     gamedata.NPCGen // spawner.go: the generator in that area
 	offset  float32
 	index   int
 	serial  int
@@ -170,23 +170,10 @@ func (s *Server) syncNPCs(p *Player) {
 		}
 		cb := &o.cb
 		if !cb.reg {
-			ext := npcBaseProp(cb.raw)
-			put32(ext, 0, uint32(o.MaxHP)) // hp * hp_factor, at least hp_min (npc.go tmpl)
-			if iw := n.insts[o.World]; iw != nil {
-				iw.ratio.apply(ext)
-			}
-			w := &skillW{}
-			w.i64(o.ID).i32(o.World).f32(o.X).f32(o.Y).f32(o.Z).u8(o.Dir).i32(int32(o.TID)).u8(o.Level).
-				i32(cb.hp).u8(1).u16(uint16(len(ext))).raw(ext)
-			npcAddTail(w, cb.raw, o.Strong) // npc_ai.go
-			npcRewardTail(w, cb.raw)        // reward.go
-			if o.sm != nil {                // summon.go: master, u8 bit 0 its damage counts for the master, bit 1 not attackable
-				w.i64(o.sm.master).u8(uint8(b2i(o.sm.killToMaster) | b2i(!o.sm.attackable)<<1))
-			}
+			w := n.regMsg(o)
 			adds = append(adds, w)
 			added = append(added, o.ID)
 			addedWorlds[o.World] = true
-			cb.reg = true
 		} else if cb.world == o.World && cb.x == o.X && cb.y == o.Y && cb.z == o.Z && cb.dir == o.Dir {
 			continue
 		} else {
@@ -195,25 +182,77 @@ func (s *Server) syncNPCs(p *Player) {
 		cb.world, cb.x, cb.y, cb.z, cb.dir = o.World, o.X, o.Y, o.Z, o.Dir
 	}
 	n.mu.Unlock()
+	s.sendNPCRegs(added, addedWorlds, adds)
+	for _, w := range moves {
+		c.link.send(0x05, w)
+	}
+}
+
+func (s *Server) sendNPCRegs(ids []int64, worlds map[int32]bool, adds []*skillW) {
+	c := s.combat
+	if len(adds) == 0 {
+		return
+	}
 	c.mu.Lock()
-	for _, id := range added {
+	for _, id := range ids {
 		if c.actors[id] == nil {
 			c.actors[id] = &combatActor{npc: true}
 		}
 	}
 	c.mu.Unlock()
-	for wk := range addedWorlds {
+	for wk := range worlds {
 		c.ensureWorldMap(wk)
 	}
 	for _, w := range adds {
 		c.link.send(0x03, w)
 	}
-	for _, w := range moves {
-		c.link.send(0x05, w)
+	s.count("combat.npc_registered")
+}
+
+// regCasters registers monsters nobody sees whose scripts cast a skill: the
+// win monster of a maze floor far from the players has to kill itself.
+func (s *Server) regCasters(ids []int64) {
+	if len(ids) == 0 {
+		return
 	}
-	if len(adds) > 0 {
-		s.count("combat.npc_registered")
+	n := s.npcs
+	var adds []*skillW
+	var added []int64
+	worlds := map[int32]bool{}
+	n.mu.Lock()
+	for _, id := range ids {
+		if _, o := n.find(id); o != nil && o.cb.raw != nil && !o.cb.dead && !o.cb.reg {
+			adds, added = append(adds, n.regMsg(o)), append(added, id)
+			worlds[o.World] = true
+			o.cb.world, o.cb.x, o.cb.y, o.cb.z, o.cb.dir = o.World, o.X, o.Y, o.Z, o.Dir
+		}
 	}
+	n.mu.Unlock()
+	s.sendNPCRegs(added, worlds, adds)
+}
+
+// regMsg is ADD_NPC of a monster; from now on skillhost has it. Caller holds
+// n.mu.
+func (n *npcSystem) regMsg(o *NPC) *skillW {
+	cb := &o.cb
+	ext := npcBaseProp(cb.raw)
+	put32(ext, 0, uint32(o.MaxHP)) // hp * hp_factor, at least hp_min (npc.go tmpl)
+	if iw := n.insts[o.World]; iw != nil {
+		iw.ratio.apply(ext)
+	}
+	w := &skillW{}
+	w.i64(o.ID).i32(o.World).f32(o.X).f32(o.Y).f32(o.Z).u8(o.Dir).i32(int32(o.TID)).u8(o.Level).
+		i32(cb.hp).u8(1).u16(uint16(len(ext))).raw(ext)
+	npcAddTail(w, cb.raw, o.Strong) // npc_ai.go
+	npcRewardTail(w, cb.raw)        // reward.go
+	// summon.go: master, u8 bit 0 its damage counts for the master, bit 1 not attackable
+	if o.sm != nil {
+		w.i64(o.sm.master).u8(uint8(b2i(o.sm.killToMaster) | b2i(!o.sm.attackable)<<1))
+	} else if o.noHit { // npc_faction.go
+		w.i64(0).u8(2)
+	}
+	cb.reg = true
+	return w
 }
 
 // npcDie is NPCImpl::OnDeath: npc_dead around, the corpse, then away.
@@ -228,8 +267,10 @@ func (s *Server) npcDie(id, killer int64) {
 	o.cb.dead, o.cb.hp = true, 0
 	o.mv.on, o.mv.cruising = false, false
 	w, _ := n.find(id)
-	n.polDeath(w, o) // npc_policy.go
+	n.polDeath(w, o, killer) // npc_policy.go
 	o.ai = nil
+	n.deathDeeds(w, o)              // minion.go: scene data, monsters and mines when dead
+	n.instDeathEvent(w, killer, id) // commander.go
 	corpse := o.cb.corpse
 	world, tid := o.World, o.TID
 	n.mu.Unlock()
@@ -241,6 +282,7 @@ func (s *Server) npcDie(id, killer int64) {
 		}
 	}
 	s.count("combat.npc_dead")
+	s.npcFlush()
 	time.AfterFunc(corpse, func() { s.npcDisappear(id) })
 }
 
@@ -260,30 +302,10 @@ func (s *Server) npcDisappear(id int64) {
 		n.mu.Unlock()
 		return
 	}
-	delete(w.npcs, id)
-	cell := w.cells[o.cell]
-	for i, v := range cell {
-		if v == o {
-			w.cells[o.cell] = append(cell[:i:i], cell[i+1:]...)
-			break
-		}
-	}
-	var roles []int64
-	for role, ids := range n.seen {
-		if ids[id] {
-			delete(ids, id)
-			roles = append(roles, role)
-		}
-	}
-	refresh := o.cb.refresh
+	n.removeLocked(w, o) // spawner.go
+	n.respawnLater(o)
 	n.mu.Unlock()
-	for _, role := range roles {
-		if p := s.world.Get(role); p != nil {
-			s.sendCmd(p, "object_disappear", map[string]any{"idObj": id})
-		}
-	}
-	s.combat.remove(id)
-	time.AfterFunc(refresh, func() { s.npcRespawn(o) })
+	s.npcFlush()
 }
 
 // npcRespawn makes a dead NPC again (new id, new place in its area).
@@ -291,7 +313,7 @@ func (s *Server) npcRespawn(old *NPC) {
 	n := s.npcs
 	n.mu.Lock()
 	w := n.worlds[old.World]
-	if w == nil || old.cb.area == nil {
+	if w == nil || !old.mayRespawn() { // its controller went off, or iMaxNum
 		n.mu.Unlock()
 		return
 	}
@@ -300,25 +322,26 @@ func (s *Server) npcRespawn(old *NPC) {
 	if cb.serial == 0 {
 		cb.serial = 1
 	}
-	cb.dead, cb.reg, cb.hp = false, false, old.MaxHP
+	cb.dead, cb.reg, cb.hp, cb.shape, cb.seal = false, false, old.MaxHP, 0, 0
 	x, y, z, onTerrain := n.genPos(w, cb.area, cb.offset)
 	t := cb.tmpl
 	o := &NPC{ID: npcID(w.tid, cb.index) | int64(cb.serial)<<24, TID: old.TID, World: w.tid, X: x, Y: y, Z: z,
-		Dir: dirByte(cb.area.Dir), Seed: uint16(n.rnd.Intn(1 << 16)), Level: old.Level, Faction: old.Faction,
+		Dir: dirByte(cb.area.Dir), Seed: uint16(n.rnd.Intn(1 << 16)), Level: old.Level, Faction: t.faction,
 		Stand: old.Stand, MaxHP: old.MaxHP, Service: old.Service, AreaID: old.AreaID,
-		Strong: t.strongMin + (t.strongMax-t.strongMin)*n.rnd.Float32(), cb: cb}
-	o.cell = cellKey{world: w.tid, cx: int32(math.Floor(float64(x / n.radius))), cz: int32(math.Floor(float64(z / n.radius)))}
+		Strong: t.strongMin + (t.strongMax-t.strongMin)*n.rnd.Float32(), cb: cb, sa: old.sa, epoch: old.epoch}
+	o.noHit = o.cb.raw != nil && !n.hittable(o)
+	o.sa.made++
+	if life := cb.area.LifeTime; life > 0 {
+		o.until = time.Now().Add(time.Duration(life) * time.Second)
+	}
 	n.initMover(o, t, onTerrain, cb.offset)
-	w.npcs[o.ID] = o
-	w.cells[o.cell] = append(w.cells[o.cell], o)
+	if g := cb.gen; g.Path > 0 {
+		n.setPath(w, o, g.Path, int(g.Loop), g.Speed != 0)
+	}
+	n.minionsGone(old.ID) // SummonManager::ClearAll at Reborn
+	n.place(w, o)
+	n.scriptReborn(w, old, o) // mobscript.go
 	n.mu.Unlock()
 	s.count("combat.npc_respawn")
-	for _, v := range s.world.Players() {
-		if v.WorldTid != o.World {
-			continue
-		}
-		if p := s.world.Get(v.RoleID); p != nil && s.world.isReady(p) {
-			s.refreshNPCs(p)
-		}
-	}
+	s.npcFlush()
 }

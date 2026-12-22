@@ -1,6 +1,7 @@
 package gogs
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 //   - MONSTER_CONFIG common_strategy (@300, NPCTemplate trigger_policy) > 0
 //     is a PolicyGroup id of config/script/policydata.lua: a list of
 //     TriggerGroup ids of config/script/triggerdata.lua. (< 0 is a Lua
-//     script policy of config/aiscript; not done here.)
+//     script of config/aiscript: mobscript.go.)
 //   - A trigger: is_active (enabled at birth; start-combat and death
 //     triggers always are), is_attack_valid (a battle trigger: only checked
 //     in a fight, put back to is_active when the fight ends), Event
@@ -44,8 +45,9 @@ import (
 //     cmp -1 <, 1 >, -2 <=, 2 >=, else ==) is per world, common data
 //     (50, 51, 24) for the line.
 //
-// Not done (logged once): summons (16, 17, 18), say (49), transform (41),
-// strong factor (44), flee (10), disappear (21), paths and the rest.
+// Spawn controllers (16), monsters (17), mines (18), flee (10), disappear
+// (21), shape (41), strong factor (44) and say (49) are shared with the Lua
+// scripts (mobscript.go). The rest is logged once.
 
 const (
 	aiEvBirth = 1
@@ -211,7 +213,11 @@ type npcExt struct {
 	common  map[int32]int32
 	casts   []npcCastReq // to skillhost (0x0B) at the next AI beat
 	unknown map[int]bool // ops logged once
-	aggroEv atomic.Bool  // skillhost sends AddAggro events (0x87)
+
+	lib       *scriptLib            // mobscript.go
+	people    map[int64]npcAIPlayer // the players of the line, the dead too
+	sceneVars map[int32][]int32     // commander.go
+	aggroEv   atomic.Bool           // skillhost sends AddAggro events (0x87)
 }
 
 type npcCastReq struct {
@@ -505,16 +511,34 @@ func (n *npcSystem) polOp(c *aiCtx, st *npcPolicy, ts *aiTrigState, op aiOp) boo
 	case 15: // break
 		return false
 	case 23, 24: // set / add scene data
-		m := x.scene[o.World]
-		if m == nil {
-			m = map[int32]int32{}
-			x.scene[o.World] = m
-		}
 		if op.op == 23 {
-			m[int32(op.p[0])] = int32(op.p[1])
+			n.setScene(o.World, int32(op.p[0]), int32(op.p[1]))
 		} else {
-			m[int32(op.p[0])] += int32(op.p[1])
+			n.addScene(o.World, int32(op.p[0]), int32(op.p[1]))
 		}
+	case 10: // flee
+		if a, ok := n.actorInfo(n.polTarget(c, op.tgt)); ok && o.ai != nil {
+			dx, dz := o.X-a.x, o.Z-a.z
+			if d := dist2D(0, 0, dx, dz); d > 0.1 {
+				o.ai.flee = &[2]float32{o.X + dx/d*10, o.Z + dz/d*10}
+			}
+		}
+	case 16: // active_spawner {controller, on}
+		n.activeSpawn(c.w, int32(op.p[0]), op.p[1] != 0)
+	case 17: // create_minors {pack, map, x, y, z, range}
+		n.scriptMob(c.w, o, int32(op.p[0]), int32(op.p[1]), [3]float32{float32(op.p[2]), float32(op.p[3]), float32(op.p[4])}, float32(op.p[5]))
+	case 18: // create_mine {pack}
+		n.createMines(c.w, srcOf(o), int32(op.p[0]))
+	case 21: // disappear
+		n.disappear(c.w, o)
+		return false
+	case 26: // send_event: scripts of the monsters around (nobody listens)
+	case 41: // simple transform {template}
+		n.simpleShape(o, int32(op.p[0]))
+	case 44: // change_strong_factor {factor, ms}
+		n.changeStrong(o, float32(op.p[0]), int32(op.p[1]))
+	case 49: // say {text id, type, distance}
+		n.say(c.w, o, fmt.Sprintf("@%d", int32(op.p[0])), int32(op.p[1]), float32(op.p[2]))
 	case 25: // ask_help {faction mask, range}
 		n.askHelp(c.w, o, uint32(op.p[0]), float32(op.p[1]), c.now)
 	case 50, 51: // set / add common data
@@ -607,14 +631,18 @@ func (n *npcSystem) polEndCombat(c *aiCtx) {
 
 // polDeath: death triggers, then the policy goes (a respawned monster is
 // born again). Caller holds n.mu.
-func (n *npcSystem) polDeath(w *npcWorld, o *NPC) {
+func (n *npcSystem) polDeath(w *npcWorld, o *NPC, killer int64) {
 	if n.ext == nil {
 		return
 	}
 	if st := n.ext.states[o.ID]; st != nil {
-		n.polFire(&aiCtx{w: w, o: o, now: time.Now()}, st, aiEvDeath)
+		n.polFire(&aiCtx{w: w, o: o, now: n.now()}, st, aiEvDeath)
 	}
 	delete(n.ext.states, o.ID)
+	if n.script(w, o, n.now()) != nil {
+		o.sc.clearTasks()
+		n.scriptEvent(w, o, "OnEventDeath", luaID(killer))
+	}
 }
 
 // onPolicyCast is skillhost's answer to a policy skill (0x8A): ret 0 cast,
@@ -637,6 +665,11 @@ func (n *npcSystem) onPolicyCast(id int64, skill, ret int32, rng float32) {
 		t.sent, t.rng = false, rng
 	default:
 		o.ai.task = nil
+	}
+	if ret == 0 && o.sc != nil && !o.sc.dead {
+		w, _ := n.find(id)
+		n.scriptEvent(w, o, "OnCastSkillStart", skill)
+		o.sc.ended = skill
 	}
 }
 

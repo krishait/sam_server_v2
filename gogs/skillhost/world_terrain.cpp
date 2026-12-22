@@ -102,7 +102,7 @@ bool parseGsConf(const std::string& gsDir) {
   std::string navmeshName = "navmesh.bytes";
 
   struct PendingWorld {
-    int tid = 0;
+    int tid = 0, tid2 = 0;
     std::string path;
   };
   std::map<std::string, PendingWorld> worlds;
@@ -125,6 +125,7 @@ bool parseGsConf(const std::string& gsDir) {
       else if (k == "navmesh_data" && !v.empty()) navmeshName = v;
     } else if (sec.rfind("World_", 0) == 0) {
       if (k == "tid") worlds[sec].tid = atoi(v.c_str());
+      else if (k == "tid2") worlds[sec].tid2 = atoi(v.c_str());
       else if (k == "path") worlds[sec].path = v;
     }
   }
@@ -134,7 +135,10 @@ bool parseGsConf(const std::string& gsDir) {
   std::string absRoot = joinPath(gsDir, rootPath);
   g_worldDirs.clear();
   for (const auto& kv : worlds) {
-    if (kv.second.tid > 0 && !kv.second.path.empty()) {
+    if (kv.second.tid > 0 && kv.second.tid2 > 0) {  // WorldTemplate::Register: tid..tid2, folders c<tid-100>
+      for (int t = kv.second.tid; t <= kv.second.tid2; t++)
+        g_worldDirs[t] = joinPath(absRoot, "c" + std::to_string(t - 100));
+    } else if (kv.second.tid > 0 && !kv.second.path.empty()) {
       g_worldDirs[kv.second.tid] = stripTrailingSlash(joinPath(absRoot, kv.second.path));
     }
   }

@@ -65,8 +65,8 @@ func loadTransport(cfg Config) (*transportSys, error) {
 		if !strings.HasPrefix(strings.ToLower(sec), "world_") {
 			continue
 		}
-		if tid := conf.Int(sec, "tid", 0); tid > 0 {
-			t.types[int32(tid)] = conf.Int(sec, "type", 0)
+		for _, tid := range confWorlds(conf, sec) {
+			t.types[tid] = conf.Int(sec, "type", 0)
 		}
 	}
 	path := instanceXMLPath(cfg, conf.Get("Script", "scene_xml_cfg"))

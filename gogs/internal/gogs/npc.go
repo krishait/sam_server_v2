@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"samnet/internal/gamedata"
 	"samnet/internal/gsproto"
@@ -41,9 +42,8 @@ import (
 // the ones that go out of it; select_target is answered with select_target
 // and npc_info_00 (hp from the template: hp * hp_factor, at least hp_min).
 //
-// Movement (wandering) is in npc_move.go. Not done yet: monster packages
-// (npc type 0), timed controllers, paths (bezier.bytes), combat, death and
-// respawn, NPC services (talk, shops, tasks).
+// Movement (wandering) is in npc_move.go, the controllers in spawner.go. Not
+// done yet: timed controllers.
 
 const npcInfoBatch = 64 // NPCs per npc_info_list
 
@@ -68,6 +68,20 @@ type NPC struct {
 	cb npcCombat  // npc_combat.go: HP, death and respawn
 	ai *npcAI     // npc_ai.go: the fight, nil when idle
 	sm *npcSummon // summon.go: summoned by a player, nil for the others
+
+	sa     *spawnArea // spawner.go: the area that made it (nil: a script, a death, a skill)
+	epoch  int        // the area's batch it belongs to
+	until  time.Time  // life time (zero: none)
+	noHit  bool       // npc_faction.go: players cannot attack it
+	forbid bool       // SetForbidBeSelected of its script
+	path   *npcPath   // npc_path.go: the route it walks
+	sc     *mobScript // mobscript.go: its Lua script
+	nameID int32      // RegisterNameID of its script (0: none)
+	leader int64      // minion.go: the monster that called it
+	pack   int32      // minion.go: with this summon pack
+
+	category int32 // of the summon pack
+	born     time.Time
 }
 
 type npcTmpl struct {
@@ -86,12 +100,19 @@ type npcTmpl struct {
 }
 
 type npcWorld struct {
-	tid     int32
-	terrain *gamedata.Heightmap
-	npcs    map[int64]*NPC
-	cells   map[cellKey][]*NPC
-	skipped map[string]int      // why areas were not spawned (for the log)
-	mines   []gamedata.MineArea // mine.go: the mine areas that spawn on this line
+	tid      int32
+	terrain  *gamedata.Heightmap
+	npcs     map[int64]*NPC
+	cells    map[cellKey][]*NPC
+	skipped  map[string]int       // why areas were not spawned (for the log)
+	ctrls    map[int32]*spawnCtrl // spawner.go: controllers by cid
+	mines    []*spawnMine         // mine.go: the mine areas
+	index    int                  // last NPC index given out
+	names    map[int32]int64      // mobscript.go: RegisterNameID -> NPC
+	regions  []*regionState       // region.go
+	varsSent map[int32]int32      // commander.go: scene data the clients have
+	varsAt   time.Time
+	paths    map[int32][][3]float32 // npc_path.go
 
 	inst *npcInstWorld // instance.go: set for an instance copy (tid is then its key)
 }
@@ -108,12 +129,23 @@ type npcInstWorld struct {
 	entry     [3]float32
 	entryDir  uint8
 	hasEntry  bool
-	reborn    [][3]float32
+	reborn    []rebornPos
 	ratio     mobRatio // damage, defense, HP, BP of its monsters (instance.go)
 
 	level, difficulty int32  // npc_level.go
 	mazeMob           uint32 // maze.go: all monsters have the props of this one
 	mobs              map[uint32]*instMob
+
+	packs     map[uint32]uint32 // a floor of the endless illusion: monster package -> its monster (InstanceWorldImpl::GetMonsterTID)
+	commander int32             // commander.go: the NPC whose script hears what happens
+	members   int32             // of the team it was made for (GetTeamInstMemberCount)
+}
+
+// rebornPos is a revive marker: used while its controller is on.
+type rebornPos struct {
+	pos [3]float32
+	cid int32
+	on  bool
 }
 
 // mobHP is the max HP of a monster in this world (NPCSpawner::CreateMobBase:
@@ -145,6 +177,13 @@ type npcSystem struct {
 	ext       *npcExt       // npc_policy.go: policies, scene data, aggro events
 
 	summonSeq int // summon.go: last summon index
+
+	acts    []func(*Server) // spawner.go npcFlush
+	changed map[int32]bool  // worlds with new NPCs (npcFlush)
+
+	factions []uint32 // npc_faction.go: ENEMY_FACTION_CONFIG
+
+	clock func() time.Time // now, in tests
 }
 
 // newNPCSystem reads gs.conf (and the line's extN.conf). It returns nil
@@ -192,9 +231,14 @@ func loadNPCSystem(cfg Config) (*npcSystem, error) {
 		if !strings.HasPrefix(strings.ToLower(sec), "world_") {
 			continue
 		}
-		tid := conf.Int(sec, "tid", 0)
-		if p := conf.Get(sec, "path"); tid > 0 && p != "" {
-			n.paths[int32(tid)] = p
+		p := conf.Get(sec, "path")
+		for _, tid := range confWorlds(conf, sec) {
+			if conf.Get(sec, "tid2") != "" { // WorldTemplate::Register
+				p = fmt.Sprintf("c%d/", tid-100)
+			}
+			if p != "" {
+				n.paths[tid] = p
+			}
 		}
 	}
 	base := conf.Get("Data", "base_data")
@@ -215,7 +259,24 @@ func loadNPCSystem(cfg Config) (*npcSystem, error) {
 	}
 	log.Printf("gogs: NPC data: %d worlds in %s, data_base %s, %d controllers off", len(n.paths), root, filepath.Join(dataPath, base), len(n.disabled))
 	n.ext = newNPCExt(loadAIPolicies(filepath.Join(dataPath, "script")))
+	n.ext.lib = newScriptLib(dataPath, cfg.LineID)                            // mobscript.go
+	n.ext.sceneVars = loadSceneVars(filepath.Join(dataPath, "scenevar.conf")) // commander.go
 	return n, nil
+}
+
+// confWorlds are the worlds of a gs.conf [World_*] section: tid, or with tid2
+// (the floors of the endless illusion) all of tid..tid2, each with its own
+// folder c<tid-100>.
+func confWorlds(conf *gamedata.Conf, sec string) []int32 {
+	tid, last := conf.Int(sec, "tid", 0), conf.Int(sec, "tid2", 0)
+	if tid <= 0 {
+		return nil
+	}
+	out := []int32{int32(tid)}
+	for t := tid + 1; t <= last; t++ {
+		out = append(out, int32(t))
+	}
+	return out
 }
 
 func npcID(world int32, index int) int64 {
@@ -271,12 +332,20 @@ func (n *npcSystem) tmpl(tid uint32, service bool) npcTmpl {
 	return t
 }
 
+// now is the time of the NPC beats; tests turn the clock.
+func (n *npcSystem) now() time.Time {
+	if n.clock != nil {
+		return n.clock()
+	}
+	return time.Now()
+}
+
 // world loads a world's NPCs on first use. Caller holds n.mu.
 func (n *npcSystem) world(tid int32) *npcWorld {
 	if w, ok := n.worlds[tid]; ok {
 		return w
 	}
-	w := &npcWorld{tid: tid, npcs: map[int64]*NPC{}, cells: map[cellKey][]*NPC{}, skipped: map[string]int{}}
+	w := &npcWorld{tid: tid, npcs: map[int64]*NPC{}, cells: map[cellKey][]*NPC{}, skipped: map[string]int{}, names: map[int32]int64{}}
 	n.worlds[tid] = w
 	mapTid := tid
 	if iw := n.insts[tid]; iw != nil { // instance.go: a copy of map iw.mapTid
@@ -301,87 +370,16 @@ func (n *npcSystem) world(tid int32) *npcWorld {
 	if err != nil {
 		log.Printf("gogs: world %d objgen (partly read): %v", tid, err)
 	}
-	n.spawnAll(w, g)
+	n.loadPaths(w, filepath.Join(dir, "bezier.bytes"))   // npc_path.go
+	n.loadRegions(w, filepath.Join(dir, "region.bytes")) // region.go
+	n.loadSpawners(w, g)                                 // spawner.go
+	delete(n.changed, tid)
 	var skipped []string
 	for k, v := range w.skipped {
 		skipped = append(skipped, fmt.Sprintf("%s %d", k, v))
 	}
 	log.Printf("gogs: world %d (%s): %d NPCs and monsters; not spawned: %v", tid, p, len(w.npcs), skipped)
 	return w
-}
-
-func (n *npcSystem) spawnAll(w *npcWorld, g *gamedata.ObjGen) {
-	ctrls := map[int32]gamedata.Controller{}
-	for _, c := range g.Controllers {
-		ctrls[c.ID] = c
-	}
-	for _, m := range g.MineAreas { // mine.go: the same controller rules as NPC areas
-		if m.CtrlID != 0 {
-			c, ok := ctrls[m.CtrlID]
-			if !ok || n.disabled[c.CID] || c.Actived == 0 {
-				w.skipped["mine area: controller off"]++
-				continue
-			}
-		}
-		w.mines = append(w.mines, m)
-	}
-	index := 0
-	for _, a := range g.Areas {
-		if len(a.Gens) == 0 {
-			continue
-		}
-		if a.CtrlID != 0 {
-			c, ok := ctrls[a.CtrlID]
-			switch {
-			case !ok:
-				w.skipped["no controller"]++
-				continue
-			case n.disabled[c.CID]:
-				w.skipped["controller off in ext conf"]++
-				continue
-			case c.Actived == 0 && (w.inst == nil || w.inst.ctrl == 0 || c.CID != w.inst.ctrl):
-				w.skipped["controller not on at start"]++
-				continue
-			}
-		}
-		kind := a.Gens[0].NPCType
-		if kind != 1 && kind != 2 {
-			w.skipped[fmt.Sprintf("npc type %d", kind)]++
-			continue
-		}
-		dir := dirByte(a.Dir)
-		for _, gen := range a.Gens {
-			t := n.tmpl(gen.TID, kind == 2)
-			if kind != 2 {
-				t, _ = n.instMob(w, gen.TID, t, nil) // npc_level.go
-			}
-			if !t.ok {
-				w.skipped["no template"]++
-				continue
-			}
-			if w.inst != nil && n.instMarker(w, &a, gen.TID, t, dir) { // instance.go
-				w.skipped["instance marker"]++
-				continue
-			}
-			for i := uint32(0); i < gen.Num; i++ {
-				index++
-				x, y, z, onTerrain := n.genPos(w, &a, gen.OffsetTerrain)
-				npc := &NPC{ID: npcID(w.tid, index), TID: gen.TID, World: w.tid, X: x, Y: y, Z: z, Dir: dir,
-					Seed: uint16(n.rnd.Intn(1 << 16)), Level: t.level, Faction: t.faction, Stand: a.Stand,
-					MaxHP: w.mobHP(t.hp), Service: t.service, AreaID: a.ID,
-					Strong: t.strongMin + (t.strongMax-t.strongMin)*n.rnd.Float32()}
-				npc.cell = cellKey{world: w.tid, cx: int32(math.Floor(float64(x / n.radius))), cz: int32(math.Floor(float64(z / n.radius)))}
-				n.initMover(npc, t, onTerrain, gen.OffsetTerrain) // npc_move.go
-				npc.cb = n.spawnInfo(&a, gen, t, index)           // npc_combat.go
-				if npc.cb.raw != nil {
-					_, npc.cb.raw = n.instMob(w, gen.TID, t, npc.cb.raw)
-					npc.cb.hp = npc.MaxHP // with the HP ratio of the instance
-				}
-				w.npcs[npc.ID] = npc
-				w.cells[npc.cell] = append(w.cells[npc.cell], npc)
-			}
-		}
-	}
 }
 
 // genPos is BaseSpawner's position generator for one NPC of an area.

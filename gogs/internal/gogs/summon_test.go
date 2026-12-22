@@ -73,7 +73,7 @@ func TestSummonSkillhost(t *testing.T) {
 	n.mu.Lock()
 	var mon *NPC
 	for _, o := range n.world(2).npcs {
-		if o.cb.raw != nil && o.sm == nil && !o.Service && o.MaxHP < 50000 && (mon == nil || o.MaxHP > mon.MaxHP) {
+		if o.cb.raw != nil && n.hittable(o) && o.sm == nil && !o.Service && o.MaxHP < 50000 && (mon == nil || o.MaxHP > mon.MaxHP) {
 			mon = o
 		}
 	}

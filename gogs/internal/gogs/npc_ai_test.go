@@ -30,6 +30,9 @@ func testMonsterRaw(aggressive bool, sight, ignore, follow, run float32, atk uin
 }
 
 func testAIWorld(o *NPC) *npcSystem {
+	if o.Faction == 0 {
+		o.Faction = 256 // a monster, the players' enemy
+	}
 	w := &npcWorld{tid: 2, npcs: map[int64]*NPC{o.ID: o}, cells: map[cellKey][]*NPC{}}
 	n := &npcSystem{radius: 50, worlds: map[int32]*npcWorld{2: w}, seen: map[int64]map[int64]bool{7: {o.ID: true}},
 		rnd: rand.New(rand.NewSource(1)), ext: newNPCExt(nil)}
@@ -146,7 +149,7 @@ func TestNPCFightsBackSkillhost(t *testing.T) {
 	var mon *NPC
 	for _, o := range w.npcs {
 		p := npcAIParamsOf(o.cb.raw)
-		if o.cb.raw != nil && p.attacks && !p.aggressive && p.run > 0 && p.ignore <= 60 && (mon == nil || o.Level < mon.Level || o.Level == mon.Level && o.ID < mon.ID) {
+		if o.cb.raw != nil && n.hittable(o) && p.attacks && !p.aggressive && p.run > 0 && p.ignore <= 60 && (mon == nil || o.Level < mon.Level || o.Level == mon.Level && o.ID < mon.ID) {
 			mon = o
 		}
 	}

@@ -31,7 +31,7 @@ import (
 //
 // gogs has no navmesh: the height is the terrain height (heightmap.bytes)
 // plus the generator offset for NPCs placed on the terrain, otherwise the
-// spawn height. Paths of objgen generators (bezier.bytes) are not done.
+// spawn height. Routes: npc_path.go.
 
 const (
 	npcHeartbeat     = time.Second
@@ -102,6 +102,12 @@ func (n *npcSystem) moveTick() map[int64][]npcMoveMsg {
 	moved := map[int64][]npcMoveMsg{}
 	for _, w := range n.worlds {
 		for _, o := range w.npcs {
+			if o.walking() { // npc_path.go
+				if msgs := n.pathBeat(w, o); len(msgs) > 0 {
+					moved[o.ID] = msgs
+				}
+				continue
+			}
 			if !o.mv.on || o.ai != nil { // fighting: npc_ai.go
 				continue
 			}
@@ -271,6 +277,10 @@ func (s *Server) stopNPCMoves() {
 
 // npcMoveBeat sends the moves of one heartbeat.
 func (s *Server) npcMoveBeat() {
+	s.npcs.spawnBeat(s.npcs.now()) // spawner.go
+	s.regionBeat()                 // region.go
+	s.sceneBeat()                  // commander.go
+	defer s.npcFlush()
 	for role, msgs := range s.npcs.moveTick() {
 		p := s.world.Get(role)
 		if p == nil {

@@ -129,9 +129,14 @@ void rw_load_worlds(const std::string& file) {
   if (!f) return;
   char line[1024];
   bool in = false;
-  int tid = 0;
+  int tid = 0, tid2 = 0;  // tid2: the section is for the worlds tid..tid2
   WorldConf c;
-  auto flush = [&]() { if (in && tid > 0) g_worldConf[tid] = c; tid = 0; c = WorldConf(); };
+  auto flush = [&]() {
+    if (in && tid > 0)
+      for (int t = tid; t == tid || t <= tid2; t++) g_worldConf[t] = c;
+    tid = tid2 = 0;
+    c = WorldConf();
+  };
   while (fgets(line, sizeof line, f)) {
     std::string l = line;
     while (!l.empty() && (l.back() == '\n' || l.back() == '\r' || l.back() == ' ' || l.back() == '\t')) l.pop_back();
@@ -151,6 +156,7 @@ void rw_load_worlds(const std::string& file) {
     size_t b = v.find_first_not_of(" \t");
     v = b == std::string::npos ? "" : v.substr(b);
     if (k == "tid") tid = atoi(v.c_str());
+    else if (k == "tid2") tid2 = atoi(v.c_str());
     else if (k == "type") c.type = atoi(v.c_str());
     else if (k == "team_share_distance") c.share = atoi(v.c_str());
   }

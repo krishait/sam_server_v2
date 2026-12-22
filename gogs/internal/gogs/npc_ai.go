@@ -88,6 +88,7 @@ type npcAI struct {
 	task       *npcSkillTask // policy skill to cast (SkillTask2)
 	taunt      int64         // BeTaunted: forced target until tauntUntil
 	tauntUntil time.Time
+	flee       *[2]float32 // trigger op 10: runs there first
 }
 
 // npcSkillTask is SkillTask2: a policy skill on a target.
@@ -180,7 +181,7 @@ func (s *Server) npcHurt(id, role int64, dmg int32) {
 	n.mu.Lock()
 	_, o := n.find(id)
 	if o != nil && !o.cb.dead {
-		n.addAggro(o, role, dmg, time.Now())
+		n.addAggro(o, role, dmg, n.now())
 	}
 	n.mu.Unlock()
 }
@@ -219,6 +220,9 @@ func (n *npcSystem) addAggro(o *NPC, role int64, rage int32, now time.Time) bool
 	}
 	start := false
 	if o.ai == nil {
+		if !n.fightsPlayers(o) { // npc_faction.go
+			return false
+		}
 		o.ai = &npcAI{aggro: map[int64]int32{}, lastX: o.X, lastY: o.Y, lastZ: o.Z, moved: o.mv.moved}
 		o.mv.cruising, o.mv.rest = false, 0
 		start = true
@@ -252,7 +256,7 @@ func (s *Server) npcAggro(id, who int64, rage int32) {
 		n.ext.aggroEv.Store(true)
 	}
 	n.mu.Lock()
-	now := time.Now()
+	now := n.now()
 	if _, o := n.find(id); o != nil {
 		n.addAggro(o, who, rage, now)
 		if !isNPCID(who) && rage > 0 && o.sm == nil {
@@ -269,7 +273,7 @@ func (s *Server) npcHealAggro(player, who int64, rage int32) {
 	if n == nil || isNPCID(who) {
 		return
 	}
-	now := time.Now()
+	now := n.now()
 	n.mu.Lock()
 	for _, w := range n.worlds {
 		for _, o := range w.npcs {
@@ -290,7 +294,7 @@ func (s *Server) npcTaunt(id, who int64, sec int32) {
 	if n == nil || sec <= 0 {
 		return
 	}
-	now := time.Now()
+	now := n.now()
 	n.mu.Lock()
 	if _, o := n.find(id); o != nil && n.addAggro(o, who, 1, now) {
 		o.ai.taunt, o.ai.tauntUntil = who, now.Add(time.Duration(sec)*time.Second)
@@ -315,6 +319,10 @@ type npcAIPlayer struct {
 	x, y, z float32
 	hp      int32
 	sneak   bool // sneak.go: aggressive monsters do not find the player
+
+	dead                bool
+	prof, gender, level uint8
+	mp, maxHP           int32
 }
 
 // npcAIOut is what one AI beat sends.
@@ -325,6 +333,7 @@ type npcAIOut struct {
 	healed   []int64                // back home: full HP (0x09)
 	needReg  []int64                // roles whose monsters must be registered first
 	casts    []npcCastReq           // policy skills (0x0B)
+	casters  []int64                // of them those skillhost does not know yet
 	unsummon []int64                // summon.go: summons that go
 }
 
@@ -349,27 +358,26 @@ func (s *Server) npcAIBeat() {
 	if c == nil || s.npcs == nil || !c.link.up() {
 		return
 	}
+	people := s.aiPeople()
 	players := map[int64]npcAIPlayer{}
-	for _, v := range s.world.Players() {
-		p := s.world.Get(v.RoleID)
-		if p == nil || !s.world.isReady(p) {
-			continue
+	for id, p := range people {
+		if !p.dead {
+			players[id] = p
 		}
-		if a, ok := c.actor(v.RoleID); ok && a.dead {
-			continue
-		}
-		pl := npcAIPlayer{world: v.WorldTid, x: v.X, y: v.Y, z: v.Z, sneak: s.world.isSneak(p)}
-		if a, ok := c.actor(v.RoleID); ok {
-			pl.hp = a.hp
-		}
-		players[v.RoleID] = pl
 	}
-	out := s.npcs.aiTick(players, time.Now())
+	if x := s.npcs.ext; x != nil {
+		s.npcs.mu.Lock()
+		x.people = people
+		s.npcs.mu.Unlock()
+	}
+	defer s.npcFlush()
+	out := s.npcs.aiTick(players, s.npcs.now())
 	for _, role := range out.needReg {
 		if p := s.world.Get(role); p != nil {
 			s.syncNPCs(p)
 		}
 	}
+	s.regCasters(out.casters) // npc_combat.go
 	for _, w := range out.pos {
 		c.link.send(0x05, w)
 	}
@@ -398,6 +406,26 @@ func (s *Server) npcAIBeat() {
 	if len(out.attacks) > 0 {
 		s.count("npc.attacks")
 	}
+}
+
+// aiPeople is what the AI and the scripts know of the players of the line.
+func (s *Server) aiPeople() map[int64]npcAIPlayer {
+	out := map[int64]npcAIPlayer{}
+	for _, v := range s.world.Players() {
+		p := s.world.Get(v.RoleID)
+		if p == nil || !s.world.isReady(p) {
+			continue
+		}
+		pl := npcAIPlayer{world: v.WorldTid, x: v.X, y: v.Y, z: v.Z, sneak: s.world.isSneak(p), level: v.Level,
+			prof: p.Prof, gender: p.Gender}
+		if s.combat != nil {
+			if a, ok := s.combat.actor(v.RoleID); ok {
+				pl.hp, pl.maxHP, pl.mp, pl.dead = a.hp, a.maxHP, a.mp, a.dead
+			}
+		}
+		out[v.RoleID] = pl
+	}
+	return out
 }
 
 // aiTick is one fight beat of every monster.
@@ -456,10 +484,31 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 			if st != nil {
 				n.polBeat(pc, st)
 			}
-			if o.ai == nil {
+			sc := n.script(w, o, now) // mobscript.go
+			if sc != nil {
+				n.scriptBeat(pc, sc)
+			}
+			if w.npcs[o.ID] != o { // it took itself off the map
 				continue
 			}
 			var msgs []npcMoveMsg
+			if sc != nil && (o.ai == nil || !o.ai.returning) {
+				before := [4]float32{o.X, o.Y, o.Z, float32(o.Dir)}
+				busy, ms := n.taskBeat(w, o, sc, now)
+				for _, role := range watchers[o.ID] {
+					out.moves[role] = append(out.moves[role], ms...)
+				}
+				if o.cb.reg && before != [4]float32{o.X, o.Y, o.Z, float32(o.Dir)} {
+					out.pos = append(out.pos, (&skillW{}).i64(o.ID).i32(o.World).f32(o.X).f32(o.Y).f32(o.Z).u8(o.Dir))
+					o.cb.world, o.cb.x, o.cb.y, o.cb.z, o.cb.dir = o.World, o.X, o.Y, o.Z, o.Dir
+				}
+				if busy {
+					continue
+				}
+			}
+			if o.ai == nil {
+				continue
+			}
 			before := [4]float32{o.X, o.Y, o.Z, float32(o.Dir)}
 			msgs = n.fightBeat(w, o, players, now, &out, needReg)
 			if len(msgs) > 0 {
@@ -473,12 +522,16 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 			}
 		}
 	}
+	n.scriptMsgs()
 	for role := range needReg {
 		out.needReg = append(out.needReg, role)
 	}
 	if n.ext != nil {
 		for _, r := range n.ext.casts {
-			if _, o := n.find(r.npc); o != nil && o.cb.reg && !o.cb.dead {
+			if _, o := n.find(r.npc); o != nil && o.cb.raw != nil && !o.cb.dead {
+				if !o.cb.reg {
+					out.casters = append(out.casters, r.npc)
+				}
 				out.casts = append(out.casts, r)
 			}
 		}
@@ -491,7 +544,7 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 // Caller holds n.mu.
 func (n *npcSystem) aggressive(o *NPC, roles []int64, players map[int64]npcAIPlayer, now time.Time) {
 	p := npcAIParamsOf(o.cb.raw)
-	if !p.aggressive || !p.attacks || p.sight <= 0 {
+	if !p.aggressive || !p.attacks || p.sight <= 0 || !n.fightsPlayers(o) {
 		return
 	}
 	best, bestD := int64(0), float32(0)
@@ -564,6 +617,12 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 		needReg[target] = true
 		return nil
 	}
+	if f := ai.flee; f != nil { // trigger op 10
+		if d := dist2D(o.X, o.Z, f[0], f[1]); d > 0.5 && p.run > 0 && o.cb.seal&(sealRoot|sealIdle) == 0 {
+			return n.aiStep(w, o, p, f[0], f[1], d)
+		}
+		ai.flee = nil
+	}
 	if t := ai.task; t != nil { // policy skill (SkillTask2)
 		if _, ok := ai.aggro[t.target]; (!ok && t.target != o.ID) || now.Sub(t.at) > npcTaskTimeout {
 			ai.task = nil
@@ -621,7 +680,7 @@ func (n *npcSystem) startHome(w *npcWorld, o *NPC, p npcAIParams, out *npcAIOut)
 	o.ai.aggro, o.ai.order, o.ai.target = map[int64]int32{}, nil, 0
 	o.ai.task, o.ai.taunt = nil, 0
 	if o.ai.started { // AIPolicy::EnableCombat(false)
-		n.polEndCombat(&aiCtx{w: w, o: o, now: time.Now()})
+		n.polEndCombat(&aiCtx{w: w, o: o, now: n.now()})
 	}
 	return n.goHome(w, o, p, out)
 }

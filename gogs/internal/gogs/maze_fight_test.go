@@ -3,6 +3,7 @@ package gogs
 import (
 	"encoding/binary"
 	"net"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -56,6 +57,8 @@ func TestMazeSkillhost(t *testing.T) {
 	s.ctrl.start()
 	defer s.ctrl.close()
 	defer s.stopTaskBeat()
+	s.startNPCMoves() // the scripts of the floor
+	defer s.stopNPCMoves()
 	fc := acceptCtrl(t, ln)
 	defer fc.conn.Close()
 
@@ -258,25 +261,55 @@ func TestMazeSkillhost(t *testing.T) {
 	wantHP := adaptRaw(append([]byte(nil), r.Raw...), common.Raw)
 	win := uint32(s.instTemplOf(inst).winTid)
 	n := s.npcs
-	var boss *NPC
-	n.mu.Lock()
-	for _, o := range n.worlds[p.WorldTid].npcs {
-		if !o.Service && o.MaxHP != wantHP {
-			t.Errorf("monster %d: HP %d, want %d of %d", o.TID, o.MaxHP, wantHP, mob)
+	// the win monster only waits for the quest of the floor: the script opens
+	// the floor's controller, the quest counts the kills and sets scene data
+	// 1000, then the win monster kills itself (policy129.lua)
+	key := p.WorldTid
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() { // looks at the monsters as they come and makes the fight quick
+		seen := map[*NPC]bool{}
+		for ; ; time.Sleep(5 * time.Millisecond) {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			n.mu.Lock()
+			if w := n.worlds[key]; w != nil {
+				for _, o := range w.npcs {
+					if seen[o] || o.Service {
+						continue
+					}
+					seen[o] = true
+					if o.MaxHP != wantHP {
+						t.Errorf("monster %d: HP %d, want %d of %d", o.TID, o.MaxHP, wantHP, mob)
+					}
+					if !n.hittable(o) {
+						continue
+					}
+					if le32(o.cb.raw, monDmgLow) != le32(r.Raw, monDmgLow) || le32(o.cb.raw, monDropTable) == le32(r.Raw, monDropTable) {
+						t.Errorf("record of %d: damage %d, drops %d", o.TID, le32(o.cb.raw, monDmgLow), le32(o.cb.raw, monDropTable))
+					}
+					o.MaxHP, o.cb.hp = 1, 1
+				}
+			}
+			n.mu.Unlock()
 		}
-		if o.TID == win {
-			boss = o
+	}()
+	mobs := func() (live []*NPC) {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		for _, o := range n.worlds[p.WorldTid].npcs {
+			if !o.Service && !o.cb.dead && n.hittable(o) {
+				live = append(live, o)
+			}
+			if o.TID == win && n.hittable(o) {
+				t.Fatal("the win monster can be attacked")
+			}
 		}
-	}
-	if boss != nil {
-		if le32(boss.cb.raw, monDmgLow) != le32(r.Raw, monDmgLow) || le32(boss.cb.raw, monDropTable) == le32(r.Raw, monDropTable) {
-			t.Errorf("boss record: damage %d, drops %d", le32(boss.cb.raw, monDmgLow), le32(boss.cb.raw, monDropTable))
-		}
-		boss.MaxHP, boss.cb.hp = 8, 8 // a quick fight
-	}
-	n.mu.Unlock()
-	if boss == nil {
-		t.Fatal("no win monster")
+		sort.Slice(live, func(i, j int) bool { return live[i].ID < live[j].ID })
+		return live
 	}
 	mu.Lock()
 	skills = nil
@@ -290,35 +323,41 @@ func TestMazeSkillhost(t *testing.T) {
 	}
 	waitFor(t, "the buff of the run", func() bool { mu.Lock(); defer mu.Unlock(); return icons[role] && len(skills) > 0 })
 	time.Sleep(2500 * time.Millisecond)
-	if h := hp(); h != maxHP/2 {
+	if h := hp(); h > maxHP/2 {
 		t.Fatalf("HP after 2.5 s inside %d, was %d: it must not come back", h, maxHP/2)
 	}
 	if v := s.roleValue(p, true); len(v.Detail.BuffData) > 12 {
 		t.Errorf("the buff of the run is saved with the role: % x", v.Detail.BuffData)
 	}
 
-	s.world.mu.Lock()
-	p.X, p.Y, p.Z = boss.X+1, boss.Y, boss.Z
-	s.world.mu.Unlock()
-	s.combat.sendPos(role, p.WorldTid, boss.X+1, boss.Y, boss.Z, 0)
-	s.refreshNPCs(p)
-	s.handleCombatCmd(p, "select_target", gsproto.Obj{{K: "id", V: boss.ID}})
-	dead := func() bool { n.mu.Lock(); defer n.mu.Unlock(); return boss.cb.dead }
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && !dead(); {
+	waitFor(t, "the monsters of the floor", func() bool { return len(mobs()) > 0 })
+	won := func() bool { return s.Stats()["maze.won"] == 1 }
+	for end := time.Now().Add(40 * time.Second); time.Now().Before(end) && !won(); time.Sleep(100 * time.Millisecond) {
+		live := mobs()
+		if len(live) == 0 {
+			continue
+		}
+		o := live[0]
+		n.mu.Lock()
+		x, y, z := o.X, o.Y, o.Z
+		n.mu.Unlock()
+		s.world.mu.Lock()
+		p.X, p.Y, p.Z = x+1, y, z
+		s.world.mu.Unlock()
+		s.combat.sendPos(role, p.WorldTid, x+1, y, z, 0)
+		s.refreshNPCs(p)
+		s.handleCombatCmd(p, "select_target", gsproto.Obj{{K: "id", V: o.ID}})
 		mu.Lock()
 		sk := append([]int64(nil), skills...)
 		mu.Unlock()
 		for _, id := range sk {
-			s.handleCombatCmd(p, "cast_skill", gsproto.Obj{{K: "skill_id", V: uint16(id)}, {K: "target_id", V: boss.ID},
-				{K: "pos_x", V: boss.X}, {K: "pos_y", V: boss.Y}, {K: "pos_z", V: boss.Z}, {K: "param", V: int8(0)}})
-			if time.Sleep(200 * time.Millisecond); dead() {
-				break
-			}
+			s.handleCombatCmd(p, "cast_skill", gsproto.Obj{{K: "skill_id", V: uint16(id)}, {K: "target_id", V: o.ID},
+				{K: "pos_x", V: x}, {K: "pos_y", V: y}, {K: "pos_z", V: z}, {K: "param", V: int8(0)}})
+			time.Sleep(200 * time.Millisecond)
 		}
 	}
-	if !dead() {
-		b, _ := s.combat.actor(boss.ID)
-		t.Fatalf("the boss is not dead, HP %d/%d, stats %v", b.hp, b.maxHP, s.Stats())
+	if !won() {
+		t.Fatalf("the floor is not won, %d monsters left, stats %v", len(mobs()), s.Stats())
 	}
 	waitFor(t, "the drop of the boss", func() bool { mu.Lock(); defer mu.Unlock(); return len(drops) > 0 })
 	mu.Lock()

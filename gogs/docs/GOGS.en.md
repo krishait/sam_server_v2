@@ -98,7 +98,7 @@ Matches original `gs` (`World::InitObjGen`, `SpawnerManager::LoadNPC`, `BaseSpaw
 
 - A world map is loaded when the first player enters it: `objgen.bytes` (spawns) and `heightmap.bytes` (terrain height).
 - First area generator type: `2` — service NPC (`NPC_CONFIG`, level and faction from `id_src_monster`), `1` — monsters (`MONSTER_CONFIG`). Type `0` (monster packs) is not spawned yet.
-- An area with a controller spawns only if the controller is active at startup (`Actived`) and its `cid` is not in `[SpawnController] disable`. Scheduled controllers (world bosses, etc.) and script/quest-triggered controllers do not work yet.
+- An area with a controller spawns only if the controller is active at startup (`Actived`) and its `cid` is not in `[SpawnController] disable`. Scripts, policies, quests, regions and mines switch controllers during the game (2026-12-22, `spawner.go`, `mobscript.go`). Scheduled controllers (world bosses, etc.) do not work yet.
 - Position: area = `pos ± ext/2`. Type `0` — random `x`/`z` and terrain height + generator `fOffsetTrn` (zero-size point uses file height), type `1` — random point inside the box.
 - NPC ID: `0x01 << 56 | world << 40 | index`. Facing: `atan2(z, x) * 128/π` of area direction.
 - Client receives `npc_info_list` for NPCs entering `view_radius`, and `object_leave_slice` for those leaving. On `select_target`, the line replies with `select_target` and `npc_info_00` (`HP = hp * hp_factor`, at least `hp_min` from `MONSTER_CONFIG`). `query_npc_info` receives `npc_info_list`.
@@ -201,7 +201,7 @@ Matches original `gs` (`AggroPolicy`, `MeleeTask`, `NPCSkillSession`), reading v
 - Neighbor assist: like `NPCImpl::OnEnterCombat` — if monster `ask_help_mode` (`@244`) is non-zero, on combat start non-fighting monsters within `ask_help_range` (`@248`) whose `monster_faction_can_help` (`@256`) mask overlaps `monster_faction_ask_help` (`@252`) copy its aggro (up to 5 entries). Trigger operation 25 does the same. In world 2/3/7 data no monster sets this, so behavior matches original — no assist.
 - Policies: `common_strategy` (`@300`) > 0 references `PolicyGroup` ID in `config/script/policydata.lua`, triggers in `config/script/triggerdata.lua` (584 triggers, 252 policies). Events: birth, death, combat start/end, timers, HP below/above, distance, random chance, scene/common data, aggro list count. Operations: skill (monster runs into skill range and casts; targets: 1st/2nd/random/highest HP/lowest HP/self), instant skill, enable/disable/run trigger, timers, clear aggro, break, scene & common data, assist. Other operations (summoning monsters, chat phrases, transform, flee, disappear, etc.) currently log once. `skillhost`: command `0x0B` (policy skill), response `0x8A` (`0` — cast, `-1` busy, `-2` out of range + range).
 
-Not yet done: script policies (`common_strategy` < 0, `config/aiscript`), monster summoning and trigger chat phrases, aggro decay (`aggro_half_decay`), invulnerability while returning.
+Script policies (`common_strategy` < 0, `config/aiscript`), monster summoning and trigger phrases work since 2026-12-22 (`mobscript.go`, `minion.go`). Not yet done: aggro decay (`aggro_half_decay`), invulnerability while returning.
 
 ### Inventory (2026-12-09, `internal/gogs/inventory.go`)
 

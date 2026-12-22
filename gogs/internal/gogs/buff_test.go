@@ -95,7 +95,7 @@ func TestBuffSurveySkillhost(t *testing.T) {
 	n.mu.Lock()
 	var mon *NPC
 	for _, o := range n.world(2).npcs {
-		if o.cb.raw != nil && (mon == nil || o.MaxHP > mon.MaxHP) {
+		if o.cb.raw != nil && n.hittable(o) && (mon == nil || o.MaxHP > mon.MaxHP) {
 			mon = o
 		}
 	}
@@ -190,7 +190,7 @@ func TestBuffSkillhost(t *testing.T) {
 	n.mu.Lock()
 	var mon *NPC
 	for _, o := range n.world(2).npcs {
-		if o.cb.raw != nil && (mon == nil || o.MaxHP > mon.MaxHP) {
+		if o.cb.raw != nil && n.hittable(o) && (mon == nil || o.MaxHP > mon.MaxHP) {
 			mon = o
 		}
 	}
@@ -531,7 +531,7 @@ func TestSkillMoveSkillhost(t *testing.T) {
 	n.mu.Lock()
 	var mon *NPC
 	for _, o := range n.world(2).npcs {
-		if o.cb.raw != nil && (mon == nil || o.MaxHP > mon.MaxHP) {
+		if o.cb.raw != nil && n.hittable(o) && (mon == nil || o.MaxHP > mon.MaxHP) {
 			mon = o
 		}
 	}

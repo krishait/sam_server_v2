@@ -144,6 +144,8 @@ struct TaskInterface {
   int GetStageValue(int);
   void PutStageValue(int, int);
   void ModifyStageValue(int, int);
+  void SetMonsterController(int, bool);
+  void SummonMineNearPlayer(unsigned int);
   void InsertWaitTimer(unsigned, unsigned, size_t);
   void TaskCountUpdate(int, int, int, int);
   // stage 3
@@ -201,7 +203,9 @@ void OnTaskGetAchievementPoint(TaskInterface*);
 void OnTaskGetBuff(TaskInterface*, unsigned);
 void OnTaskConsumeCash(TaskInterface*, unsigned);
 void OnTaskMidas(TaskInterface*);
+enum ETaskVarType : int;
 void OnTaskVipLevelUp(TaskInterface*);
+void OnTaskStageVar(TaskInterface*, ETaskVarType);  // 0: scene data
 void OnTaskConsumeBindCash(TaskInterface*, unsigned);
 void OnTaskLearnSkill(TaskInterface*, unsigned, unsigned);
 namespace TaskLogic {
@@ -237,7 +241,8 @@ namespace {
 std::map<int64_t, TaskCtx*> g_ctx;
 bool g_ready = false;
 lua_State* g_lua = nullptr;
-std::map<int, int> g_global, g_stage;  // GetGlobalValue / GetStageValue (gs: Game common / scene data)
+std::map<int, int> g_global;  // GetGlobalValue (gs: Game common data)
+std::map<int, std::map<int, int>> g_stage;  // world -> GetStageValue (gs: scene data of the player's world; gogs keeps it, op 0x1D)
 
 // world regions (see WorldTemplateManager::Get above)
 std::string g_gsDir;
@@ -600,9 +605,36 @@ int TaskInterface::GetMarryStatus() { return CTX->snap.marryStatus; }
 int TaskInterface::GetGlobalValue(int k) { return g_global[k]; }
 void TaskInterface::PutGlobalValue(int k, int v) { g_global[k] = v; }
 void TaskInterface::ModifyGlobalValue(int k, int v) { g_global[k] += v; }
-int TaskInterface::GetStageValue(int k) { return g_stage[k]; }
-void TaskInterface::PutStageValue(int k, int v) { g_stage[k] = v; }
-void TaskInterface::ModifyStageValue(int k, int v) { g_stage[k] += v; }
+int TaskInterface::GetStageValue(int k) {
+  auto w = g_stage.find(host_player_world(CTX->role));
+  if (w == g_stage.end()) return 0;
+  auto it = w->second.find(k);
+  return it == w->second.end() ? 0 : it->second;
+}
+void TaskInterface::PutStageValue(int k, int v) {
+  TaskCtx* c = CTX;
+  g_stage[host_player_world(c->role)][k] = v;
+  act(c, TACT_SCENE);
+  put<int32_t>(c->out, k); put<int32_t>(c->out, v); put<uint8_t>(c->out, 0);
+}
+void TaskInterface::ModifyStageValue(int k, int v) {
+  TaskCtx* c = CTX;
+  g_stage[host_player_world(c->role)][k] += v;
+  act(c, TACT_SCENE);
+  put<int32_t>(c->out, k); put<int32_t>(c->out, v); put<uint8_t>(c->out, 1);
+}
+// gs: World::ActiveSpawn(world of the player, controller, on)
+void TaskInterface::SetMonsterController(int cid, bool on) {
+  TaskCtx* c = CTX;
+  act(c, TACT_CONTROLLER);
+  put<int32_t>(c->out, cid); put<uint8_t>(c->out, on);
+}
+// gs: ObjectInterface::CreateMines(SUMMON_MINE_PACK_CONFIG)
+void TaskInterface::SummonMineNearPlayer(unsigned int pack) {
+  TaskCtx* c = CTX;
+  act(c, TACT_MINES);
+  put<int32_t>(c->out, pack);
+}
 // gs: a timer on the player; when it fires, GS_OnTaskEntryRefreashEvent(task)
 void TaskInterface::InsertWaitTimer(unsigned task, unsigned sec, size_t) {
   CTX->timers.push_back({task, host_now_ms() + (uint64_t)sec * 1000});
@@ -1009,9 +1041,17 @@ static void loadWorldPaths(const std::string& file) {
   if (!f) return;
   char line[1024];
   bool in = false;
-  int tid = 0;
+  int tid = 0, tid2 = 0;
   std::string path;
-  auto flush = [&]() { if (in && tid > 0 && !path.empty()) g_worldPath[tid] = path; tid = 0; path.clear(); };
+  auto flush = [&]() {
+    if (in && tid > 0 && tid2 > 0) {  // WorldTemplate::Register: worlds tid..tid2, folders c<tid-100>
+      for (int t = tid; t <= tid2; t++) g_worldPath[t] = "c" + std::to_string(t - 100) + "/";
+    } else if (in && tid > 0 && !path.empty()) {
+      g_worldPath[tid] = path;
+    }
+    tid = tid2 = 0;
+    path.clear();
+  };
   while (fgets(line, sizeof line, f)) {
     std::string l = line;
     while (!l.empty() && (l.back() == '\n' || l.back() == '\r' || l.back() == ' ' || l.back() == '\t')) l.pop_back();
@@ -1031,6 +1071,7 @@ static void loadWorldPaths(const std::string& file) {
     size_t b = v.find_first_not_of(" \t");
     v = b == std::string::npos ? "" : v.substr(b);
     if (k == "tid") tid = atoi(v.c_str());
+    else if (k == "tid2") tid2 = atoi(v.c_str());
     else if (k == "path") path = v;
   }
   flush();
@@ -1380,5 +1421,20 @@ void tasks_tick() {
       }
     }
     if (any) flush(c);
+  }
+}
+
+// the scene data of a world changed (gogs, op 0x1D); key 0: the world is gone
+void task_scene(int world, int key, int value) {
+  if (key == 0) {
+    g_stage.erase(world);
+    return;
+  }
+  g_stage[world][key] = value;
+  for (auto& kv : g_ctx) {  // gs: WorldImpl::SendSceneDataUpdateMSG (0x85) to the players there
+    TaskCtx* c = kv.second;
+    if (!c->loaded || host_player_world(kv.first) != world) continue;
+    OnTaskStageVar(&c->ti, (ETaskVarType)0);
+    flush(c);
   }
 }
