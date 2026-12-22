@@ -127,6 +127,9 @@ setup_release() {
     for b in SDK/billing/billing SDK/billing/billingctl SDK/logd/logd SDK/hestia/hestia; do
         [ -f "$BASE_DIR/$b" ] && chmod +x "$BASE_DIR/$b"
     done
+    for b in config/topscript config/toplist; do
+        [ -f "$BASE_DIR/$b" ] && chmod +x "$BASE_DIR/$b"
+    done
 
     if [ ! -f "$BIN_DIR/gs" ]; then
         if [ -f "$BIN_DIR/gs.gz" ]; then
