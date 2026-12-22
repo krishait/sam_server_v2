@@ -64,6 +64,7 @@ enum TaskEv {
   TEV_TEAM_MINING = 16,   // u32 mine tid: OnTaskTeamMining (a member within reach gathered a mine)
   TEV_REPU = 17,          // i32 id, i32 delta (0: only the new snapshot): ChangeRegionReputation(id, delta, true)
   TEV_DELIVER = 18,       // u32 item, u32 count, u8 bind: PlayerImpl::DeliverItem
+  TEV_CASH = 19,          // u32 cash spent, u32 bind cash spent: OnTaskConsumeCash, OnTaskConsumeBindCash
 };
 
 // Actions (skillhost -> gogs, in 0x90 {i64 role, u16 n, actions}).

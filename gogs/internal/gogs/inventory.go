@@ -213,17 +213,18 @@ func (v *inventory) swapItem(a, b int) bool {
 
 // playerBag is the role's items while it is on this line.
 type playerBag struct {
-	mu       sync.Mutex
-	inv      [5]*inventory
-	money    int64
-	bindCash int32
-	cashUsed int32 // spent here (maze.go useCash), not yet in p.info
-	cashOps  int32
-	cash     int32
-	effect   uint8 // RoleDetail.EffectLevel
-	maxEff   uint8 // RoleDetail.MaxEffectLevel
-	dirty    bool
-	cd       map[int]time.Time // cooldown id -> ready time
+	mu        sync.Mutex
+	inv       [5]*inventory
+	money     int64
+	bindCash  int32
+	cash      int32 // left: cashTotal - used (cash.go)
+	cashTotal int32
+	cashUsed  int32 // spent here, not yet in p.info
+	cashOps   int32
+	effect    uint8 // RoleDetail.EffectLevel
+	maxEff    uint8 // RoleDetail.MaxEffectLevel
+	dirty     bool
+	cd        map[int]time.Time // cooldown id -> ready time
 }
 
 // itemTmpl is what the bag needs from an item essence.
@@ -393,7 +394,7 @@ func (s *Server) loadBag(p *Player) *playerBag {
 	var bag *uproto.RoleBag
 	if p.info != nil {
 		bag = &p.info.Bag
-		b.cash = p.info.CashTotal - p.info.CashUsed
+		b.cash, b.cashTotal = p.info.CashTotal-p.info.CashUsed, p.info.CashTotal
 		b.effect, b.maxEff = p.info.Detail.EffectLevel, p.info.Detail.MaxEffectLevel
 	} else {
 		bag = &uproto.RoleBag{}
@@ -440,6 +441,9 @@ func (s *Server) invSave(p *Player, v *roleData) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if v.CashTotal != b.cashTotal { // a top-up while here (onCashNotify)
+		v.CashTotal = b.cashTotal
+	}
 	v.CashUsed += b.cashUsed
 	v.CashSerial += b.cashOps
 	if !b.dirty {

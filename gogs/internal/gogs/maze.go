@@ -32,7 +32,6 @@ package gogs
 // the highest one; the instance must be the one of the cell the player chose
 // (gs takes any); the target is cleared with a new map; a player in a team
 // gets the drop of the floor's monster too.
-// Not done: the cash log and the quest event of the cash spent on a ticket.
 
 import (
 	"encoding/binary"
@@ -690,7 +689,7 @@ func (s *Server) mazeBuy(p *Player, m *roleMaze, c *mazeConf, item int32) int32 
 	if price <= 0 || !s.taskReady(p) { // the item comes from the gs code in skillhost
 		return errMazeOp
 	}
-	if !s.useCash(p, price) {
+	if !s.useCash(p, price, cashReason{typ: cashMaze}) {
 		return errMazeCash
 	}
 	m.buys++
@@ -706,24 +705,6 @@ func (s *Server) taskReady(p *Player) bool {
 	defer st.mu.Unlock()
 	t := st.roles[p.RoleID]
 	return t != nil && t.status == 1 && s.taskOn()
-}
-
-// useCash is PlayerImpl::PlayerUseCash: PutRole writes cash used with the
-// next serial (invSave), the client gets its cash.
-func (s *Server) useCash(p *Player, n int32) bool {
-	b := s.bagOf(p)
-	b.mu.Lock()
-	if n <= 0 || b.cash < n {
-		b.mu.Unlock()
-		return false
-	}
-	b.cash -= n
-	b.cashUsed += n
-	b.cashOps++
-	cur := b.cash
-	b.mu.Unlock()
-	s.invSend(p, newPkt(s2cPlayerCash).i32(cur))
-	return true
 }
 
 // mazeChoose is SPECIAL_BARRIER_CHOOSE: a choice of an event cell.

@@ -3,6 +3,8 @@ package gogs
 import (
 	"math"
 	"sync"
+
+	"samnet/internal/uproto"
 )
 
 // world.go: players of the Go gs line and a grid AOI (area of interest).
@@ -25,7 +27,8 @@ type Player struct {
 	X, Y, Z  float32
 	Dir      uint8
 
-	info    *roleData // what GetRole returned; saved back on logout
+	login   uproto.PlayerLogin // ctrl's login: IP, channel, device (cash.go records)
+	info    *roleData          // what GetRole returned; saved back on logout
 	visible map[int64]bool
 	ready   bool // the first client command arrived (gate forwards S2C now)
 	cell    cellKey

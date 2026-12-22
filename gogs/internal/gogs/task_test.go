@@ -325,6 +325,9 @@ func TestTaskRewardsSkillhost(t *testing.T) {
 	var v roleData
 	v = *p.info
 	s.taskRewardSave(p, &v)
+	if b := s.bagOf(p); b.bindCash <= 0 || st["cash.bind_gained"] == 0 { // quest 224
+		t.Fatalf("no bind cash from quests: %d", b.bindCash)
+	}
 	if v.Detail.AchievementPoint != ach || len(v.Detail.ReputationData) != 264 {
 		t.Fatalf("not in PutRole: %d %d", v.Detail.AchievementPoint, len(v.Detail.ReputationData))
 	}

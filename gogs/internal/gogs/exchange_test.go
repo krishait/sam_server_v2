@@ -132,4 +132,40 @@ func TestExchangeSkillhost(t *testing.T) {
 	if code := s.exchangeItem(p, 8473, 8456); code != exchNoItems {
 		t.Fatalf("exchange without items: code %d, want 0x15", code)
 	}
+
+	// crystals: 21900 of store 21887 costs 20 cash, 24658 of 24663 (level 80)
+	// 200 of bind cash and cash together
+	if code := s.exchangeItem(p, 21887, 21900); code != exchCash {
+		t.Fatalf("exchange without cash: code %#x, want 0x14c", code)
+	}
+	b.mu.Lock()
+	b.cash, b.bindCash = 210, 30
+	b.mu.Unlock()
+	if code := s.exchangeItem(p, 21887, 21900); code != 0 {
+		t.Fatalf("exchange for cash: code %#x", code)
+	}
+	waitFor(t, "item 2183", func() bool { return count(2183) > 0 })
+	c, err := s.elements().GetByName("ITEM_EXCHANGE_CONFIG", 24658)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.world.mu.Lock()
+	p.Level = 80
+	s.world.mu.Unlock()
+	item, need := int32(recInt(c, "cost_item[0].id")), recInt(c, "cost_item[0].count")
+	b.mu.Lock()
+	tm = s.tmpl(item)
+	b.inv[s.bagLocOf(item)].push(&invItem{tid: item, count: need, pile: tm.pile, proc: tm.proc})
+	b.mu.Unlock()
+	if code := s.exchangeItem(p, 24663, 24658); code != 0 {
+		t.Fatalf("exchange for bind cash: code %#x", code)
+	}
+	waitFor(t, "item 4532", func() bool { return count(4532) > 0 })
+	v = s.roleValue(p, true)
+	if v.CashUsed != 190 || v.Bag.BindCash != 0 || b.cash != 20 { // 20, then 30 bound and 170
+		t.Fatalf("cash used %d, bind cash %d, left %d", v.CashUsed, v.Bag.BindCash, b.cash)
+	}
+	if code := s.exchangeItem(p, 24663, 24658); code == 0 {
+		t.Fatal("exchange without crystals")
+	}
 }

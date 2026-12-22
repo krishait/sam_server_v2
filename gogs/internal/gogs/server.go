@@ -64,12 +64,14 @@ type Config struct {
 
 	SkillHost      string `yaml:"skill_host"`       // combat.go: skillhost host:port (empty = no combat)
 	InstancesViaGS bool   `yaml:"instances_via_gs"` // instance.go: let the C++ gs lines host instances (default: gogs hosts them)
+	LogAddr        string `yaml:"log_addr"`         // cash.go: logd host:port for the cash records ("" = off)
 	SaveTasks      bool   `yaml:"save_tasks"`       // task.go: write the quest data back (PutRole mask 0x02); off: quests are forgotten at logout
 }
 
 // DefaultConfig is line 6 with the server 2 versions left to the config file.
 func DefaultConfig() Config {
-	return Config{LineID: 6, LineName: "Go6", PlayerLimit: 50, DefaultWorld: 1, ViewRadius: 60, RPCTimeout: 10 * time.Second}
+	return Config{LineID: 6, LineName: "Go6", PlayerLimit: 50, DefaultWorld: 1, ViewRadius: 60, RPCTimeout: 10 * time.Second,
+		LogAddr: "127.0.0.1:11000"}
 }
 
 // Server is one Go gs line.
@@ -81,6 +83,7 @@ type Server struct {
 	spec       *gsproto.Spec
 	world      *World
 
+	logd  *logSys // cash.go (nil = off)
 	ctrl  *link
 	db    *link
 	gates []*link
@@ -131,6 +134,7 @@ func New(cfg Config) *Server {
 	}
 	s := &Server{cfg: cfg, spec: gsproto.Default(), world: newWorld(cfg.ViewRadius),
 		gateIDs: map[*link]int32{}, stats: map[string]int{}}
+	s.logd = newLogSys(cfg)
 	s.npcs = newNPCSystem(cfg)
 	s.trans = newTransport(cfg)
 	if s.npcs != nil {
@@ -154,6 +158,7 @@ func (s *Server) Start() {
 	if s.db != nil {
 		s.db.start()
 	}
+	s.logd.start()
 	s.ctrl.start()
 	for _, g := range s.gates {
 		g.start()
@@ -172,6 +177,7 @@ func (s *Server) Close() {
 		g.close()
 	}
 	s.ctrl.close()
+	s.logd.close()
 	if s.db != nil {
 		s.db.close()
 	}
@@ -273,6 +279,11 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 			s.count("ctrl.PlayerChangeLine")
 			go s.handleChangeLine(&m)
 		}
+	case uproto.TypeCashNotify: // cash.go
+		var m uproto.CashNotify
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.onCashNotify(&m)
+		}
 	case uproto.TypeKeepAlive:
 	default:
 		if !s.onInstanceCtrl(typeID, payload) && !s.onTeamCtrl(typeID, payload) { // instance.go, team.go
@@ -305,7 +316,7 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	}
 	d := &info.Detail
 	p := &Player{RoleID: m.Roleid, GateID: m.GateID, UclientSid: m.UclientSid, Name: info.Rolename,
-		Gender: info.Gender, Prof: d.Prof, Level: d.Level, Exp: d.Exp, info: info,
+		Gender: info.Gender, Prof: d.Prof, Level: d.Level, Exp: d.Exp, info: info, login: *m,
 		WorldTid: d.WorldTid, X: d.Posx, Y: d.Posy, Z: d.Posz, Dir: d.Dir}
 	var from string // changeline.go: DB place for login type 0, ctrl's otherwise
 	p.WorldTid, p.X, p.Y, p.Z, from = loginPlace(d, m)

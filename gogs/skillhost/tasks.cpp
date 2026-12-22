@@ -199,6 +199,8 @@ void OnTaskExchange(TaskInterface*, unsigned);
 void OnTaskFinishInstance(TaskInterface*, unsigned, unsigned, unsigned);
 void OnTaskGetAchievementPoint(TaskInterface*);
 void OnTaskGetBuff(TaskInterface*, unsigned);
+void OnTaskConsumeCash(TaskInterface*, unsigned);
+void OnTaskConsumeBindCash(TaskInterface*, unsigned);
 void OnTaskLearnSkill(TaskInterface*, unsigned, unsigned);
 namespace TaskLogic {
 enum EEventType : int {};
@@ -1279,6 +1281,12 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
       uint32_t tid = arg<uint32_t>(a, n), cnt = arg<uint32_t>(a, n);
       bool bind = arg<uint8_t>(a, n) != 0;
       if (tid && cnt) t->DeliverItem(tid, cnt, bind, 0, 0);
+      break;
+    }
+    case TEV_CASH: {
+      uint32_t cash = arg<uint32_t>(a, n), bind = arg<uint32_t>(a, n);
+      if (cash) OnTaskConsumeCash(t, cash);
+      if (bind) OnTaskConsumeBindCash(t, bind);
       break;
     }
     case TEV_USE_ITEM: {

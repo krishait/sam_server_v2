@@ -472,8 +472,9 @@ func (s *Server) onTaskActions(r *skillR) {
 			s.count("task.title_skipped")
 		case tactCash:
 			cash, bind, task := r.i32(), r.i32(), r.u32()
-			log.Printf("gogs: role %d quest %d cash %d bind cash %d not done on this line", role, task, cash, bind)
-			s.count("task.cash_skipped")
+			if p != nil && !r.bad { // cash.go
+				s.taskCash(p, cash, bind, task)
+			}
 		case tactMail:
 			id := r.u32()
 			log.Printf("gogs: role %d quest mail %d not done on this line", role, id)
@@ -611,6 +612,24 @@ func (s *Server) taskMoney(p *Player, delta int64) {
 		s.invSend(p, newPkt(s2cSpendMoney).i64(-delta).u8(0))
 	}
 	s.count("task.money")
+}
+
+// taskCash is TaskInterface::UseCash / UseBindCash / DeliverBindCash.
+func (s *Server) taskCash(p *Player, cash, bind int32, task uint32) {
+	why := cashReason{typ: cashTask, id: int64(task)}
+	ok := true
+	if cash < 0 {
+		ok = s.useCash(p, -cash, why)
+	}
+	if bind < 0 {
+		ok = s.useBindCash(p, -bind, why) && ok
+	} else if bind > 0 {
+		s.addBindCash(p, bind, why, bindFromTask)
+	}
+	if !ok {
+		log.Printf("gogs: role %d quest %d: not enough for cash %d bind cash %d", p.RoleID, task, cash, bind)
+		s.count("task.cash_short")
+	}
 }
 
 // taskTransport is TaskInterface::TransportTo (a teleport, as transport.go).

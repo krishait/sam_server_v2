@@ -29,9 +29,8 @@ import (
 // free = 1 revives at the world's resurrect point (WorldTemplate::
 // resurrect_pos = InstanceInfoConfig.xml transPoint 0 of the world, else
 // where the player died) with resurrect_free_hp_recover of HP and MP after
-// that wait, free = 0 in place with full HP. gogs has no inventory and no
-// money yet, so the in-place revival costs nothing (gs takes the item or
-// cash of the resurrect table). Monster death and respawn: npc_combat.go.
+// that wait, free = 0 in place (resurrectPay: the item or the crystals of the
+// resurrect table). Monster death and respawn: npc_combat.go.
 
 // playerFaction is the faction of every player (gs prof_data faction, bit 0).
 // The client takes self_info faction as its camp and attacks only NPCs whose
@@ -78,6 +77,7 @@ type combatSys struct {
 
 	freeHP   float32         // resurrect_free_hp_recover
 	waits    []time.Duration // resurrect_wait_time by dead count
+	revives  []revivePrice   // the price of the revival in place by dead count
 	monsters *gamedata.Elements
 }
 
@@ -124,6 +124,10 @@ func (c *combatSys) loadResurrect(el *gamedata.Elements) {
 		for i := 0; i < 10; i++ {
 			v, _ := r.Int(fmt.Sprintf("resurrect[%d].resurrect_wait_time", i))
 			c.waits = append(c.waits, time.Duration(v)*time.Second)
+			g := func(name string) int32 { return int32(recInt(r, fmt.Sprintf("resurrect[%d].%s", i, name))) }
+			hp, _ := r.Float(fmt.Sprintf("resurrect[%d].resurrect_hp_recover", i))
+			c.revives = append(c.revives, revivePrice{cash: g("resurrect_cash_price"), item: g("resurrect_item_tid"),
+				num: g("resurrect_item_num"), hp: float32(hp)})
 		}
 		return false // ResurrectTemplateManager takes the first record
 	})
@@ -404,6 +408,54 @@ func (s *Server) handleCombatCmd(p *Player, name string, f gsproto.Obj) bool {
 	return false
 }
 
+// revivePrice is one resurrect record of RESURRECT_TIME_CONFIG.
+type revivePrice struct {
+	cash, item, num int32
+	hp              float32
+}
+
+// resurrectPay takes the price of the revival in place: the item when the
+// player has enough of it, else bind cash and cash. Returns the part of the HP
+// to give back; false: not paid.
+func (s *Server) resurrectPay(p *Player, deaths int32) (float32, bool) {
+	refuse := func(code int32) (float32, bool) {
+		s.count("combat.revive_refused")
+		s.invSend(p, newPkt(s2cErrorMessage).i32(code).u8(0))
+		return 0, false
+	}
+	if s.instNoRevive(p.RoleID) { // tower and maze: the run is over
+		return refuse(3)
+	}
+	l := s.combat.revives
+	if len(l) == 0 {
+		return 1, true
+	}
+	r := l[min(max(int(deaths)-1, 0), len(l)-1)]
+	hp := r.hp
+	if hp <= 0 {
+		hp = 1
+	}
+	b := s.bagOf(p)
+	b.mu.Lock()
+	have := b.itemCount(r.item)
+	b.mu.Unlock()
+	if have >= int64(r.num) {
+		if r.num > 0 {
+			s.takeItem(p, r.item, int64(r.num), dropTypeRevive, 0)
+		}
+		return hp, true
+	}
+	if !s.useBothCash(p, r.cash, cashReason{typ: cashResurrect}) {
+		return refuse(errReviveCash)
+	}
+	return hp, true
+}
+
+const (
+	dropTypeRevive = 5
+	errReviveCash  = 0x69
+)
+
 // resurrect is PlayerImpl::PlayerResurrectOpration.
 func (s *Server) resurrect(p *Player, free bool) {
 	c := s.combat
@@ -418,11 +470,21 @@ func (s *Server) resurrect(p *Player, free bool) {
 		s.count("combat.revive_too_early")
 		return
 	}
+	deaths := a.deaths
+	c.mu.Unlock()
+	ratio := float32(1)
+	if !free {
+		hp, ok := s.resurrectPay(p, deaths)
+		if !ok {
+			return
+		}
+		ratio = hp
+	}
+	c.mu.Lock()
 	a.dead = false
 	c.mu.Unlock()
 	v := s.world.snap(p)
 	x, y, z := v.X, v.Y, v.Z
-	ratio := float32(1)
 	reviveType := 1
 	if free {
 		ratio, reviveType = c.freeHP, 0

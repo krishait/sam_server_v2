@@ -24,8 +24,7 @@ package gogs
 // id, i32 repu, 3 x {i32 item, i32 count}]} (the grade's exp and money
 // without the first reward, as gs writes it). Then OnTaskFinishInstance(tid,
 // grade, random register). Quest part, exp, reputation and items go to
-// skillhost (quest event 14); gogs pays the money. Bind cash is not done on
-// gogs (as with quests).
+// skillhost (quest event 14); gogs pays the money and the bind cash (cash.go).
 
 import (
 	"encoding/binary"
@@ -246,8 +245,7 @@ func (s *Server) instGradeAward(p *Player, t *instTempl, in instGradeIn) {
 	var items [][2]int32
 	if first {
 		if f.bindCash > 0 {
-			log.Printf("gogs: role %d instance %d first grade 3 bind cash %d not done on this line", p.RoleID, t.id, f.bindCash)
-			s.count("instance.bind_cash_skipped")
+			s.addBindCash(p, f.bindCash, cashReason{typ: cashInstance, id: int64(t.id)}, bindFromInstance)
 		}
 		for _, it := range f.items {
 			if it[0] > 0 && it[1] > 0 {

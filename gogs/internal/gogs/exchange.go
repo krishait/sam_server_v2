@@ -23,9 +23,8 @@ package gogs
 //     count limited items (exchange_limit_item_info), DeliverItem (item_tid,
 //     item_count, is_bind), SetLongCoolDown(key, type, now) (set_long_cooldown),
 //     OnTaskExchange.
-// Not here (refused with gs's code instead): cash and bind cash costs (the
-// mall money is not on this line), store exp (lives in skillhost), tower
-// layers, equipment as a cost (gs gives back advance materials).
+// The bind cash price is taken from bind cash and then cash (cash.go).
+// Not here (refused with gs's code instead): store exp, tower layers, equipment as a cost (gs gives back advance materials).
 // The item is made in skillhost (quest event 12: DeliverItem + OnTaskExchange),
 // so the role's quests must be loaded.
 
@@ -402,10 +401,14 @@ func (s *Server) exchangeItem(p *Player, storeID, id int32) int32 {
 	if money < recInt(c, "cost_money") {
 		return exchMoney
 	}
-	if recInt(c, "cost_bind_cash") > 0 {
+	costBind, costCash := int32(recInt(c, "cost_bind_cash")), int32(recInt(c, "cost_cash"))
+	b.mu.Lock()
+	cash, bindCash := b.cash, b.bindCash
+	b.mu.Unlock()
+	if costBind > 0 && int64(cash)+int64(bindCash) < int64(costBind) {
 		return exchBindCash
 	}
-	if recInt(c, "cost_cash") > 0 {
+	if costCash > 0 && cash-max(costBind-bindCash, 0) < costCash {
 		return exchCash
 	}
 	if recInt(c, "cost_store_exp") > 0 {
@@ -438,6 +441,12 @@ func (s *Server) exchangeItem(p *Player, storeID, id int32) int32 {
 	st.mu.Unlock()
 
 	// pay
+	if costBind > 0 && !s.useBothCash(p, costBind, cashReason{typ: cashExchange}) {
+		return exchBindCash
+	}
+	if costCash > 0 && !s.useCash(p, costCash, cashReason{typ: cashExchange2, id: int64(id), num: int64(costCash)}) {
+		return exchCash
+	}
 	if m := recInt(c, "cost_money"); m > 0 {
 		s.taskMoney(p, -m)
 	}
