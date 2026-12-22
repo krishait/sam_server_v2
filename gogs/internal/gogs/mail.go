@@ -30,7 +30,9 @@ import (
 //   - gs locks the player for the answer (SyncLockPlayer, state "wait vsync",
 //     45 s) and writes the slots over its own. Here the player goes on: what
 //     the answer changed against the bag that was sent is added to the bag as
-//     it is by then (applyVData). A second request waits for nothing, it is
+//     it is by then (applyVData). What a request pays with (the item and the
+//     fee of a mail to a player, auction.go) leaves the bag at once and comes
+//     back when the request is refused (syncHold). A second request waits for nothing, it is
 //     refused (3); a role leaving the line is saved after the answer, else its
 //     save would undo it.
 //   - Mails of the line (UENET::SendSystemMail -> SystemSendMail 416): sender =
@@ -75,9 +77,23 @@ const (
 type vsync struct {
 	p    *Player
 	what string
+	hold *syncHold
 	sent uproto.VitalRoleData
 	at   time.Time
 	done chan struct{}
+}
+
+// syncHold is what a request pays with: it leaves the bag when the request goes
+// out, so it can not be used twice while ctrl works on it.
+type syncHold struct {
+	loc   uint8
+	idx   int
+	tid   int32
+	n     int64 // of the item in slot idx; 0: no item
+	money int64
+	cash  bool // the DB takes cash or bind cash, how much is known only there
+
+	it *invItem // taken
 }
 
 type mailState struct {
@@ -130,7 +146,7 @@ func (s *Server) mailOp(p *Player, typ uint32, body []byte) bool {
 	case uproto.TypeGetMailAttach:
 		// the client's VitalRoleData is empty; it is replaced here
 		m := &uproto.GetMailAttach{}
-		ok = parse(m) && m.Roleid == p.RoleID && s.syncStart(p, "mail attachments", func(v uproto.VitalRoleData) error {
+		ok = parse(m) && m.Roleid == p.RoleID && s.syncStart(p, "mail attachments", nil, func(v uproto.VitalRoleData) error {
 			m.UclientSid, m.Vdata = p.UclientSid, v
 			return s.ctrl.send(typ, m)
 		})
@@ -151,7 +167,7 @@ func (s *Server) mailOp(p *Player, typ uint32, body []byte) bool {
 
 // mailTakeAll is Handle_GetAllMailAttach.
 func (s *Server) mailTakeAll(p *Player) bool {
-	return s.syncStart(p, "all mail attachments", func(v uproto.VitalRoleData) error {
+	return s.syncStart(p, "all mail attachments", nil, func(v uproto.VitalRoleData) error {
 		return s.ctrl.send(uproto.TypeGGetAllMailAttach, &uproto.GGetAllMailAttach{Roleid: p.RoleID, UclientSid: p.UclientSid, Vdata: v})
 	})
 }
@@ -161,18 +177,23 @@ func (s *Server) playerMail(p *Player, m *uproto.PlayerSendMail) bool {
 	if m.Receiver == m.Roleid || len(m.Title) > mailMaxTitle || len(m.Context) > mailMaxText {
 		return false
 	}
+	hold := &syncHold{money: s.mailFee()}
 	b := s.bagOf(p)
 	b.mu.Lock()
-	ok := b.money >= s.mailFee()
+	ok := b.money >= hold.money
 	if n := int64(m.AttachObjNum); ok && n > 0 { // CheckItemTrade
 		var it *invItem
 		if m.Location >= invNormal && m.Location <= invServant {
 			it = b.inv[m.Location].item(int(m.AttachObjPos))
+			hold.loc, hold.idx, hold.n = uint8(m.Location), int(m.AttachObjPos), n
 		}
 		ok = it != nil && it.count >= n && !(it.noSplit() && it.count != n) && uint32(it.proc)&mailNoTrade == 0
+		if ok {
+			hold.tid = it.tid
+		}
 	}
 	b.mu.Unlock()
-	return ok && s.syncStart(p, "a mail to a player", func(v uproto.VitalRoleData) error {
+	return ok && s.syncStart(p, "a mail to a player", hold, func(v uproto.VitalRoleData) error {
 		w := gnet.NewWriter(1024)
 		v.Encode(w)
 		m.UclientSid, m.Vdata = p.UclientSid, w.Bytes()
@@ -265,8 +286,8 @@ func (s *Server) vitalData(p *Player) uproto.VitalRoleData {
 }
 
 // syncStart sends a request with the player's VitalRoleData; false: refused
-// (another one is not answered, dead, leaving) or not sent.
-func (s *Server) syncStart(p *Player, what string, send func(uproto.VitalRoleData) error) bool {
+// (another one is not answered, dead, leaving, hold is not there) or not sent.
+func (s *Server) syncStart(p *Player, what string, hold *syncHold, send func(uproto.VitalRoleData) error) bool {
 	if s.isDead(p) {
 		return false
 	}
@@ -276,19 +297,26 @@ func (s *Server) syncStart(p *Player, what string, send func(uproto.VitalRoleDat
 		ms.mu.Unlock()
 		return false
 	} else if old != nil {
-		log.Printf("gogs: role %d: no answer to %s", p.RoleID, old.what)
+		s.syncLost(old)
+		delete(ms.pend, p.RoleID)
 		close(old.done)
 	}
-	y := &vsync{p: p, what: what, at: time.Now(), done: make(chan struct{})}
+	y := &vsync{p: p, what: what, hold: hold, at: time.Now(), done: make(chan struct{})}
 	if ms.pend == nil {
 		ms.pend = map[int64]*vsync{}
 	}
-	ms.pend[p.RoleID] = y
 	y.sent = s.vitalData(p) // before the request: its answer may be here at once
+	if hold != nil && !s.holdTake(p, hold) {
+		ms.mu.Unlock()
+		return false
+	}
+	ms.pend[p.RoleID] = y
 	ms.mu.Unlock()
 	if err := send(y.sent); err != nil {
 		log.Printf("gogs: role %d: %s not sent: %v", p.RoleID, what, err)
-		s.syncTake(p.RoleID, y)
+		if s.syncTake(p.RoleID, y) != nil {
+			s.holdBack(p, hold)
+		}
 		return false
 	}
 	return true
@@ -319,9 +347,10 @@ func (s *Server) syncEnd(m *uproto.VDataEndSync) {
 	if m.Retcode != uproto.ErrSuccess {
 		log.Printf("gogs: role %d: %s refused, %d", m.Roleid, y.what, m.Retcode)
 		s.count("mail.sync_refused")
+		s.holdBack(y.p, y.hold)
 		return
 	}
-	s.applyVData(y.p, &y.sent, &m.Vdata)
+	s.applyVData(y.p, y.hold, &y.sent, &m.Vdata)
 	s.count("mail.sync")
 }
 
@@ -345,8 +374,7 @@ func (s *Server) syncClose(role int64) {
 	case <-y.done:
 	case <-t.C:
 		if s.syncTake(role, y) != nil {
-			log.Printf("gogs: role %d leaves, no answer to %s", role, y.what)
-			s.count("mail.sync_lost")
+			s.syncLost(y)
 		}
 	}
 }
@@ -357,9 +385,88 @@ func (s *Server) syncOpen(role int64) {
 	s.mail.mu.Unlock()
 }
 
+// syncLost: ctrl did not answer. What the request paid with does not come
+// back, the DB may have taken it.
+func (s *Server) syncLost(y *vsync) {
+	s.count("mail.sync_lost")
+	h := y.hold
+	if h == nil {
+		log.Printf("gogs: role %d: no answer to %s", y.p.RoleID, y.what)
+		return
+	}
+	b := s.bagOf(y.p)
+	b.mu.Lock()
+	b.cashHeld = b.cashHeld && !h.cash
+	b.mu.Unlock()
+	log.Printf("gogs: role %d: no answer to %s, %d of item %d and %d money went with it", y.p.RoleID, y.what, h.n, h.tid, h.money)
+}
+
+// holdTake takes what a request pays with out of the bag; false: not there.
+func (s *Server) holdTake(p *Player, h *syncHold) bool {
+	b := s.bagOf(p)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.money < h.money {
+		return false
+	}
+	if h.n > 0 {
+		if h.loc > invServant {
+			return false
+		}
+		it := b.inv[h.loc].item(h.idx)
+		if it == nil || it.tid != h.tid || it.count < h.n {
+			return false
+		}
+		h.it = it.clone()
+		h.it.count, h.it.mall = h.n, min(it.mall, h.n)
+		b.inv[h.loc].takeAt(h.idx, h.tid, h.n)
+	}
+	b.money -= h.money
+	b.cashHeld = b.cashHeld || h.cash
+	b.dirty = true
+	return true
+}
+
+// holdBack: the request was refused.
+func (s *Server) holdBack(p *Player, h *syncHold) {
+	if h == nil {
+		return
+	}
+	b := s.bagOf(p)
+	b.mu.Lock()
+	b.money = min(b.money+h.money, moneyCapacity)
+	b.cashHeld = b.cashHeld && !h.cash
+	if h.it != nil {
+		for _, idx := range b.inv[h.loc].putAt(h.idx, h.it) {
+			s.sendItemInfo(p, b, int(h.loc), idx)
+		}
+	}
+	b.dirty = true
+	s.sendMoney(p, b)
+	b.mu.Unlock()
+	if h.it != nil && h.it.count > 0 {
+		s.mailItem(p.RoleID, h.it, "no place any more")
+	}
+}
+
+// heldOut takes h out of the bag that was sent: the bag here has given it.
+func (h *syncHold) heldOut(sent *uproto.VitalRoleData) {
+	sent.Bag.Money -= h.money
+	if h.n == 0 {
+		return
+	}
+	list := [3][]uproto.RoleItem{sent.Bag.NormalBackpack, sent.Bag.EquipBackpack, sent.Bag.ServantBackpack}[h.loc]
+	for i := range list {
+		if list[i].Pos == int32(h.idx) && list[i].Id == h.tid {
+			list[i].TotalCount -= int32(h.n)
+			return
+		}
+	}
+}
+
 // applyVData adds what the DB changed (got against sent) to the bag as it is
 // now, and shows it: self_item_info per slot, money, cash.
-func (s *Server) applyVData(p *Player, sent, got *uproto.VitalRoleData) {
+func (s *Server) applyVData(p *Player, h *syncHold, sent, got *uproto.VitalRoleData) {
 	type slotRef struct {
 		loc uint8
 		idx int
@@ -375,10 +482,21 @@ func (s *Server) applyVData(p *Player, sent, got *uproto.VitalRoleData) {
 		touched = append(touched, slotRef{loc, idx})
 	}
 	var left []*invItem
+	sentMoney := sent.Bag.Money
 	b.mu.Lock()
+	if h != nil {
+		h.heldOut(sent)
+		if h.n > 0 {
+			touch(h.loc, h.idx)
+		}
+		b.cashHeld = b.cashHeld && !h.cash
+	}
 	b.money = max(0, min(b.money+got.Bag.Money-sent.Bag.Money, moneyCapacity))
 	b.bindCash = int32(max(0, min(int64(b.bindCash)+int64(got.Bag.BindCash)-int64(sent.Bag.BindCash), bindCashCapacity)))
-	cashAdd := max(0, got.CashTotal-b.cashTotal) // only grows (cash.go)
+	cashAdd := got.CashTotal - b.cashTotal
+	if h == nil || !h.cash || got.CashTotal == sent.CashTotal { // only grows (cash.go)
+		cashAdd = max(0, cashAdd)
+	}
 	b.cashTotal += cashAdd
 	b.cash += cashAdd
 	old := [3][]uproto.RoleItem{sent.Bag.NormalBackpack, sent.Bag.EquipBackpack, sent.Bag.ServantBackpack}
@@ -429,14 +547,14 @@ func (s *Server) applyVData(p *Player, sent, got *uproto.VitalRoleData) {
 	s.sendMoney(p, b)
 	s.invSend(p, newPkt(s2cBindCash).i32(b.bindCash).i32(0).i32(0).i32(0))
 	b.mu.Unlock()
-	if cashAdd > 0 {
+	if cashAdd != 0 {
 		s.invSend(p, newPkt(s2cPlayerCash).i32(cash))
 	}
 	for _, it := range left { // the place was taken meanwhile
 		s.mailItem(p.RoleID, it, "no place any more")
 	}
 	log.Printf("gogs: role %d: DB changed %d slots, money %+d, bind cash %+d, cash %+d", p.RoleID, len(touched),
-		got.Bag.Money-sent.Bag.Money, got.Bag.BindCash-sent.Bag.BindCash, cashAdd)
+		got.Bag.Money-sentMoney, got.Bag.BindCash-sent.Bag.BindCash, cashAdd)
 	for _, t := range touched {
 		s.makeStored(p, t.loc, t.idx)
 	}

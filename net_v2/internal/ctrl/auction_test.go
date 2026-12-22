@@ -2,11 +2,13 @@ package ctrl
 
 import (
 	"net"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"samnet/internal/config"
+	"samnet/internal/gamedata"
 	"samnet/internal/gnet"
 	"samnet/internal/gnetsrv"
 	"samnet/internal/handler"
@@ -635,5 +637,72 @@ func TestAuctionPaginationAndUnlockFormula(t *testing.T) {
 	p1, totalPages := paginateAuctions(items, 1)
 	if totalPages != 2 || len(p1) != 2 || p1[0].Info.AuctionId != 19 || p1[1].Info.AuctionId != 20 {
 		t.Fatalf("page 1: len=%d total=%d first=%d", len(p1), totalPages, p1[0].Info.AuctionId)
+	}
+}
+
+// TestAuctionSellerRoom: lots and the auction's own mails share the places.
+func TestAuctionSellerRoom(t *testing.T) {
+	env := startAuctionTestEnv(t)
+	const id = int64(1001)
+	aid := []byte("acc_seller")
+	bag := uproto.RoleBag{NormalCapacity: 48, EquipCapacity: 48, ServantCapacity: 48, Money: 1000,
+		NormalBackpack: []uproto.RoleItem{{Id: 20010, TotalCount: 50, MaxCount: 99}}}
+	seedAuctionRole(t, env, id, aid, "SellerOne", 0, bag.Money, bag.NormalBackpack)
+	open := func(price uint32) (int32, uint32) {
+		t.Helper()
+		_ = env.line.pc.SendProto(uproto.TypeGAuctionOpen, &uproto.GAuctionOpen{Roleid: id, UclientSid: 1,
+			Info:  uproto.AuctionInfo{ItemId: 20010, EndTime: 259200, Price: price, Count: 2},
+			Vdata: uproto.VitalRoleData{Accountid: aid, Bag: bag}})
+		var v uproto.VDataEndSync
+		var re uproto.AuctionOpenRe
+		if decodeProto(env.waitLine(t, uproto.TypeVDataEndSync).payload, &v) != nil || decodeProto(env.waitGate(t, uproto.TypeAuctionOpenRe).payload, &re) != nil || uint32(v.Retcode) != re.Retcode {
+			t.Fatalf("answers %+v %+v", v, re)
+		}
+		return v.Retcode, re.AuctionDetail.Info.AuctionId
+	}
+	if code, _ := open(1_500_000_000); code != uproto.ErrAuctionBidPriceInvalid { // 3 billion for both
+		t.Fatalf("too dear: %d", code)
+	}
+	var last uint32
+	for i := 0; i < baseAuctionBars; i++ {
+		code, lot := open(10)
+		if code != 0 {
+			t.Fatalf("lot %d: %d", i, code)
+		}
+		last = lot
+	}
+	if code, _ := open(10); code != uproto.ErrAuctionSellTicketFull {
+		t.Fatalf("lot over the places: %d", code)
+	}
+	_ = env.gate.pc.SendProto(uproto.TypeAuctionClose, &uproto.AuctionClose{Roleid: id, AuctionId: last, UclientSid: 1})
+	var off uproto.AuctionCloseRe
+	if decodeProto(env.waitGate(t, uproto.TypeAuctionCloseRe).payload, &off) != nil || off.Retcode != 0 {
+		t.Fatalf("taken off %+v", off)
+	}
+	if code, _ := open(10); code != uproto.ErrAuctionReceivingRoomFull { // its place waits for the mail
+		t.Fatalf("lot while a mail waits: %d", code)
+	}
+	_ = env.line.pc.SendProto(uproto.TypeGAuctionReOpen, &uproto.GAuctionReOpen{Roleid: id, UclientSid: 1, MailId: off.MailId,
+		ItemId: 20010, ItemCount: 2, Price: 10, EndTime: 259200, Vdata: uproto.VitalRoleData{Accountid: aid, Bag: bag}})
+	var re uproto.AuctionReOpenRe
+	if decodeProto(env.waitGate(t, uproto.TypeAuctionReOpenRe).payload, &re) != nil || re.Retcode != 0 {
+		t.Fatalf("again %+v", re)
+	}
+}
+
+func TestAuctionConfigRealData(t *testing.T) {
+	path := os.Getenv("GAMEDATA_BASE")
+	if path == "" {
+		t.Skip("GAMEDATA_BASE not set")
+	}
+	el, err := gamedata.LoadElements(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{ext: newExtManagers(nil)}
+	s.setElements(el)
+	m := newAuctionManager(s)
+	if a, b, c := m.auctionTax(0), m.auctionTax(5), m.auctionTax(20); a != 0.1 || b != 0.07 || c != 0.05 || m.barsMax() != 30 {
+		t.Fatalf("tax %v %v %v, places %d", a, b, c, m.barsMax())
 	}
 }

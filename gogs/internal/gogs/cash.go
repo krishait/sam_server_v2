@@ -68,7 +68,7 @@ type cashReason struct {
 func (s *Server) useCash(p *Player, n int32, why cashReason) bool {
 	b := s.bagOf(p)
 	b.mu.Lock()
-	if n <= 0 || b.cash < n {
+	if n <= 0 || b.cashHeld || b.cash < n {
 		b.mu.Unlock()
 		return false
 	}
@@ -89,7 +89,7 @@ func (s *Server) useCashLocked(b *playerBag, n int32) {
 func (s *Server) useBindCash(p *Player, n int32, why cashReason) bool {
 	b := s.bagOf(p)
 	b.mu.Lock()
-	if n <= 0 || b.bindCash < n {
+	if n <= 0 || b.cashHeld || b.bindCash < n {
 		b.mu.Unlock()
 		return false
 	}
@@ -107,7 +107,7 @@ func (s *Server) useBindCash(p *Player, n int32, why cashReason) bool {
 func (s *Server) useBothCash(p *Player, n int32, why cashReason) bool {
 	b := s.bagOf(p)
 	b.mu.Lock()
-	if n <= 0 || int64(b.cash)+int64(b.bindCash) < int64(n) {
+	if n <= 0 || b.cashHeld || int64(b.cash)+int64(b.bindCash) < int64(n) {
 		b.mu.Unlock()
 		return false
 	}

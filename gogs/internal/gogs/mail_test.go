@@ -246,7 +246,7 @@ func TestApplyVData(t *testing.T) {
 
 	got := uproto.VitalRoleData{CashTotal: 650, CashUsed: 120}
 	got.Bag = uproto.RoleBag{Money: 1200, BindCash: 40, NormalBackpack: []uproto.RoleItem{ri(500, 0, 15), ri(501, 1, 1), ri(502, 3, 4), ri(502, 2, 45)}}
-	s.applyVData(p, &v, &got)
+	s.applyVData(p, nil, &v, &got)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.money != 900 || b.bindCash != 40 || b.cash != 530 || b.cashTotal != 650 {
@@ -301,11 +301,11 @@ func TestMailOpRefused(t *testing.T) {
 	// a role that leaves gets no new request; the wait ends without an answer
 	s.mail.pend = map[int64]*vsync{7: {p: p, at: time.Now().Add(-syncLeaveLimit + 50*time.Millisecond), done: make(chan struct{})}}
 	s.syncClose(7)
-	if !s.mail.idle(7) || s.syncStart(p, "x", func(uproto.VitalRoleData) error { return nil }) {
+	if !s.mail.idle(7) || s.syncStart(p, "x", nil, func(uproto.VitalRoleData) error { return nil }) {
 		t.Fatal("request while leaving")
 	}
 	s.syncOpen(7)
-	if !s.syncStart(p, "x", func(uproto.VitalRoleData) error { return nil }) {
+	if !s.syncStart(p, "x", nil, func(uproto.VitalRoleData) error { return nil }) {
 		t.Fatal("refused after the role is saved")
 	}
 }

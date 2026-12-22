@@ -2,21 +2,23 @@ package ctrl
 
 import (
 	"bytes"
+	"fmt"
 	"log"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"samnet/internal/gamedata"
 	"samnet/internal/uproto"
 )
 
 const (
 	auctionsPerQuery       uint32  = 18
 	baseAuctionBars                = 16
-	maxExtraAuctionBars            = 34
-	maxAuctionPrice        uint32  = 2_000_000_000
-	defaultAuctionDuration int64   = 259200 // 72h in seconds
+	maxExtraAuctionBars            = 34            // without data_base; auction_bars_max is 30
+	maxAuctionPrice                = 2_000_000_000 // of a whole lot: the DB counts in int32
+	defaultAuctionDuration int64   = 259200        // 72h in seconds
 	defaultAuctionTax      float32 = 0.05
 	auctionRPCTimeout              = 10 * time.Second
 	auctionSyncBatch               = 200
@@ -56,6 +58,54 @@ func unlockBarCost(curUnlocked, bars uint8) uint32 {
 	u := uint32(curUnlocked)
 	b := uint32(bars)
 	return b * (20*(2*u+b-1) + 340) / 2
+}
+
+// auctionTax is AuctionMarket::GetAuctionTax: VIP_CONFIG auction_tax of the
+// seller's VIP level, the share the client shows too.
+func (m *AuctionManager) auctionTax(vip int) float32 {
+	tax := defaultAuctionTax
+	el, err := m.srv.elements()
+	if err != nil {
+		return tax
+	}
+	if vip < 0 || vip > 20 {
+		return 0
+	}
+	eachRecord(el, "VIP_CONFIG", func(r *gamedata.Record) {
+		if v, err := r.Float(fmt.Sprintf("level_conf[%d].auction_tax", vip)); err == nil && v >= 0 && v < 1 {
+			tax = float32(v)
+		}
+	})
+	return tax
+}
+
+// barsMax is AuctionMarket::GetAuctionBarsMax: how many places can be unlocked.
+func (m *AuctionManager) barsMax() int {
+	n := maxExtraAuctionBars
+	if el, err := m.srv.elements(); err == nil {
+		eachRecord(el, "SPECIAL_ID_CONFIG", func(r *gamedata.Record) {
+			if v := recInt(r, "auction_bars_max"); v > 0 {
+				n = int(v)
+			}
+		})
+	}
+	return n
+}
+
+// sellerRoom: the lots of a seller and what waits in the auction's own mails
+// (sold, taken off, not sold) share the places, so there is always room for
+// what comes back. again: a lot goes up from such a mail.
+func (m *AuctionManager) sellerRoom(roleID int64, again bool) bool {
+	raw, err := m.srv.db.CallRPCSync(uproto.TypeDBGetAuctionMail, &uproto.DBGetAuctionMailReq{Roleid: roleID}, auctionRPCTimeout)
+	var res uproto.DBGetAuctionMailRes
+	if err != nil || decodeProto(raw, &res) != nil || res.Retcode != uint32(uproto.ErrSuccess) {
+		return false
+	}
+	used := m.roleListingCount(roleID) + len(res.AuctionMails)
+	if again {
+		used--
+	}
+	return used < baseAuctionBars+int(m.unlockedBarsForRole(roleID))
 }
 
 func normalizeAuctionEndTime(raw, now int64) int64 {
@@ -402,12 +452,16 @@ func (m *AuctionManager) HandleGAuctionOpen(p *PeerConn, payload []byte) {
 		fail(retcodeForbidTrade)
 		return
 	}
-	if msg.Info.Price == 0 || msg.Info.Price > maxAuctionPrice {
+	if msg.Info.Price == 0 || uint64(msg.Info.Price)*uint64(msg.Info.Count) > maxAuctionPrice {
 		fail(uproto.ErrAuctionBidPriceInvalid)
 		return
 	}
 	if !m.checkSellerSlotsAvailable(msg.Roleid) {
 		fail(uproto.ErrAuctionSellTicketFull)
+		return
+	}
+	if !m.sellerRoom(msg.Roleid, false) {
+		fail(uproto.ErrAuctionReceivingRoomFull)
 		return
 	}
 
@@ -421,9 +475,7 @@ func (m *AuctionManager) HandleGAuctionOpen(p *PeerConn, payload []byte) {
 		}
 	}
 	info.EndTime = normalizeAuctionEndTime(info.EndTime, time.Now().Unix())
-	if info.AuctionTax <= 0 {
-		info.AuctionTax = defaultAuctionTax
-	}
+	info.AuctionTax = m.auctionTax(int(online.VipLevel))
 
 	resBytes, err := m.srv.db.CallRPCSync(uproto.TypeDBAuctionOpen, &uproto.DBAuctionOpenReq{
 		Roleid:      msg.Roleid,
@@ -544,19 +596,25 @@ func (m *AuctionManager) HandleGAuctionReOpen(p *PeerConn, payload []byte) {
 		})
 	}
 
-	if o, ok := m.srv.roles.GetOnline(msg.Roleid); !ok {
+	o, ok := m.srv.roles.GetOnline(msg.Roleid)
+	if !ok {
 		fail(uproto.ErrInvalidRole)
 		return
-	} else if m.srv.accountTradeForbidden(o.AccountID) { // forbid_manager.go: account trade ban
+	}
+	if m.srv.accountTradeForbidden(o.AccountID) { // forbid_manager.go: account trade ban
 		fail(retcodeForbidTrade)
 		return
 	}
-	if msg.Price == 0 || msg.Price > maxAuctionPrice {
+	if msg.Price == 0 || uint64(msg.Price)*uint64(msg.ItemCount) > maxAuctionPrice {
 		fail(uproto.ErrAuctionBidPriceInvalid)
 		return
 	}
 	if !m.checkSellerSlotsAvailable(msg.Roleid) {
 		fail(uproto.ErrAuctionSellTicketFull)
+		return
+	}
+	if !m.sellerRoom(msg.Roleid, true) {
+		fail(uproto.ErrAuctionReceivingRoomFull)
 		return
 	}
 
@@ -569,7 +627,7 @@ func (m *AuctionManager) HandleGAuctionReOpen(p *PeerConn, payload []byte) {
 		Price:      msg.Price,
 		EndTime:    normalizeAuctionEndTime(msg.EndTime, time.Now().Unix()),
 		Cost:       msg.Cost,
-		AuctionTax: defaultAuctionTax,
+		AuctionTax: m.auctionTax(int(o.VipLevel)),
 		Vdata:      msg.Vdata,
 	}, auctionRPCTimeout)
 	if err != nil {
@@ -660,7 +718,7 @@ func (m *AuctionManager) HandleGUnlockAuctionBar(p *PeerConn, payload []byte) {
 		})
 	}
 
-	if msg.Bars == 0 || int(curUnlocked)+int(msg.Bars) > maxExtraAuctionBars {
+	if msg.Bars == 0 || int(curUnlocked)+int(msg.Bars) > m.barsMax() {
 		fail(uproto.ErrAuctionSellTicketFull)
 		return
 	}

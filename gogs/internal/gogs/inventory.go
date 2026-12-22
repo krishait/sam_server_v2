@@ -222,6 +222,7 @@ type playerBag struct {
 	cashAdd   int32 // charged crystals of the account (VIP level)
 	cashUsed  int32 // spent here, not yet in p.info
 	cashOps   int32
+	cashHeld  bool  // the DB is taking cash or bind cash (auction.go): nothing else spends it
 	effect    uint8 // RoleDetail.EffectLevel
 	maxEff    uint8 // RoleDetail.MaxEffectLevel
 	dirty     bool
@@ -233,6 +234,9 @@ type itemTmpl struct {
 	pile  int64
 	proc  int32
 	price int32
+	qual  int32
+	aucLo uint32 // auction_price_min and _max
+	aucHi uint32
 	dt    int
 	gemLv int64 // GEM_ESSENCE gem_level
 }
@@ -307,11 +311,14 @@ func (s *Server) tmpl(tid int32) *itemTmpl {
 				continue
 			}
 			r, err := el.Get(dt, uint32(tid))
-			if err != nil || off+28 > len(r.Raw) {
+			if err != nil || off+48 > len(r.Raw) {
 				continue
 			}
 			out = &itemTmpl{dt: dt,
 				price: int32(binary.LittleEndian.Uint32(r.Raw[off+12:])),
+				qual:  int32(binary.LittleEndian.Uint32(r.Raw[off:])),
+				aucLo: binary.LittleEndian.Uint32(r.Raw[off+40:]),
+				aucHi: binary.LittleEndian.Uint32(r.Raw[off+44:]),
 				pile:  int64(int32(binary.LittleEndian.Uint32(r.Raw[off+16:]))),
 				proc:  int32(binary.LittleEndian.Uint32(r.Raw[off+24:]))}
 			if dt == t.dtGem && len(r.Raw) >= 20 {
