@@ -138,6 +138,7 @@ class SkillInterface {
   float NpcCastRange(uint16_t, ObjectInterface, int);
   static char GetType(uint16_t);
   static bool IsInstant(uint16_t);
+  static bool IsChannel(int);
   bool IsCasting() const;
   bool IsWait4StopCharge(ObjectInterface&, unsigned short);
   bool StopCharge(unsigned short);

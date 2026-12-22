@@ -547,10 +547,19 @@ static void deliver(int64_t attackerID, const Vector3& apos, ActiveImpl* t, Atta
   t->skill.BeEnchanted(toi, ax, apos, m, flag);
 }
 
+// gs tick rounding: 50 ms per tick (ms * 0.02f + 0.5f)
+static inline int msToTicks(int ms) {
+  return ms > 0 ? (int)((float)ms * 0.02f + 0.5f) : 0;
+}
+static inline int msToTickMs(int ms) {
+  return msToTicks(ms) * 50;
+}
+
 static void enchantTo(ActiveImpl* att, ActiveImpl* t, AttackMSG& m, int delay) {
   if (!t || t->dead || t->world != att->world) return;
-  if (delay > 0) {
-    g_pending.push_back(Pending{g_now + delay, att->id.id, att->pos, t->id.id, m});
+  int ticks = msToTicks(delay);
+  if (ticks > 0 && ticks <= 0x13ff) {
+    g_pending.push_back(Pending{g_now + (uint64_t)ticks * 50, att->id.id, att->pos, t->id.id, m});
     return;
   }
   deliver(att->id.id, att->pos, t, m);
@@ -734,28 +743,51 @@ static void sendCastError(ActiveImpl* a, const SKILL::Data& d, int r) {
 
 static void endCast(ActiveImpl* a, bool interrupted = false, uint8_t reason = 0);
 
+// PlayerTemplate::GetSkillType (gs 0x521c4d): PT + 3632 is skillid_type_map, default 4.
+static int getSkillType(uint16_t id) {
+  const auto& m = *(const std::map<unsigned short, int>*)(PT + 3632);
+  auto it = m.find(id);
+  return it != m.end() ? it->second : 4;
+}
+// SkillSession::Mutable + ActiveImpl::ComparePriority (gs 0x5371de, 0x51d108):
+// channel skills and normal attacks (type 10) yield immediately to active skills (type <= 3).
+static bool canInterruptCast(uint16_t curSkill, uint16_t nextSkill) {
+  if (UESKILL::SkillInterface::IsChannel((int)curSkill)) return true;
+  return getSkillType(curSkill) == 10 && getSkillType(nextSkill) <= 3;
+}
+
 static void runOnce(ActiveImpl* a) {
   Cast& c = a->cast;
   ObjectInterface oi(a);
   int x = -1, y = -1;
   char r = a->skill.Run(c.d, oi, x, y);
   LOGV("skillhost: %lld Run skill %u -> %d (%d,%d)\n", (long long)a->id.id, c.d.id, r, x, y);
-  if (!c.on) return;  // died meanwhile
-  if (r == 1) {       // repeat after x ms
-    c.period = x > 0 ? x : 50;
-    c.next = 0;
-    c.due = g_now + c.period;
+  if (!c.on) return;  // died or silenced meanwhile
+  if (r == 1) {       // SkillSession::RepeatSession: repeat after x ms, update next from y
+    int xTicks = (int)(((float)x + 49.0f) * 0.02f + 0.5f);
+    if (xTicks < 1) xTicks = 1;
+    c.period = xTicks * 50;
+    c.due = g_now + (uint64_t)c.period;
+    c.next = y > 0 ? msToTickMs(y) : y;
     return;
   }
-  if (r == 0 && c.next > 0) return;  // session timer still runs
+  if (r == 0 && c.next > 0) {  // session timer still runs; update next from y (gs 0x537574)
+    c.next = y > 0 ? msToTickMs(y) : y;
+    return;
+  }
   endCast(a, r == 2, 0);
 }
 
 static int startCast(ActiveImpl* a, SKILL::Data d) {
   if (a->dead) return -1;
-  if (a->cast.on) {  // gs queues the next session behind the running one
-    if (a->queued.size() < 2) a->queued.push_back(d);
-    return 0;
+  if (a->cast.on) {  // SkillSession::GetExclusiveMask replaces queued skill; Mutable interrupts immediately
+    a->queued.clear();
+    if (!a->npc && canInterruptCast((uint16_t)a->cast.d.id, (uint16_t)d.id)) {
+      stopCast(a, true, 0);
+    } else {
+      a->queued.push_back(d);
+      return 0;
+    }
   }
   ObjectInterface oi(a);
   char r = a->skill.PrepareSkill(d, oi);
@@ -775,9 +807,11 @@ static int startCast(ActiveImpl* a, SKILL::Data d) {
     if (c.on) endCast(a);
     return 0;
   }
-  c.due = g_now + x;
-  c.next = y;
-  c.period = x;
+  int xMs = msToTickMs(x);
+  if (xMs < 50) xMs = 50;
+  c.due = g_now + (uint64_t)xMs;
+  c.next = y > 0 ? msToTickMs(y) : 0;
+  c.period = xMs;
   return 0;
 }
 
@@ -1600,7 +1634,13 @@ static void handle(uint8_t op, In& in) {
       if (!in.bad && a && !a->npc && !a->dead && a->cast.on && (uint16_t)a->cast.d.id == skill) {
         ObjectInterface oi(a);
         if (a->skill.IsWait4StopCharge(oi, skill) && a->skill.StopCharge(skill)) {
-          a->cast.next = 0;
+          if (a->cast.next > 0) {
+            a->cast.period = a->cast.next;
+            a->cast.next = 1000;
+            a->cast.due = g_now + (uint64_t)a->cast.period;
+          } else {
+            a->cast.next = 0;
+          }
           runOnce(a);
         }
       }
@@ -1834,13 +1874,15 @@ int main(int argc, char** argv) {
   }
   LOGI("skillhost: listening on %s\n", listen);
   std::vector<unsigned char> rbuf;
-  uint64_t lastTick = 0, lastBeat = 0;
+  uint64_t nextTick = (nowMs() - g_start) + 50, nextBeat = (nowMs() - g_start) + 1000;
   for (;;) {
     pollfd fds[2];
     int nf = 0;
     fds[nf++] = pollfd{ls, POLLIN, 0};
     if (g_client >= 0) fds[nf++] = pollfd{g_client, (short)(POLLIN | (g_wbuf.empty() ? 0 : POLLOUT)), 0};
-    poll(fds, nf, 10);
+    uint64_t now = nowMs() - g_start;
+    int waitMs = now < nextTick ? (int)std::min<uint64_t>(nextTick - now, 10) : 0;
+    poll(fds, nf, waitMs);
     g_now = nowMs() - g_start;
     if (fds[0].revents & POLLIN) {
       int c = accept(ls, nullptr, nullptr);
@@ -1873,8 +1915,8 @@ int main(int argc, char** argv) {
         if (g_client >= 0) rbuf.erase(rbuf.begin(), rbuf.begin() + off);
       }
     }
-    if (g_now - lastTick >= 50) {
-      lastTick = g_now;
+    if (g_now >= nextTick) {
+      nextTick = (g_now - nextTick > 250) ? (g_now + 50) : (nextTick + 50);
       tickCasts();
       subobj_tick();
       buffs_tick();
@@ -1883,8 +1925,8 @@ int main(int argc, char** argv) {
       taskLevelUps();
       buffs_flush();
     }
-    if (g_now - lastBeat >= 1000) {
-      lastBeat = g_now;
+    if (g_now >= nextBeat) {
+      nextBeat = (g_now - nextBeat > 2000) ? (g_now + 1000) : (nextBeat + 1000);
       heartbeat();
       buffs_flush();
     }
