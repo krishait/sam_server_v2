@@ -469,16 +469,22 @@ func (h *Handler) onDBSendMail(_ gnetsrv.Session, _ uint32, body []byte) ([]byte
 
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
 		recvID := req.Mail.Header.Receiver
-		if recvID == 0 && len(req.ReceiverName) > 0 {
+		if recvID <= 0 && len(req.ReceiverName) > 0 { // the client sends -1 with a typed name
 			if rRaw, ok, _ := tx.Get("rolename", uproto.KeyOctets(req.ReceiverName)); ok && len(rRaw) == 8 {
 				recvID = int64(binary.BigEndian.Uint64(rRaw))
 			}
 		}
-		if recvID == 0 {
+		if recvID <= 0 {
+			res.Retcode = uproto.ErrInvalidRole
 			return nil
 		}
 		recvKey := uproto.KeyI64(recvID)
 		if _, ok, _ := tx.Get("base", recvKey); !ok {
+			return nil
+		}
+		player := req.Mail.Header.SenderType == 0 && req.Mail.Header.Sender > 0
+		if player && blacklisted(tx, recvID, req.Mail.Header.Sender) {
+			res.Retcode = errMailBlacklisted
 			return nil
 		}
 
@@ -489,6 +495,18 @@ func (h *Handler) onDBSendMail(_ gnetsrv.Session, _ uint32, body []byte) ([]byte
 		} else if ok {
 			if decodeMsg(mRaw, &mb) != nil {
 				res.Retcode = uproto.ErrDBDecode
+				return nil
+			}
+		}
+
+		if player {
+			if playerMails(&mb) >= maxPlayerMails {
+				res.Retcode = errMailBoxFull
+				return nil
+			}
+			if ret := payPlayerMail(tx, &req, &res.Vdata); ret != uproto.ErrSuccess {
+				res.Retcode = ret
+				res.Vdata = emptyDeltaVdata(&req.Vdata)
 				return nil
 			}
 		}
@@ -526,8 +544,12 @@ func (h *Handler) onDBSendMail(_ gnetsrv.Session, _ uint32, body []byte) ([]byte
 			res.Retcode = uproto.ErrDBUnknown
 			return err
 		}
-		if m.Header.Sender > 0 {
-			_ = applyVitalRoleData(tx, m.Header.Sender, &req.Vdata)
+		if player {
+			if err := applyVitalRoleData(tx, m.Header.Sender, &req.Vdata); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				res.Vdata = emptyDeltaVdata(&req.Vdata)
+				return err
+			}
 		}
 		res.Retcode = uproto.ErrSuccess
 		res.MailId = mailID

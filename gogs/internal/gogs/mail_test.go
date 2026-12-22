@@ -34,7 +34,9 @@ func TestMailEndToEnd(t *testing.T) {
 	}
 	defer st.Close()
 	const role = int64(65537)
+	const friend = int64(131073)
 	seedRole(t, st, "bot1", role, "Alpha", 1, 100, 100)
+	seedRole(t, st, "bot2", friend, "Beta", 1, 100, 100)
 	get := func(tbl string, v interface{ Decode(*gnet.Reader) error }) {
 		t.Helper()
 		if err := st.ReadTx(func(tx *store.Tx) error {
@@ -163,6 +165,39 @@ func TestMailEndToEnd(t *testing.T) {
 		t.Fatalf("delete %+v", del)
 	}
 
+	// items to another player, by the typed name: a part of a pile, a whole slot
+	gift := func(pos, n int32) {
+		t.Helper()
+		op(uproto.TypePlayerSendMail, &uproto.PlayerSendMail{Roleid: role, Receiver: -1, ReceiverName: uproto.EncodeUTF16LE("Beta"),
+			Context: uproto.EncodeUTF16LE("for you"), AttachObjPos: pos, AttachObjNum: n})
+		var re uproto.PlayerSendMailRe
+		answer(uproto.TypePlayerSendMailRe, &re)
+		if re.Retcode != 0 || re.Receiver != friend || re.AttachObjNum != n || re.AttachObjPos != pos {
+			t.Fatalf("gift %+v", re)
+		}
+		waitFor(t, "the answer of the DB", func() bool { return line.mail.idle(role) })
+	}
+	gift(0, 2)
+	check(1500, 25, 8, 1, 3, 1)
+	gift(1, 1)
+	check(1500, 25, 8, 0, 3, 1)
+	var fb uproto.MailBox
+	if err := st.ReadTx(func(tx *store.Tx) error {
+		raw, _, err := tx.Get("mailbox", uproto.KeyI64(friend))
+		if err != nil {
+			return err
+		}
+		return fb.Decode(gnet.NewReader(raw))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(fb.Mails) != 2 || len(fb.Mails[0].AttachObjs) != 1 || len(fb.Mails[1].AttachObjs) != 1 {
+		t.Fatalf("mails of the friend: %+v", fb.Mails)
+	}
+	if a, b := fb.Mails[0].AttachObjs[0], fb.Mails[1].AttachObjs[0]; a.Id != 700 || a.TotalCount != 2 || b.Id != 701 || b.TotalCount != 1 {
+		t.Fatalf("items of the friend: %+v %+v", a, b)
+	}
+
 	// attachments asked for right before the logout are saved too
 	if _, err := handler.DeliverSystemMail(st, role, "GM", "two", "body", 70, 0, 0, []uproto.RoleItem{{Id: 700, TotalCount: 4, MaxCount: 10}}); err != nil {
 		t.Fatal(err)
@@ -182,7 +217,7 @@ func TestMailEndToEnd(t *testing.T) {
 			n += it.TotalCount
 		}
 	}
-	if saved.Money != 1570 || saved.BindCash != 25 || n != 17 || len(saved.NormalBackpack) != 4 {
+	if saved.Money != 1570 || saved.BindCash != 25 || n != 15 || len(saved.NormalBackpack) != 3 {
 		t.Fatalf("saved money %d bind cash %d item 700 x%d, %d slots", saved.Money, saved.BindCash, n, len(saved.NormalBackpack))
 	}
 }

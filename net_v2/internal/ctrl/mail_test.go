@@ -2,8 +2,10 @@ package ctrl
 
 import (
 	"bytes"
+	"os"
 	"testing"
 
+	"samnet/internal/gamedata"
 	"samnet/internal/gnet"
 	"samnet/internal/handler"
 	"samnet/internal/store"
@@ -282,5 +284,89 @@ func TestSystemMailAttr(t *testing.T) {
 		if got := systemMailAttr(&c.m); got != c.want {
 			t.Errorf("%d: %#x, want %#x", i, got, c.want)
 		}
+	}
+}
+
+// TestPlayerSendMailItem: the item goes from the bag the line sent into the
+// mail; the line gets the changed slot, the client the count and the place.
+func TestPlayerSendMailItem(t *testing.T) {
+	ds := startDualClusterStack(t, 2, false, "")
+	ic := []byte("0123456789abcdef")
+	oc := []byte("fedcba9876543210")
+	const aliceID, bobID = int64(4097), int64(8193)
+	seedCrossTestPlayer(t, ds.st, []byte("uid_alice"), aliceID, "Alice", 2)
+	seedCrossTestPlayer(t, ds.st, []byte("uid_bob"), bobID, "Bob", 2)
+	loginTestPlayer(t, ds, []byte("uid_alice"), aliceID, 2001, ic, oc)
+
+	msg := uproto.PlayerSendMail{Roleid: aliceID, UclientSid: 2001, Receiver: -1, ReceiverName: uproto.EncodeUTF16LE("Bob"),
+		Context: uproto.EncodeUTF16LE("a gift"), AttachObjPos: 2, AttachObjNum: 3}
+	bag := uproto.RoleBag{NormalCapacity: 48, Money: 1000, DbSaveCounter: 100,
+		NormalBackpack: []uproto.RoleItem{{Id: 30001, Pos: 2, TotalCount: 3, MaxCount: 99}}}
+	vd := uproto.VitalRoleData{Accountid: []byte("uid_alice"), Bag: bag}
+	w := gnet.NewWriter(256)
+	vd.Encode(w)
+	msg.Vdata = w.Bytes()
+	answer := func(code int32) (sync uproto.VDataEndSync) {
+		t.Helper()
+		if err := sync.Decode(gnet.NewReader(waitCrossProto(t, ds.line, uproto.TypeVDataEndSync).payload)); err != nil || sync.Retcode != code || sync.Roleid != aliceID {
+			t.Fatalf("VDataEndSync %v %+v, want %d", err, sync, code)
+		}
+		var re uproto.PlayerSendMailRe
+		if err := re.Decode(gnet.NewReader(waitCrossProto(t, ds.gate, uproto.TypePlayerSendMailRe).payload)); err != nil ||
+			re.Retcode != code || re.AttachObjNum != 3 || re.AttachObjPos != 2 {
+			t.Fatalf("PlayerSendMailRe %v %+v, want %d", err, re, code)
+		}
+		return sync
+	}
+	_ = ds.line.pc.SendProto(uproto.TypePlayerSendMail, &msg)
+	d := answer(uproto.ErrSuccess).Vdata.Bag
+	if d.Money != 1000 || len(d.NormalBackpack) != 1 || d.NormalBackpack[0].Pos != 2 || d.NormalBackpack[0].TotalCount != 0 {
+		t.Fatalf("delta %+v", d)
+	}
+	var mb uproto.MailBox
+	if err := ds.st.ReadTx(func(tx *store.Tx) error {
+		raw, _, err := tx.Get("mailbox", uproto.KeyI64(bobID))
+		if err != nil {
+			return err
+		}
+		return mb.Decode(gnet.NewReader(raw))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(mb.Mails) != 1 || mb.Mails[0].Header.Attribute != 0x03 || len(mb.Mails[0].AttachObjs) != 1 || mb.Mails[0].AttachObjs[0].Id != 30001 {
+		t.Fatalf("mails %+v", mb.Mails)
+	}
+
+	// straight from the gate there is no bag to take it from
+	msg.Vdata = nil
+	_ = ds.gate.pc.SendProto(uproto.TypePlayerSendMail, &msg)
+	var re uproto.PlayerSendMailRe
+	if err := re.Decode(gnet.NewReader(waitCrossProto(t, ds.gate, uproto.TypePlayerSendMailRe).payload)); err != nil || re.Retcode != uproto.ErrDBVerifyFailed {
+		t.Fatalf("from the gate: %v %+v", err, re)
+	}
+	// up to level 4 only text
+	ds.ctrl.roles.mu.Lock()
+	for _, o := range ds.ctrl.roles.online {
+		o.Level = 4
+	}
+	ds.ctrl.roles.mu.Unlock()
+	msg.Vdata = w.Bytes()
+	_ = ds.line.pc.SendProto(uproto.TypePlayerSendMail, &msg)
+	answer(0x1af)
+}
+
+func TestMailCostRealData(t *testing.T) {
+	path := os.Getenv("GAMEDATA_BASE")
+	if path == "" {
+		t.Skip("GAMEDATA_BASE not set")
+	}
+	el, err := gamedata.LoadElements(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{ext: newExtManagers(nil)}
+	s.setElements(el)
+	if c := newPostOffice(s).mailCost(); c != 100 {
+		t.Fatalf("a mail costs %d", c)
 	}
 }

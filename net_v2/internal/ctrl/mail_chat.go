@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"time"
 
+	"samnet/internal/gamedata"
 	"samnet/internal/uproto"
 )
 
@@ -345,34 +346,35 @@ func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, fromLine bool, body []by
 		senderName = c.Info.Name
 	}
 
-	if msg.AttachObjNum != 0 && po.srv.playerMailTradeForbidden(msg.Roleid) { // forbid_manager.go
-		re := &uproto.PlayerSendMailRe{Retcode: retcodeForbidTrade, Roleid: msg.Roleid, UclientSid: msg.UclientSid,
+	const errMailAttachLevel int32 = 0x1af // 431: level too low to mail an item
+	refuse := func(code int32) {
+		re := &uproto.PlayerSendMailRe{Retcode: code, Roleid: msg.Roleid, UclientSid: msg.UclientSid,
 			Receiver: msg.Receiver, AttachObjNum: msg.AttachObjNum, AttachObjPos: msg.AttachObjPos}
 		if fromLine {
-			po.sendVDataEndSync(p, msg.Roleid, retcodeForbidTrade, uproto.VitalRoleData{})
+			po.sendVDataEndSync(p, msg.Roleid, code, uproto.VitalRoleData{})
 			po.sendGateOnly(msg.Roleid, uproto.TypePlayerSendMailRe, re)
 		} else {
 			po.replyGate(p, msg.Roleid, uproto.TypePlayerSendMailRe, re)
 		}
-		return
+	}
+	if msg.AttachObjNum != 0 {
+		if po.roleLevel(msg.Roleid) <= 4 {
+			refuse(errMailAttachLevel)
+			return
+		}
+		if po.srv.playerMailTradeForbidden(msg.Roleid) { // forbid_manager.go
+			refuse(retcodeForbidTrade)
+			return
+		}
+		if !fromLine { // only a line sends the bag
+			refuse(uproto.ErrDBVerifyFailed)
+			return
+		}
 	}
 	const errMailSendSelf int32 = 0x12f // 303: cannot send mail to self
 	if (msg.Receiver > 0 && msg.Receiver == msg.Roleid) ||
 		(len(senderName) > 0 && len(msg.ReceiverName) > 0 && bytes.Equal(senderName, msg.ReceiverName)) {
-		re := &uproto.PlayerSendMailRe{
-			Retcode:      errMailSendSelf,
-			Roleid:       msg.Roleid,
-			UclientSid:   msg.UclientSid,
-			Receiver:     msg.Receiver,
-			AttachObjNum: msg.AttachObjNum,
-			AttachObjPos: msg.AttachObjPos,
-		}
-		if fromLine {
-			po.sendVDataEndSync(p, msg.Roleid, errMailSendSelf, uproto.VitalRoleData{})
-			po.sendGateOnly(msg.Roleid, uproto.TypePlayerSendMailRe, re)
-		} else {
-			po.replyGate(p, msg.Roleid, uproto.TypePlayerSendMailRe, re)
-		}
+		refuse(errMailSendSelf)
 		return
 	}
 
@@ -397,6 +399,13 @@ func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, fromLine bool, body []by
 		},
 		ReceiverName: msg.ReceiverName,
 		Vdata:        vd,
+	}
+	if msg.AttachObjNum != 0 { // MakeMail names the place, db takes the item out of Vdata
+		dbReq.Mail.Header.Attribute |= 0x02
+		dbReq.Mail.AttachObjs = []uproto.RoleItem{{Location: msg.Location, Pos: msg.AttachObjPos, TotalCount: msg.AttachObjNum}}
+	}
+	if fromLine {
+		dbReq.Cost = po.mailCost()
 	}
 	resBytes, err := po.srv.db.CallRPCSync(uproto.TypeDBSendMail, dbReq, 10*time.Second)
 	re := &uproto.PlayerSendMailRe{
@@ -433,6 +442,16 @@ func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, fromLine bool, body []by
 			go po.announceUnreadToGate(online.GateSID, online.RoleID, online.UclientSid)
 		}
 	}
+}
+
+// mailCost is PostOffice::GetSendMailCostMoney: what a mail to a player costs.
+func (po *PostOffice) mailCost() (cost int32) {
+	el, err := po.srv.elements()
+	if err != nil {
+		return 0
+	}
+	eachRecord(el, "SPECIAL_ID_CONFIG", func(r *gamedata.Record) { cost = recInt(r, "send_mail_cost_money") })
+	return max(0, cost)
 }
 
 // systemMailAttr is what SystemSendMail::Handle marks: unread and the kinds of

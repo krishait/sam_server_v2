@@ -426,11 +426,13 @@ func TestRewardSkillhost(t *testing.T) {
 	}
 	if nd > 0 {
 		// the pick-up delay of rare items (rare_drop_show_time) can be longer
-		// than waitFor's 5 s
-		for end := time.Now().Add(30 * time.Second); l.count("matter_pickup") == 0 && time.Now().Before(end); {
+		// than waitFor's 5 s. matter_pickup goes to those who see the matter:
+		// money of an earlier monster is picked up out of sight.
+		picked := func() bool { return l.count("matter_pickup")+l.count("pickup_money") > 0 }
+		for end := time.Now().Add(30 * time.Second); !picked() && time.Now().Before(end); {
 			time.Sleep(100 * time.Millisecond)
 		}
-		if l.count("matter_pickup") == 0 {
+		if !picked() {
 			t.Fatal("matters not picked up")
 		}
 		b := s.bagOf(p)
