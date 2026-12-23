@@ -3,6 +3,7 @@ package gogs
 import (
 	"math"
 	"sync"
+	"time"
 
 	"samnet/internal/uproto"
 )
@@ -18,6 +19,7 @@ type Player struct {
 	GateID     int32
 	UclientSid uint32
 	Name       []byte
+	looked     time.Time // social.go
 	Gender     uint8
 	Prof       uint8
 	Level      uint8

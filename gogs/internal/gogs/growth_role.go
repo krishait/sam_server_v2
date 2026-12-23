@@ -224,7 +224,7 @@ func (s *Server) growAsk(p *Player, what string, flags uint32, steps []growStep)
 	if s.combat != nil {
 		if a, ok := s.combat.actor(p.RoleID); ok && a.dead {
 			flags |= growDead
-		} else if ok && time.Since(a.combatAt) < combatWindow {
+		} else if s.fighting(p) {
 			flags |= growCombat
 		}
 	}

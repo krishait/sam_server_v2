@@ -666,6 +666,35 @@ void beat(void* imp) {
 //   8 {i32 mode, i32 floor, i32 secs}: a floor of the endless illusion passed
 //   9 {}: a try of its hard mode used
 //   10 {i32 pack}: 1 when the general growth pack is active for good
+//   11 {i32 all}: the packets another player looking at this one gets (messages
+//     0x20, 0x86, 0x8f, 0xca of PlayerImpl::MessageHandler); all 0: only the
+//     fight values
+void lookAt(Gamer& g, bool all) {
+  struct Buf {
+    alignas(16) char w[256] = {};
+    Buf() { sym<void (*)(void*, size_t)>("_ZN11raw_wrapperC1Em")(w, 0x400); }
+    ~Buf() { sym<void (*)(void*)>("_ZN11raw_wrapperD1Ev")(w); }
+    const void* data() { return sym<const void* (*)(void*)>("_ZN11raw_wrapper4dataEv")(w); }
+    size_t size() { return sym<size_t (*)(void*)>("_ZN11raw_wrapper4sizeEv")(w); }
+  };
+  void* disp = vcall<void*>(g.imp, 0x7b8);  // Runner
+  int64_t role = at<int64_t>(g.player, 0x40);
+  auto send = [&](size_t slot, Buf& b) { vcall<void>(disp, slot, 1, 1, role, b.data(), b.size()); };
+  if (all) {
+    static const int kSlots[10] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    Buf equip, prop, base;
+    sym<void (*)(void*, void*, const int*, size_t)>("_ZN9Inventory17DetailSavePartialER12base_wrapperPKim")(
+        sym<void* (*)(void*)>("_ZN10PlayerImpl17GetEquipInventoryEv")(g.imp), equip.w, kSlots, 10);
+    send(0x4e0, equip);
+    vcall<void>(disp, 0x198, prop.w);  // GetPlayerProperty
+    send(0x9a8, prop);
+    send(0x9b0, base);
+  }
+  Buf fight;
+  sym<void (*)(void*, void*)>("_ZN16PlayerFightValue16GetAllFightValueER11raw_wrapper")((char*)g.imp + kFightOff, fight.w);
+  send(0x9b8, fight);
+}
+
 int32_t runCall(Gamer& g, In in) {
   void* vital = (char*)g.imp + kVitalOff;
   uint8_t which = in.get<uint8_t>();
@@ -707,6 +736,10 @@ int32_t runCall(Gamer& g, In in) {
   if (which == 10 && !in.bad) {
     void* gg = sym<void* (*)(void*)>("_ZN10PlayerImpl13GeneralGrowthEv")(g.imp);
     return (sym<int (*)(void*, int)>("_ZN19PlayerGeneralGrowth16IsActivedForeverEi")(gg, n) & 0xff) != 0;
+  }
+  if (which == 11 && !in.bad) {
+    lookAt(g, n != 0);
+    return 0;
   }
   if (which == 4 && !in.bad) {
     sym<void (*)(void*, void*, int)>("_ZN8PlayerPK12OnKillPlayerEP10PlayerImpli")(pk, g.imp, n);

@@ -125,7 +125,7 @@ void duel_ask(ActiveImpl* a, int64_t target, int what, int param, int minLevel, 
     if (!unique(a)) return error(a, 0x8d);
     if (!t) return error(a, 1);
     if (busy(a)) return error(a, 0x8f);
-    if (a->duel.ask == 2 || param || a->level() < g_minLevel || a->dead) return replied(t, a, 2);
+    if (a->duel.ask == 2 || param || a->level() < 10 || a->dead) return replied(t, a, 2);
     a->duel.ask = 2;
     a->duel.other = target;
     a->duel.askSecs = kConfirmSecs;
