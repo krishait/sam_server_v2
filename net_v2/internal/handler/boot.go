@@ -350,39 +350,42 @@ func (h *Handler) onDBGetInfoForBlood(_ gnetsrv.Session, _ uint32, body []byte) 
 			return nil
 		}
 		res.Retcode = uproto.ErrSuccess
-		// Populate InfoForPVPLadder from top items if present
+		// Populate InfoForPVPLadder from top items if present.
+		// Skip PvP ladder robot IDs ((roleid>>32)&0x1000000 != 0): they have no DB rows.
 		for i := range tbl.Items {
 			it := &tbl.Items[i]
 			var info uproto.InfoForPVPLadder
 			info.Roleid = it.Roleid
-			if bRaw, ok, _ := tx.Get("base", uproto.KeyI64(it.Roleid)); ok {
-				var rb uproto.RoleBase
-				if decodeMsg(bRaw, &rb) == nil {
-					info.Gender = rb.Gender
-					info.RoleName = rb.Name
+			if it.Roleid > 0 && (it.Roleid>>32)&0x1000000 == 0 {
+				if bRaw, ok, _ := tx.Get("base", uproto.KeyI64(it.Roleid)); ok {
+					var rb uproto.RoleBase
+					if decodeMsg(bRaw, &rb) == nil {
+						info.Gender = rb.Gender
+						info.RoleName = rb.Name
+					}
 				}
-			}
-			if dRaw, ok, _ := tx.Get("detail", uproto.KeyI64(it.Roleid)); ok {
-				var rd uproto.RoleDetail
-				if decodeMsg(dRaw, &rd) == nil {
-					info.Level = rd.Level
-					info.Prof = rd.Prof
-					info.BuffData = rd.BuffData
-					info.Skills = rd.SkillData
-					info.MountData = rd.MountData
-					info.WingData = rd.WingData
-					info.BranchSketchData = rd.BranchSketchData
-					info.SkinId = rd.SkinId
-					info.Branch = rd.Branch
-					info.ServantData = rd.ServantData
-					info.MountEquip = rd.MountEquip
-					info.HorcruxData = rd.HorcruxData
+				if dRaw, ok, _ := tx.Get("detail", uproto.KeyI64(it.Roleid)); ok {
+					var rd uproto.RoleDetail
+					if decodeMsg(dRaw, &rd) == nil {
+						info.Level = rd.Level
+						info.Prof = rd.Prof
+						info.BuffData = rd.BuffData
+						info.Skills = rd.SkillData
+						info.MountData = rd.MountData
+						info.WingData = rd.WingData
+						info.BranchSketchData = rd.BranchSketchData
+						info.SkinId = rd.SkinId
+						info.Branch = rd.Branch
+						info.ServantData = rd.ServantData
+						info.MountEquip = rd.MountEquip
+						info.HorcruxData = rd.HorcruxData
+					}
 				}
-			}
-			if bagRaw, ok, _ := tx.Get("bag", uproto.KeyI64(it.Roleid)); ok {
-				var bag uproto.RoleBag
-				if decodeMsg(bagRaw, &bag) == nil {
-					info.Equipment = bag.Equipment
+				if bagRaw, ok, _ := tx.Get("bag", uproto.KeyI64(it.Roleid)); ok {
+					var bag uproto.RoleBag
+					if decodeMsg(bagRaw, &bag) == nil {
+						info.Equipment = bag.Equipment
+					}
 				}
 			}
 			res.Infos = append(res.Infos, info)
