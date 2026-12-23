@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"samnet/internal/gsproto"
+	"samnet/internal/uproto"
 )
 
 func TestPkLevel(t *testing.T) {
@@ -155,4 +156,72 @@ func TestPvP(t *testing.T) {
 		}
 		k.mu.Unlock()
 	}
+}
+
+// TestPkDrop: a red player loses a tenth of an unbound stack that may drop to
+// the killer, a peaceful one nothing; the purgatory island takes item 1672.
+func TestPkDrop(t *testing.T) {
+	s, got := growServer(t)
+	p, k := growPlayer(s, 1025, 40), growPlayer(s, 1026, 45)
+	for i, x := range []*Player{p, k} {
+		x.X, x.Z = 5+float32(i), 5
+		s.world.markReady(x)
+	}
+	g := &growBench{t, s, p, got, nil}
+	b := s.bagOf(p)
+	count := func(x *Player, tid int32) int64 {
+		b := s.bagOf(x)
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.itemCount(tid)
+	}
+	const tid = 1655 // 62: a normal item with 0x80
+	made := func(tid int32, n int32) int { // give leaves items for gs to make
+		i := g.give(tid, n)
+		b.inv[invNormal].slots[i] = s.makeItem(&uproto.RoleItem{Id: tid, TotalCount: n, MaxCount: n})
+		return i
+	}
+	idx := made(tid, 100)
+	n := count(p, tid)
+	for range 50 {
+		s.pkDrop(p, k.RoleID)
+	}
+	if count(p, tid) != n {
+		t.Fatal("a peaceful player dropped something")
+	}
+	p.info.Detail.PkValue = 5 * pkPoint
+	for range 60 {
+		s.pkDrop(p, 1<<60)    // a monster
+		s.pkDrop(p, p.RoleID) // itself
+	}
+	if count(p, tid) != n {
+		t.Fatal("dropped without a killer")
+	}
+	for i := 0; i < 100 && count(p, tid) == n; i++ {
+		s.pkDrop(p, k.RoleID)
+	}
+	if left := count(p, tid); left != n-int64(float32(n)*0.1+1) {
+		t.Fatalf("%d of %d left", left, n)
+	}
+	waitFor(t, "the killer picks it up", func() bool { return count(k, tid) == n-count(p, tid) })
+	b.mu.Lock()
+	b.inv[invNormal].slots[idx].proc |= procBind2
+	n = b.itemCount(tid)
+	b.mu.Unlock()
+	for range 60 {
+		s.pkDrop(p, k.RoleID)
+	}
+	if count(p, tid) != n {
+		t.Fatal("a bound item dropped")
+	}
+
+	p.info.Detail.PkValue = 0
+	made(islandItem, 101)
+	s.world.move(p, 9, 5, 0, 5, 0)
+	s.world.move(k, 9, 5, 0, 5, 0)
+	s.pkDrop(p, k.RoleID) // 5 levels above: 10 %
+	if left := count(p, islandItem); left != 101-11 {
+		t.Fatalf("island: %d left of 101", left)
+	}
+	waitFor(t, "the killer has it", func() bool { return count(k, islandItem) == 11 })
 }

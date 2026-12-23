@@ -2,6 +2,8 @@ package gogs
 
 import (
 	"log"
+	"math"
+	"math/rand"
 	"sync"
 	"time"
 
@@ -129,6 +131,108 @@ func (s *Server) pkKilled(p *Player, killer int64) {
 	if err := s.ctrl.send(uproto.TypeAddEnemy, &uproto.AddEnemy{SrcRoleid: p.RoleID, DstRoleid: killer}); err != nil {
 		log.Printf("gogs: enemy %d of role %d: %v", killer, p.RoleID, err)
 	}
+}
+
+// ---- what a killed player loses
+
+const (
+	dropTypeDeath = 4     // player_drop_item
+	islandItem    = 0x688 // WorldExtraDropItemOnDeath
+	islandWorld   = 0x11
+)
+
+// pkDrop: a player killed by another one drops something for the killer:
+// PlayerImpl::DropItemOnDeath (with a PK value: a tenth of one stack of a
+// random backpack, unbound and of a kind that may drop) and
+// WorldExtraDropItemOnDeath (purgatory island and world 17: item 1672, by the
+// levels of the two).
+func (s *Server) pkDrop(p *Player, killer int64) {
+	k := s.world.Get(killer)
+	if k == nil || k == p {
+		return
+	}
+	b := s.bagOf(p)
+	may := func(it *invItem) bool { return it != nil && it.count > 0 && it.proc&procBind2 == 0 }
+	if pkValue(s.detailOf(p).PkValue) > 0 {
+		loc := uint8(rand.Intn(3))
+		b.mu.Lock()
+		var l []int
+		for i, it := range b.inv[loc].slots {
+			if may(it) && it.proc&procDeathDrop != 0 {
+				l = append(l, i)
+			}
+		}
+		b.mu.Unlock()
+		if len(l) > 0 {
+			i := l[rand.Intn(len(l))]
+			s.pkDropItem(p, killer, loc, i, func(n int64) int64 { return int64(float32(n)*0.1 + 1) })
+		}
+	}
+	world := s.mapTid(s.world.snap(p).WorldTid)
+	if world != 9 && world != 0x34 && world != 0x35 && world != islandWorld {
+		return
+	}
+	part, d := float32(0), int(k.Level)-int(p.Level)
+	switch {
+	case d < -100 || d >= 20:
+	case d < -10:
+		part = 0.2
+	case d < 0:
+		part = 0.15
+	case d < 10:
+		part = 0.1
+	default:
+		part = 0.05
+	}
+	b.mu.Lock()
+	left := int64(math.Ceil(float64(float32(b.itemCount(islandItem)) * part)))
+	slots := len(b.inv[invNormal].slots)
+	b.mu.Unlock()
+	for i := 0; i < slots && left > 0; i++ {
+		b.mu.Lock()
+		it := b.inv[invNormal].slots[i]
+		ok := may(it) && it.tid == islandItem
+		b.mu.Unlock()
+		if ok {
+			left -= s.pkDropItem(p, killer, invNormal, i, func(n int64) int64 { return min(n, left) })
+		}
+	}
+}
+
+// pkDropItem is PlayerImpl::ItemDropOnDeath: how many of a slot go to the
+// ground.
+func (s *Server) pkDropItem(p *Player, killer int64, loc uint8, idx int, count func(have int64) int64) int64 {
+	b := s.bagOf(p)
+	b.mu.Lock()
+	it := b.inv[loc].slots[idx]
+	if it == nil {
+		b.mu.Unlock()
+		return 0
+	}
+	n := min(count(it.count), it.count)
+	out := it.clone()
+	out.count, out.mall = n, 0
+	it.count -= n
+	it.mall = min(it.mall, it.count)
+	if it.count == 0 {
+		b.inv[loc].slots[idx] = nil
+	}
+	b.dirty = true
+	b.mu.Unlock()
+	s.invSend(p, newPkt(s2cDropItem).u8(loc).u16(uint16(idx)).u16(uint16(n)).i32(out.tid).u8(dropTypeDeath).i64(0))
+	m := &matter{owner: killer, item: out, loc: loc, delay: time.Second}
+	v := s.world.snap(p)
+	m.world, m.x, m.y, m.z = v.WorldTid, v.X, v.Y, v.Z
+	if t := s.tmpl(out.tid); t != nil {
+		m.quality = uint8(t.qual)
+		if t.qual >= 2 && t.qual <= 5 {
+			m.delay = max(time.Duration(s.bags.pick[min(t.qual, 4)-2])*time.Second, time.Second)
+		}
+	}
+	s.addMatter(m)
+	log.Printf("gogs: role %d killed by %d drops %d of item %d", p.RoleID, killer, n, out.tid)
+	s.count("pk.drop")
+	return n
 }
 
 func (s *Server) pkSave(p *Player, v *roleData) {

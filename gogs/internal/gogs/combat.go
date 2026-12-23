@@ -743,7 +743,8 @@ func (s *Server) playerDie(id, killer int64) {
 	}
 	s.sendCmd(p, "self_info_00", s.selfInfo00(p))
 	s.pkKilled(p, killer) // pvp.go
-	s.instPlayerDied(p)   // instance.go
+	s.pkDrop(p, killer)
+	s.instPlayerDied(p) // instance.go
 	if killer != 0 {
 		s.instPlayerEvent(v.WorldTid, id, 0, killer) // commander.go
 		s.scriptKill(killer, id)                     // mobscript.go

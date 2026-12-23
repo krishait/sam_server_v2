@@ -64,6 +64,7 @@ const (
 
 	procBind1      = 0x08
 	procBind2      = 0x10
+	procDeathDrop  = 0x80 // Item::IsDropOnDeath
 	procNoDestroy  = 0x20
 	procNoTrade100 = 0x100
 	procNeedInit   = 0x20000000
@@ -248,6 +249,7 @@ type bagTable struct {
 	elOK  bool
 	reqE  [20]uint32 // SPECIAL_ID_CONFIG effect_require_enhance_lvl
 	reqG  [20]uint32 // effect_require_gem_lvl
+	pick  [3]int32   // green, blue, rare_drop_show_time: GetPickUpDelaySec
 	dtEq  int        // EQUIPMENT_ESSENCE
 	dtGem int        // GEM_ESSENCE
 	once  sync.Once
@@ -278,6 +280,9 @@ func (s *Server) bagInit() {
 					t.reqE[i] = binary.LittleEndian.Uint32(r.Raw[488+4*i:])
 					t.reqG[i] = binary.LittleEndian.Uint32(r.Raw[408+4*i:])
 				}
+			}
+			for i := range t.pick {
+				t.pick[i] = int32(le32(r.Raw, 88+4*i))
 			}
 			return false // the first record, as the gs data has one
 		})
