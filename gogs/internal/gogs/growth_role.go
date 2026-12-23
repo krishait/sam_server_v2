@@ -328,6 +328,7 @@ func (s *Server) growBag(p *Player, b *playerBag, a *growAns) {
 // the bags.
 func (s *Server) growOwnParts(p *Player, a *growAns) {
 	a.skills = s.leagueTake(p, &a.before, &a.after) || a.skills // league.go
+	a.skills = s.profTake(p, &a.before, &a.after) || a.skills   // prof.go
 	x, y := &a.before.Detail, &a.after.Detail
 	for _, k := range a.packets { // ReceiveExp: skillhost gives it, with the level up and the packets
 		if len(k.data) >= 12 && binary.LittleEndian.Uint16(k.data) == s2cReceiveExp && s.combat != nil && s.combat.link.up() {
@@ -990,7 +991,7 @@ var growCommands = map[string]uint32{
 	"player_unlock_skin": 0, "player_switch_skin": 0, "player_unlock_effect_lvl": 0, "player_switch_effect_lvl": 0, "chat_skin": 0, "chat_skin_use_item": 0, "use_chat_skin": 0,
 	"accept_activity_award": 0, "pay_activity_award": 0, "clear_open_server_activity": 0, "pay_buy_back_activity": 0, "clear_buy_back_activity": 0, "vip_award_gift": 0,
 	"instance_wipeout": 0, "open_tower": 0, "buy_challenge_tower_count": 0, "buy_return_honor": 0,
-	"get_sacrifice_data": 0, "sacrifice": 0, "charge_pvpladder_count": 0, "gain_compensate_exp": 0, "get_league_skill_item_info": 0, "gain_league_skill_item": 0, "get_camp_info": 0, "get_camp_reward": 0, "blood_wipeout": 0, "wipeout_week_task": 0, "use_gift_card": 0, "bind_spread_code": 0, "bind_partner": 0, "release_sacrifice_help_info": 0, "player_share": 0, "pay_arena_ticket": 0, "reset_arena_record": 0,
+	"get_sacrifice_data": 0, "sacrifice": 0, "charge_pvpladder_count": 0, "gain_compensate_exp": 0, "get_league_skill_item_info": 0, "gain_league_skill_item": 0, "get_camp_info": 0, "get_camp_reward": 0, "blood_wipeout": 0, "wipeout_week_task": 0, "use_gift_card": 0, "bind_spread_code": 0, "bind_partner": 0, "release_sacrifice_help_info": 0, "player_share": 0, "switch_prof": 0, "pay_arena_ticket": 0, "reset_arena_record": 0,
 	"player_set_force_attack": 0, "reset_pkvalue": 0, "pay_add_vital": 0, "clear_fatigue": 0, "query_lucky_draw_data": 0, "lucky_draw": 0, "query_fight_value": 0,
 }
 

@@ -104,6 +104,21 @@ func (s *Server) rewardTail(p *Player, w *skillW) {
 }
 
 // rewardSave puts level, exp and stored exp into the PutRole value.
+// syncRoleData is PlayerImpl::SendSyncRoleData.
+func (s *Server) syncRoleData(p *Player) {
+	at := s.world.snap(p)
+	m := &uproto.SyncRoleData{Roleid: p.RoleID, Prof: at.Prof, Level: at.Level, WorldTid: s.mapTid(at.WorldTid), WorldType: 1,
+		ExtraInfo: []byte{p.Gender}}
+	if p.info != nil {
+		d := s.detailOf(p)
+		m.Branch, m.Contribution, m.ContributionTotal = d.Branch, d.LeagueContribution, d.LeagueContributionTotal
+	}
+	if v, _ := s.vipOf(p); v > 0 {
+		m.VipLevel = uint8(v)
+	}
+	_ = s.ctrl.send(uproto.TypeSyncRoleData, m)
+}
+
 func (s *Server) rewardSave(p *Player, v *roleData) {
 	v.Detail.Level, v.Detail.Exp = p.Level, p.Exp
 	v.Detail.StoreExp = s.storeExp(p)
@@ -179,13 +194,7 @@ func (s *Server) onExp(r *skillR) {
 	es.mu.Lock()
 	es.diff[role] = true
 	es.mu.Unlock()
-	m := &uproto.SyncRoleData{Roleid: role, Prof: p.Prof, Level: level, WorldTid: s.mapTid(s.world.snap(p).WorldTid), WorldType: 1,
-		ExtraInfo: []byte{p.Gender}}
-	if p.info != nil {
-		d := &p.info.Detail
-		m.Branch, m.Contribution, m.ContributionTotal = d.Branch, d.LeagueContribution, d.LeagueContributionTotal
-	}
-	_ = s.ctrl.send(uproto.TypeSyncRoleData, m)
+	s.syncRoleData(p)
 	s.growSoon(p) // growth_role.go: RefreshFightValue, what the level opens
 	log.Printf("gogs: role %d level up to %d", role, level)
 	s.count("reward.level_up")

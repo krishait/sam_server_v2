@@ -206,6 +206,7 @@ func (h *Handler) onPutRole(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, e
 		}
 		rb.Const0 = 1
 		rb.LastLoginTime = h.Now()
+		rb.Gender = req.Value.Gender // another profession may bring another one
 		if req.Value.RandomName != 0 {
 			rb.RandomName = int8(req.Value.RandomName)
 		}

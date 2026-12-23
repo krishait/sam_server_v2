@@ -450,7 +450,8 @@ bool initGs() {
   hook("_Z18AutoBroadcastCSMsgP5WorldP5SlicePKvmRK7Vector3f", (void*)onBroadcastNear);
   for (const char* n : {"_ZN16PlayerDispatcher12enter_regionEv", "_ZN9PhaseCtrl10InitializeEP10PlayerImpl",
                         "_ZN17PlayerEventRegion10OnEnterMapEP10ActiveImpl", "_ZN14ServantManager16OnPlayerEnterMapEP10PlayerImpl",
-                        "_ZN13TaskInterface21GS_OnPlayerEnterWorldEv", "_ZN13TaskInterface16GS_AfterLoadDataEv"}) silence((uintptr_t)sym<void*>(n), n);
+                        "_ZN13TaskInterface21GS_OnPlayerEnterWorldEv", "_ZN13TaskInterface16GS_AfterLoadDataEv",
+                        "_ZN10PlayerImpl12PlayerLogoutEi"}) silence((uintptr_t)sym<void*>(n), n);
   g_noRegions = calloc(1, 256);
   sym<void (*)(void*)>("_ZN11UERegionSetC1Ev")(g_noRegions);
   hook("_ZN11UERegionMan14GetUERegionSetEv", (void*)regionSet);
@@ -898,7 +899,10 @@ void run(uint32_t seq, In in, OutBuf& o) {
     if (kind == 0 && len >= 2) {
       uint16_t id;
       memcpy(&id, d, 2);
+      // switch_prof wants an open world; gogs has looked at that
+      if (id == 197) at<int>(g->world, 0x74) = 1;
       result = sym<int (*)(void*, int, const void*, size_t)>("_ZN10PlayerImpl14CommandHandlerEiPKvm")(g->imp, id, d, len);
+      if (id == 197) at<int>(g->world, 0x74) = 2;
     } else if (kind == 1) {
       result = runCall(*g, In{d, d + len});
     }

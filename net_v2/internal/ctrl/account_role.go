@@ -1635,6 +1635,9 @@ func (s *Server) handleSyncRoleData(body []byte) {
 		o.Prof = msg.Prof
 		o.Level = msg.Level
 		o.VipLevel = msg.VipLevel
+		if len(msg.ExtraInfo) > 0 { // {u8 gender, u16 ...}; may change with the profession
+			o.Gender = msg.ExtraInfo[0]
+		}
 		name = bytes.Clone(o.Name)
 		gender = o.Gender
 	}
@@ -1642,6 +1645,9 @@ func (s *Server) handleSyncRoleData(body []byte) {
 		c.Info.Prof = msg.Prof
 		c.Info.Branch = msg.Branch
 		c.Info.Level = msg.Level
+		if len(msg.ExtraInfo) > 0 {
+			c.Info.Gender = msg.ExtraInfo[0]
+		}
 		c.Info.WorldTid = msg.WorldTid
 		c.Info.LeagueContribution = msg.Contribution
 		c.Info.LeagueContributionTotal = msg.ContributionTotal
