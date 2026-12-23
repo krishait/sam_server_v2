@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -70,6 +72,7 @@ func TestLadderEndToEnd(t *testing.T) {
 	line, enter := startTestLine(t, st, func(cfg *Config) {
 		cfg.GSConf, cfg.GSDataRoot, cfg.GSExtConf, cfg.SkillHost, cfg.GrowthHost = conf, data, os.Getenv("GOGS_GS_EXT"), addr, gh
 	})
+	var sealed atomic.Bool
 	awards := make(chan gsproto.Obj, 4)
 	testOnS2C = func(m *gsproto.Msg) {
 		if m == nil {
@@ -77,6 +80,9 @@ func TestLadderEndToEnd(t *testing.T) {
 		}
 		if trace {
 			t.Logf("%s %.200s", m.Name, fmt.Sprint(m.Fields))
+		}
+		if v := fmt.Sprint(m.Fields); m.Name == "object_buff_notify" && strings.Contains(v, "{buff 176} {level 1} {persistTime 9") {
+			sealed.Store(true) // buffs last: ActiveImpl +0x137c is 1
 		}
 		if m.Name == "pvpladder_challenge_award" {
 			awards <- m.Fields
@@ -149,6 +155,9 @@ func TestLadderEndToEnd(t *testing.T) {
 	}
 	if won, rank := result(); won != 0 || rank != 1 {
 		t.Fatalf("won %d, rank %d", won, rank)
+	}
+	if !sealed.Load() {
+		t.Fatal("not sealed before the start")
 	}
 	home := func() {
 		t.Helper()
