@@ -191,30 +191,7 @@ func (g *growBench) more(check func(what string)) {
 		}
 	})
 	step("mount equipment", func() {
-		var mount *gamedata.Record
-		for _, r := range g.each("MOUNT_CONFIG") {
-			if i32of(r, 48) > 0 && i32of(r, 68) == 0 && i32of(r, 104) == 0 && i32of(r, 108) == 0 && i32of(r, 124) == 0 && i32of(r, 148) > 0 && g.s.tmpl(i32of(r, 48)) != nil {
-				mount = r
-				break
-			}
-		}
-		id := int32(mount.ID)
-		need := []*gamedata.Record{mount}
-		for o := 148; o < 308; o += 8 {
-			need = append(need, g.conf("MOUNT_STAGE_CONFIG", i32of(mount, o)))
-		}
-		for i := range 4000 {
-			if i%40 == 0 {
-				g.clear()
-				g.giveAll(need...)
-			}
-			if i == 0 {
-				g.quiet("mount_unlock", id)
-			}
-			if a := g.quiet("mount_train", id) + g.quiet("mount_upgrade", id); strings.Count(a, "error_message") == 2 && strings.Contains(a, "message 115") {
-				break // the top stage with every star
-			}
-		}
+		id := g.topMount()
 		g.clear()
 		for _, r := range g.each("MOUNT_EQUIP_ESSENCE") {
 			if i32of(r, 60) > 0 {
@@ -1058,4 +1035,95 @@ func TestGrowCompensate(t *testing.T) {
 	if l := g.quiet("gain_compensate_exp", uint8(2)); !strings.HasSuffix(l, ": []") {
 		t.Errorf("taken twice: %s", l)
 	}
+}
+
+// TestGrowRest: the steps that need a long way before them: the training of
+// equipment up to the next advance, the effect level by the sum of
+// enhancements and gems, the mount crests by the thousand and their upgrade.
+func TestGrowRest(t *testing.T) {
+	s, got := growServer(t)
+	p := growPlayer(s, 1041, 150)
+	p.info.Bag.NormalCapacity, p.info.Bag.EquipCapacity, p.info.Bag.ServantCapacity = 200, 200, 200
+	g := &growBench{t, s, p, got, nil}
+	s.bags.out = func(p *Player, pkt []byte) {
+		m := s.spec.Decode(gsproto.S2C, pkt)
+		if !strings.HasPrefix(m.Name, "self_item") {
+			*got = append(*got, fmt.Sprintf("%s%.150v", m.Name, fmt.Sprint(m.Fields)))
+		}
+	}
+	s.growEnter(p)
+	b := s.bagOf(p)
+	b.mu.Lock()
+	b.money = 1 << 40
+	b.mu.Unlock()
+	weapon := g.weapon()
+
+	was, done := g.fight(), false
+	for i := 0; i < 400 && !done; i++ {
+		if i%50 == 0 {
+			g.clear()
+			g.giveAll(g.each("EQUIP_TRAIN_CONFIG")...)
+		}
+		if a := g.quiet("equip_train", uint8(3), uint16(0), weapon); i < 3 || i > 395 {
+			t.Log(a)
+		} else if !strings.Contains(a, "error_message") {
+			continue
+		}
+		a := g.quiet("equip_advance", uint8(3), uint16(0), weapon)
+		if done = !strings.Contains(a, "error_message"); done || i < 3 {
+			t.Log(i, a)
+		}
+	}
+	if !done || g.fight() <= was {
+		t.Errorf("equipment not advanced, fight %d -> %d", was, g.fight())
+	}
+
+	// the crests: 2000 at once (crest2000 of gsext), then the crest on the mount goes up
+	id := g.topMount()
+	crest := g.rec("MOUNT_EQUIP_ESSENCE", func(r *gamedata.Record) bool {
+		return i32of(r, 12) == 1 && i32of(r, 56) > 0 && i32of(r, 60) == 0 && i32of(r, 24) <= int32(p.Level)
+	})
+	g.clear()
+	i := g.give(int32(crest.ID), 1)
+	g.cmd("mount_equip_op", id, uint8(g.loc(int32(crest.ID))), uint16(i), int32(0))
+	i = g.give(int32(crest.ID), 2100)
+	l := make([]uint16, 2000)
+	for k := range l {
+		l[k] = uint16(i)
+	}
+	g.cmd("mount_equip_empower", uint8(g.loc(int32(crest.ID))), int32(len(l)), l)
+	was = g.fight()
+	g.cmd("mount_equip_upgrade", id, int32(0))
+	if g.fight() <= was {
+		t.Errorf("crest not upgraded, fight %d -> %d", was, g.fight())
+	}
+}
+
+// topMount: a mount at the top stage, every slot for equipment is open.
+func (g *growBench) topMount() int32 {
+	var mount *gamedata.Record
+	for _, r := range g.each("MOUNT_CONFIG") {
+		if i32of(r, 48) > 0 && i32of(r, 68) == 0 && i32of(r, 104) == 0 && i32of(r, 108) == 0 && i32of(r, 124) == 0 && i32of(r, 148) > 0 && g.s.tmpl(i32of(r, 48)) != nil {
+			mount = r
+			break
+		}
+	}
+	id := int32(mount.ID)
+	need := []*gamedata.Record{mount}
+	for o := 148; o < 308; o += 8 {
+		need = append(need, g.conf("MOUNT_STAGE_CONFIG", i32of(mount, o)))
+	}
+	for i := range 4000 {
+		if i%40 == 0 {
+			g.clear()
+			g.giveAll(need...)
+		}
+		if i == 0 {
+			g.quiet("mount_unlock", id)
+		}
+		if a := g.quiet("mount_train", id) + g.quiet("mount_upgrade", id); strings.Count(a, "error_message") == 2 && strings.Contains(a, "message 115") {
+			break // the top stage with every star
+		}
+	}
+	return id
 }

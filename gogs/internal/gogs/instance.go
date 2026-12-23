@@ -438,6 +438,9 @@ func (s *Server) instCheck(p *Player, t *instTempl, enter bool) int32 {
 			return errInstItem
 		}
 	}
+	if !s.towerTriesLeft(p, t) { // tower.go
+		return errTowerTries
+	}
 	if t.vital > 0 && !enter && !s.vitalEnough(p, t.vital) {
 		return errInstVital
 	}
@@ -713,6 +716,7 @@ func (s *Server) instFirstEnter(p *Player, inst *instWorld) int32 {
 		go s.instGiveTasks(p, t.firstTask, t.autoTask)
 	}
 	s.vitalSpend(p, t.vital)
+	s.towerTry(p, t) // tower.go
 	s.count("instance.first_enter")
 	return 0
 }
@@ -1114,6 +1118,7 @@ func (s *Server) instNoRevive(role int64) bool {
 // switch to this line (instance in and out): no DB round trip.
 func (s *Server) instStashHandoff(p *Player) {
 	v := s.roleValue(p, true)
+	v.Detail.UpdateTime = int32(time.Now().Unix()) // as saved: the time away is counted from it
 	st := s.instSt()
 	st.mu.Lock()
 	st.handoff[p.RoleID] = instHandoff{v: &v, at: time.Now()}

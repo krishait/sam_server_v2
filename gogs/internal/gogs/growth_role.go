@@ -59,6 +59,8 @@ type growProp struct {
 type growTable struct {
 	mu sync.Mutex
 	m  map[int64]*growRole
+
+	tower map[int64]time.Time // tower.go: until when the exp of the floors was given
 }
 
 // growOwn are the parts of RoleDetail gogs keeps by itself.
@@ -804,6 +806,7 @@ func (s *Server) growTicker() {
 			case <-t.C:
 			}
 			for _, p := range s.world.all() {
+				s.towerBeat(p) // tower.go
 				if p.RoleID%60 == n%60 {
 					s.growCall(p, "heartbeat", growStep{})
 				}
@@ -966,10 +969,10 @@ var growCommands = map[string]uint32{
 	"horcrux_unlock": 0, "horcrux_train": 0, "horcrux_upgrade": 0, "player_horcrux": 0, "soul_lattice_unlock": 0, "soul_lattice_upgrade": 0, "soul_lattice_baptize": 0,
 	"refine_servant": 0, "player_feed_servant": 0, "player_change_servant_shape": 0, "player_summon_servant": 0, "player_unlock_summon_location": 0, "player_upgrade_servant": 0, "active_servant_skill": 0, "servant_equip_op": 0, "servant_equip_decompose": 0,
 	"military_rank_upgrade": 0, "military_rank_advance": 0, "military_rank_unlock_medal": 0, "inlay_medal": 0, "unload_medal": 0, "upgrade_medal": 0, "decompose_medal": 0, "select_title": 0, "view_title": 0,
-	"activate_rune_skill": 0, "switch_branch": 0, "switch_blood_skill": 0, "blood_perfusion_op": 0, "awake_info": 0, "awake_lucky": 0, "awake_star": 0, "awake_advance": 0, "general_growth_op": 0, "use_item_with_arg": 0,
+	"activate_rune_skill": 0, "switch_branch": 0, "switch_blood_skill": 0, "blood_perfusion_op": 0, "awake_info": 0, "awake_lucky": 0, "awake_star": 0, "awake_advance": 0, "general_growth_op": 0,
 	"player_unlock_skin": 0, "player_switch_skin": 0, "player_unlock_effect_lvl": 0, "player_switch_effect_lvl": 0, "chat_skin": 0, "chat_skin_use_item": 0, "use_chat_skin": 0,
 	"accept_activity_award": 0, "pay_activity_award": 0, "clear_open_server_activity": 0, "pay_buy_back_activity": 0, "clear_buy_back_activity": 0, "vip_award_gift": 0,
-	"instance_wipeout": 0, "buy_challenge_tower_count": 0, "buy_return_honor": 0,
+	"instance_wipeout": 0, "open_tower": 0, "buy_challenge_tower_count": 0, "buy_return_honor": 0,
 	"get_sacrifice_data": 0, "sacrifice": 0, "charge_pvpladder_count": 0, "gain_compensate_exp": 0, "get_league_skill_item_info": 0, "get_camp_info": 0, "get_camp_reward": 0, "blood_wipeout": 0, "wipeout_week_task": 0, "pay_arena_ticket": 0, "reset_arena_record": 0,
 	"player_set_force_attack": 0, "reset_pkvalue": 0, "pay_add_vital": 0, "clear_fatigue": 0, "query_lucky_draw_data": 0, "lucky_draw": 0, "query_fight_value": 0,
 }

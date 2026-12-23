@@ -3,6 +3,8 @@
 // math) run from the original machine code. Only functions that touch the
 // arguments they are given (no gs runtime state) may be called.
 #include "gsimage.h"
+
+#include "gspatch.h"
 #include <elf.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -126,6 +128,7 @@ bool gsimage_load(const char* path, std::string* err, bool (*libs)(std::string* 
     }
   }
   }
+  gspatch_apply(path);
   for (auto& p : ph) {
     if (p.p_type != PT_LOAD || !(p.p_flags & PF_X)) continue;
     uintptr_t start = p.p_vaddr & ~(uintptr_t)(pg - 1);

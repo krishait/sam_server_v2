@@ -663,6 +663,9 @@ void beat(void* imp) {
 //   6 {i32 cash}: spent cash or bind cash in gogs (PlayerActivityAward::OnCostCash)
 //   7 {i32 activity, i32 index, i32 time}: bought an activity on the site
 //     (player_pay_activity_notify)
+//   8 {i32 mode, i32 floor, i32 secs}: a floor of the endless illusion passed
+//   9 {}: a try of its hard mode used
+//   10 {i32 pack}: 1 when the general growth pack is active for good
 int32_t runCall(Gamer& g, In in) {
   void* vital = (char*)g.imp + kVitalOff;
   uint8_t which = in.get<uint8_t>();
@@ -690,7 +693,21 @@ int32_t runCall(Gamer& g, In in) {
     std::string fnName = name.substr(p + std::to_string(skip).size(), skip);
     return fnName.compare(0, 3, "Has") == 0 || fnName.compare(0, 2, "Is") == 0 || fnName.compare(0, 5, "Check") == 0 ? (r & 0xff) != 0 : r;
   }
+  if (which == 9) {
+    sym<void (*)(void*, void*)>("_ZN11PlayerTower17DecChallengeTimesEP10PlayerImpl")(sym<void* (*)(void*)>("_ZN10PlayerImpl5TowerEv")(g.imp), g.imp);
+    return 0;
+  }
   int n = in.get<int32_t>();
+  if (which == 8) {
+    int layer = in.get<int32_t>(), secs = in.get<int32_t>();
+    if (in.bad) return -1;
+    sym<void (*)(void*, void*, int, int, int)>("_ZN11PlayerTower7AddTimeEP10PlayerImpliii")(sym<void* (*)(void*)>("_ZN10PlayerImpl5TowerEv")(g.imp), g.imp, n, layer, secs);
+    return 0;
+  }
+  if (which == 10 && !in.bad) {
+    void* gg = sym<void* (*)(void*)>("_ZN10PlayerImpl13GeneralGrowthEv")(g.imp);
+    return (sym<int (*)(void*, int)>("_ZN19PlayerGeneralGrowth16IsActivedForeverEi")(gg, n) & 0xff) != 0;
+  }
   if (which == 4 && !in.bad) {
     sym<void (*)(void*, void*, int)>("_ZN8PlayerPK12OnKillPlayerEP10PlayerImpli")(pk, g.imp, n);
     return 0;

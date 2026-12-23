@@ -177,6 +177,7 @@ func (s *Server) instGrade(inst *instWorld) {
 		if inst.t.typ == instTypeMaze {
 			s.mazeWon(in.p) // maze.go
 		}
+		s.towerWon(in.p, inst.t, in.used) // tower.go
 	}
 	if won {
 		s.count("instance.graded")

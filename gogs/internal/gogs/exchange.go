@@ -24,7 +24,7 @@ package gogs
 //     item_count, is_bind), SetLongCoolDown(key, type, now) (set_long_cooldown),
 //     OnTaskExchange.
 // The bind cash price is taken from bind cash and then cash (cash.go).
-// Not here (refused with gs's code instead): store exp, tower layers, equipment as a cost (gs gives back advance materials).
+// Not here (refused with gs's code instead): store exp, equipment as a cost (gs gives back advance materials).
 // The item is made in skillhost (quest event 12: DeliverItem + OnTaskExchange),
 // so the role's quests must be loaded.
 
@@ -440,7 +440,7 @@ func (s *Server) exchangeItem(p *Player, storeID, id int32) int32 {
 	if recInt(c, "cost_store_exp") > 0 {
 		return exchStoreExp
 	}
-	if recInt(c, "tower_layer") != 0 {
+	if l := int32(recInt(c, "tower_layer")); l != 0 && towerTime(s.detailOf(p).TowerData, towerModeHard, l) == 0 {
 		return exchTower
 	}
 	for _, k := range costs {
