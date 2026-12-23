@@ -491,7 +491,15 @@ func (s *Server) persistLeagueImmUpdate(roleID int64, uclientSID uint32, li upro
 	return res.Retcode
 }
 
-func (s *Server) syncRoleLeagueToGS(roleID, leagueID int64, caste, level uint8) {
+// Param of LeagueSync: how the role came to it. The line takes a part of the
+// contribution (LEAGUE_CONFIG *_leave_cost_reputation) for 1 and 2.
+const (
+	leagueSyncExpelled uint32 = 1 // or the guild is gone
+	leagueSyncWithdrew uint32 = 2
+	leagueSyncLogin    uint32 = 4 // LeagueManager::correctRoleLeague
+)
+
+func (s *Server) syncRoleLeagueToGS(roleID, leagueID int64, caste, level uint8, param ...uint32) {
 	online, ok := s.roles.GetOnline(roleID)
 	if !ok || online.LineID <= 0 {
 		return
@@ -501,6 +509,7 @@ func (s *Server) syncRoleLeagueToGS(roleID, leagueID int64, caste, level uint8) 
 		LeagueId:    leagueID,
 		Rank:        caste,
 		LeagueLevel: level,
+		Param:       append(param, 0)[0],
 	})
 }
 
@@ -637,6 +646,10 @@ func (s *Server) onRoleLeagueOnline(roleID int64) {
 	s.onExtRoleOnline(roleID) // managers_ext.go (spread)
 	li, idx, ok := s.resolveRoleLeague(roleID)
 	if !ok {
+		if s.outOfLeague(roleID) {
+			s.roles.SetLeague(roleID, 0, 0)
+			s.syncRoleLeagueToGS(roleID, 0, 0, 0, leagueSyncLogin)
+		}
 		return
 	}
 	li.Members[idx].Status = 1
@@ -651,7 +664,23 @@ func (s *Server) onRoleLeagueOnline(roleID int64) {
 	}
 	s.leagues.Put(li)
 	s.roles.SetLeague(roleID, li.LeagueId, li.Members[idx].Caste)
-	s.syncRoleLeagueToGS(roleID, li.LeagueId, li.Members[idx].Caste, uint8(li.Level))
+	s.syncRoleLeagueToGS(roleID, li.LeagueId, li.Members[idx].Caste, uint8(li.Level), leagueSyncLogin)
+}
+
+// outOfLeague: the role is in no guild for sure (its guild may be not loaded).
+func (s *Server) outOfLeague(roleID int64) bool {
+	if s.cfg.CentralCS || s.leagues.LeagueIDForRole(roleID) > 0 {
+		return false
+	}
+	c := s.ensureCachedRole(roleID)
+	if c == nil {
+		return false
+	}
+	if c.Info.LeagueId <= 0 {
+		return true
+	}
+	_, there := s.leagues.Get(c.Info.LeagueId)
+	return there // the guild does not know the role
 }
 
 func (s *Server) onRoleLeagueOffline(roleID int64) {
@@ -1335,6 +1364,42 @@ func (s *Server) handleAgreeJoinLeague(p *PeerConn, body []byte) {
 	_ = p.SendProto(uproto.TypeAgreeJoinLeagueRe, re)
 }
 
+// deleteLeague is LeagueManager::DeleteLeagueToDB, DBDeleteLeague::DoResponse
+// and League::ClearMemInfo.
+func (s *Server) deleteLeague(li uproto.LeagueInfo, param uint32) uint32 {
+	resBytes, err := s.db.CallRPCSync(uproto.TypeDBDeleteLeague, &uproto.DBDeleteLeagueReq{LeagueId: li.LeagueId}, 10*time.Second)
+	if err != nil {
+		return uint32(uproto.ErrCommunication)
+	}
+	var dbRes uproto.DBDeleteLeagueRes
+	if decodeProto(resBytes, &dbRes) != nil || dbRes.Retcode != uint32(uproto.ErrSuccess) {
+		return uint32(uproto.ErrDBUnknown)
+	}
+	s.leagues.Delete(li.LeagueId)
+	if s.tops != nil {
+		s.tops.OnDeleteLeague(li.LeagueId)
+	}
+	for i := range li.Members {
+		s.roles.SetLeague(li.Members[i].Roleid, 0, 0)
+		s.syncRoleLeagueToGS(li.Members[i].Roleid, 0, 0, 0, param)
+	}
+	return uint32(uproto.ErrSuccess)
+}
+
+// dismissDueLeagues is the part of LeagueManager::Update that deletes the
+// guilds whose seven days after DismissLeague are over.
+func (s *Server) dismissDueLeagues(now time.Time) {
+	if s.leagues == nil || s.db == nil || !s.db.Connected() {
+		return
+	}
+	for _, li := range s.leagues.SnapshotAll() {
+		if li.Status&leagueStatusDeleting == 0 || li.DismissTime <= 0 || li.DismissTime > now.Unix() {
+			continue
+		}
+		log.Printf("ctrl[league] league=%d is dismissed, ret=%d", li.LeagueId, s.deleteLeague(li, leagueSyncExpelled))
+	}
+}
+
 func (s *Server) handleWithdrawLeague(p *PeerConn, body []byte) {
 	var msg uproto.LeagueSimpleReq
 	if err := decodeProto(body, &msg); err != nil {
@@ -1356,26 +1421,11 @@ func (s *Server) handleWithdrawLeague(p *PeerConn, body []byte) {
 		return
 	}
 	if len(li.Members) == 1 {
-		resBytes, err := s.db.CallRPCSync(uproto.TypeDBDeleteLeague, &uproto.DBDeleteLeagueReq{
-			LeagueId: li.LeagueId,
-		}, 10*time.Second)
-		if err != nil {
-			re.Retcode = uint32(uproto.ErrCommunication)
+		if ret := s.deleteLeague(li, leagueSyncWithdrew); ret != uint32(uproto.ErrSuccess) {
+			re.Retcode = ret
 			_ = p.SendProto(uproto.TypeWithdrawLeagueRe, re)
 			return
 		}
-		var dbRes uproto.DBDeleteLeagueRes
-		if decodeProto(resBytes, &dbRes) != nil || dbRes.Retcode != uint32(uproto.ErrSuccess) {
-			re.Retcode = uint32(uproto.ErrDBUnknown)
-			_ = p.SendProto(uproto.TypeWithdrawLeagueRe, re)
-			return
-		}
-		s.leagues.Delete(li.LeagueId)
-		if s.tops != nil {
-			s.tops.OnDeleteLeague(li.LeagueId)
-		}
-		s.roles.SetLeague(msg.Roleid, 0, 0)
-		s.syncRoleLeagueToGS(msg.Roleid, 0, 0, 0)
 		re.Retcode = uint32(uproto.ErrSuccess)
 		_ = p.SendProto(uproto.TypeWithdrawLeagueRe, re)
 		return
@@ -1390,7 +1440,7 @@ func (s *Server) handleWithdrawLeague(p *PeerConn, body []byte) {
 			s.tops.UpdateLeagueTop(s, li)
 		}
 		s.roles.SetLeague(msg.Roleid, 0, 0)
-		s.syncRoleLeagueToGS(msg.Roleid, 0, 0, 0)
+		s.syncRoleLeagueToGS(msg.Roleid, 0, 0, 0, leagueSyncWithdrew)
 		re.Retcode = ret
 	} else {
 		re.Retcode = ret
@@ -1438,7 +1488,7 @@ func (s *Server) handleLeagueExpel(p *PeerConn, body []byte) {
 			s.tops.UpdateLeagueTop(s, li)
 		}
 		s.roles.SetLeague(msg.TargetPlayerId, 0, 0)
-		s.syncRoleLeagueToGS(msg.TargetPlayerId, 0, 0, 0)
+		s.syncRoleLeagueToGS(msg.TargetPlayerId, 0, 0, 0, leagueSyncExpelled)
 		if t, okT := s.roles.GetOnline(msg.TargetPlayerId); okT && t.GateSID != 0 {
 			_ = s.gates.SendProtoToGate(t.GateSID, uproto.TypeNotifyLeagueKickout, &uproto.LeagueSimpleReq{
 				Roleid:     t.RoleID,

@@ -280,7 +280,7 @@ void hookTask(const std::string& name) {
 }
 
 // ---- packets to the client
-struct Packet { std::vector<unsigned char> data; int to = 0; };  // to: 0 the player, 1 those around, 2 both
+struct Packet { std::vector<unsigned char> data; int to = 0; };  // to: 0 the player, 1 those around, 2 both, 9 ctrl (onCommon), 10 ctrl (onProtocol)
 std::vector<Packet> g_out;
 bool g_collect = false;
 
@@ -295,6 +295,42 @@ void onBroadcastTeam(void*, void*, const void* p, size_t n, int64_t, int64_t exc
 void onBroadcastNoTeam(void*, void*, const void* p, size_t n, int64_t, int64_t except, int) { collect(p, n, toWhom(except)); }
 void onBroadcastNear(void*, void*, const void* p, size_t n, const void*, float) { collect(p, n, 2); }
 bool onMultiSend(int, const void*, const void*, const void* p, size_t n, int64_t) {
+  return true;
+}
+// GMSV::SendCommonCommand: {i32 command, i64 a, b, i32 c, d, data} for ctrl
+// LineClientManager::DispatchProtocol: {u32 type, the message} for ctrl
+bool onProtocol(void*, int, void* proto) {
+  if (!g_collect) return true;
+  uint32_t type = (uint32_t)vcall<int>(proto, 0x28);
+  alignas(16) char os[128] = {};
+  sym<void (*)(void*)>("_ZN5UENET12OctetsStreamC1Ev")(os);
+  vcall<void*>(proto, 0, (void*)os);
+  void* oct = sym<void* (*)(void*)>("_ZN5UENET12OctetsStreamcvRNS_6OctetsEEv")(os);
+  auto* b = sym<const unsigned char* (*)(void*)>("_ZN5UENET6Octets5beginEv")(oct);
+  size_t n = sym<size_t (*)(void*)>("_ZNK5UENET6Octets4sizeEv")(oct);
+  Packet k;
+  k.to = 10;
+  k.data.assign((unsigned char*)&type, (unsigned char*)&type + 4);
+  k.data.insert(k.data.end(), b, b + n);
+  g_out.push_back(std::move(k));
+  sym<void (*)(void*)>("_ZN5UENET12OctetsStreamD1Ev")(os);
+  return true;
+}
+
+void* g_player = nullptr;  // Game::FindPlayer finds only the player of the call
+void* findPlayer(int64_t id, int* line) {
+  if (line) *line = 0;
+  return g_player && at<int64_t>(g_player, 0x40) == id ? g_player : nullptr;
+}
+
+bool onCommon(int cmd, int64_t a, int64_t b, int c, int d, const void* p, size_t n) {
+  if (!g_collect) return true;
+  Packet k;
+  k.to = 9;
+  auto put = [&](const void* v, size_t len) { k.data.insert(k.data.end(), (const unsigned char*)v, (const unsigned char*)v + len); };
+  put(&cmd, 4); put(&a, 8); put(&b, 8); put(&c, 4); put(&d, 4);
+  if (p) put(p, n);
+  g_out.push_back(std::move(k));
   return true;
 }
 // GMSV::SendAcceptChargeAwardRequest: the award for a top-up is given by the
@@ -385,16 +421,25 @@ bool initGs() {
   hook("ASSERT_FAIL", (void*)onAssert);
   hook("_ZN3Log3LogEiPKcz", (void*)onLog);
   // nothing leaves this process: GMSV (net, ctrl) and the database calls of GDB
+  auto passed = [](const std::string& n) {  // these go to ctrl through onProtocol
+    for (const char* f : {"SendUseGiftCardRequest", "SendBindSpreaderRequest", "SendBindPartner", "SendBindError"})
+      if (n.find(f) != std::string::npos) return true;
+    return false;
+  };
   for (auto& kv : gsimage_all_syms()) {
     const std::string& n = kv.first;
-    if (n.compare(0, 8, "_ZN4GMSV") == 0 && n.find("CheckCompile") == std::string::npos && n[8] > '0' && n[8] <= '9' &&
+    if (n.compare(0, 8, "_ZN4GMSV") == 0 && !passed(n) && n.find("CheckCompile") == std::string::npos && n[8] > '0' && n[8] <= '9' &&
         n.find("C1E") == std::string::npos && n.find("C2E") == std::string::npos && n.find("D1E") == std::string::npos &&
         n.find("D2E") == std::string::npos && n.find("D0E") == std::string::npos && kv.second < 0xad0000)
       silence(kv.second, n.c_str());
   }
+  hook("_ZN5UENET17LineClientManager16DispatchProtocolEiPKNS_8ProtocolE", (void*)onProtocol);
+  hook("_ZN5UENET17LineClientManager16DispatchProtocolEiRKNS_8ProtocolE", (void*)onProtocol);
+  hook("_ZN4Game10FindPlayerElRi", (void*)findPlayer);
   hook("_ZN4GMSV14SendClientDataEiliPKvm", (void*)onSendClient);
   hook("_ZN4GMSV19MultiSendClientDataEiPKSt4pairIliES3_PKvml", (void*)onMultiSend);
   hook("_ZN4GMSV19MultiSendClientDataEiPKSt4pairIliES3_PKvm", (void*)onMultiSend);
+  hook("_ZN4GMSV17SendCommonCommandEilliiPKvm", (void*)onCommon);
   hook("_ZN4GMSV28SendAcceptChargeAwardRequestE15ObjectInterfaceiiliRKSt6vectorINS_18charge_award_obj_tESaIS2_EE", (void*)onChargeAward);
 
   // no map here: gogs shows the player around and enters the region itself
@@ -669,6 +714,9 @@ void beat(void* imp) {
 //   11 {i32 all}: the packets another player looking at this one gets (messages
 //     0x20, 0x86, 0x8f, 0xca of PlayerImpl::MessageHandler); all 0: only the
 //     fight values
+//   12 {i32 param, i64 guild, u8 rank, u8 guild level}: LeagueSync of ctrl
+//     (PlayerImpl::UpdateLeagueInfo)
+//   13 {i32 result}: the answer of ctrl to gain_league_skill_item
 void lookAt(Gamer& g, bool all) {
   struct Buf {
     alignas(16) char w[256] = {};
@@ -727,6 +775,26 @@ int32_t runCall(Gamer& g, In in) {
     return 0;
   }
   int n = in.get<int32_t>();
+  if (which == 14) {  // a message of ctrl: {i32 type, the message}, as the net thread of gs takes it
+    size_t len = in.e - in.p;
+    void* p = in.bad ? nullptr : sym<void* (*)(unsigned)>("_ZN5UENET8Protocol6CreateEj")(n);
+    if (!p) return -1;
+    alignas(16) char oct[32] = {}, os[128] = {};
+    sym<void (*)(void*, const void*, size_t)>("_ZN5UENET6OctetsC1EPKvm")(oct, in.p, len);
+    sym<void (*)(void*, void*)>("_ZN5UENET12OctetsStreamC1ERKNS_6OctetsE")(os, oct);
+    vcall<void*>(p, 0x08, (void*)os);
+    g_player = g.player;
+    auto& active = at<char>(g.player, 8 + 0x46);  // Object::IsActived
+    char was = active;
+    active = 1;
+    vcall<void>(p, 0x38, (void*)nullptr, 0);
+    active = was;
+    g_player = nullptr;
+    vcall<void>(p, 0x30);
+    sym<void (*)(void*)>("_ZN5UENET12OctetsStreamD1Ev")(os);
+    sym<void (*)(void*)>("_ZN5UENET6OctetsD1Ev")(oct);
+    return 0;
+  }
   if (which == 8) {
     int layer = in.get<int32_t>(), secs = in.get<int32_t>();
     if (in.bad) return -1;
@@ -739,6 +807,17 @@ int32_t runCall(Gamer& g, In in) {
   }
   if (which == 11 && !in.bad) {
     lookAt(g, n != 0);
+    return 0;
+  }
+  if (which == 12) {
+    int64_t league = in.get<int64_t>();
+    uint8_t rank = in.get<uint8_t>(), level = in.get<uint8_t>();
+    if (in.bad) return -1;
+    vcall<void>(g.imp, 0x828, league, (int)rank, (int)level, n, 1, 0);
+    return 0;
+  }
+  if (which == 13 && !in.bad) {
+    sym<void (*)(void*, int)>("_ZN10PlayerImpl31HandleC2GGainLeagueSkillItemResEi")(g.imp, n);
     return 0;
   }
   if (which == 4 && !in.bad) {

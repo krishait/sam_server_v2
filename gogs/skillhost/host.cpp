@@ -234,6 +234,9 @@ const XID& ObjectInterface::GetSelfID() { return A->id; }
 const XID& ObjectInterface::GetID() const { return A->id; }
 int ObjectInterface::GetLevel() { return A->level(); }
 int ObjectInterface::GetProfession() { return A->prof(); }
+int ObjectInterface::GetLeagueRank() { return A->leagueRank; }
+int ObjectInterface::GetLeagueSkillLevelMax() { return A->leagueSkillMax; }
+bool ObjectInterface::IsMapOwnerLeague() { return A->leagueOwner; }
 // gs ActiveImpl::GetBranch = active_prop::Branch(): byte 2, 1 when it is not 1 or 2
 int ObjectInterface::GetBranch() { int b = A->prop[2]; return b == 1 || b == 2 ? b : 1; }
 // gs: players (profession - 1) * 2 + branch - 1, others 12
@@ -1281,6 +1284,11 @@ static void setGrow(ActiveImpl* a, In& in) {
     uint32_t v = in.get<uint32_t>();
     l.push_back({off, v});
   }
+  if (!in.bad && in.off + 3 <= in.n) {  // the guild (gogs league.go)
+    a->leagueRank = in.get<uint8_t>();
+    a->leagueSkillMax = in.get<uint8_t>();
+    a->leagueOwner = in.get<uint8_t>() != 0;
+  }
   if (in.bad) return;
   growAdd(a, -1);
   a->grow = l;
@@ -1305,6 +1313,16 @@ static void opGrowth(In& in) {
   updateProps(a);
   sendProps(a);
   sendFullProps(a);
+}
+
+// The guild of the end of a setGrow part: the passive skills ask for it while
+// they are loaded, before setGrow.
+static void peekLeague(ActiveImpl* a, In in) {
+  int n = in.get<uint16_t>();
+  if (in.bad || !in.bytes(n * 6u) || in.off + 3 > in.n) return;
+  a->leagueRank = in.get<uint8_t>();
+  a->leagueSkillMax = in.get<uint8_t>();
+  a->leagueOwner = in.get<uint8_t>() != 0;
 }
 
 static void opAddPlayer(In& in) {
@@ -1342,6 +1360,7 @@ static void opAddPlayer(In& in) {
   delActor(id);
   ActiveImpl* a = new ActiveImpl();
   a->pk = pk;
+  if (in.off + 2 <= in.n) peekLeague(a, in);
   a->id = XID(XID_PLAYER, id);
   a->world = world; a->pos = pos; setDir(a, dir);
   a->level() = level; a->prof() = prof;
@@ -1366,6 +1385,11 @@ static void opAddPlayer(In& in) {
     }
   }
   if (!loaded) a->skill.LoadInnateSkills(oi);
+  {
+    ObjectInterface quiet(a);  // InitSkillData: the passive skills take effect
+    quiet._ignore_flag = true;
+    a->skill.EventReset(quiet);
+  }
   // PlayerImpl::Load: InitSkillData, then RefreshEquipment (the skill addons
   // of the equipment go to the skills just loaded)
   if (haveEq && items_ready()) {

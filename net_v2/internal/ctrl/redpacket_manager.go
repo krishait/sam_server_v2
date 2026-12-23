@@ -2,24 +2,114 @@ package ctrl
 
 import (
 	"bytes"
+	"encoding/binary"
 	"log"
 	"math/rand/v2"
 	"sync"
 	"time"
 
+	"samnet/internal/gamedata"
 	"samnet/internal/gnet"
 	"samnet/internal/uproto"
 )
 
 const (
-	redPacketTypeWorld  uint32 = 16
-	redPacketTypeLeague uint32 = 32
+	redPacketTypeWorld  uint32 = 0x10000000 // also the upper 4 bits of an id
+	redPacketTypeLeague uint32 = 0x20000000
 
 	redPacketChannelWorld  uint8 = 1
 	redPacketChannelLeague uint8 = 4
 
 	redPacketTTLSec int64 = 24 * 3600
 )
+
+// redPacketConf is REDPACKET_CONFIG as far as ctrl looks at it (gs checks the
+// level of the player, the amount and the number).
+type redPacketConf struct {
+	hours                       int32 // exist_limit
+	prop, propValue             int32 // world: one prop for so many crystals
+	leagueProp, leaguePropValue int32
+	leagueLevel, leagueOnline   int32
+	sendDays, recvDays          int32 // days in the guild
+	refundMail                  int64
+}
+
+func (m *RedPacketManager) config() *redPacketConf {
+	m.confOnce.Do(func() {
+		el, err := m.srv.elements()
+		if err != nil {
+			return
+		}
+		eachRecord(el, "REDPACKET_CONFIG", func(r *gamedata.Record) {
+			c := &m.conf
+			c.hours = recInt(r, "exist_limit")
+			c.leagueLevel, c.leagueOnline = recInt(r, "min_league_level"), recInt(r, "league_member_online")
+			c.sendDays, c.recvDays = recInt(r, "send_min_join_days"), recInt(r, "receive_min_join_days")
+			c.refundMail = int64(recInt(r, "mail_sender"))
+			raw := r.Raw // two pairs prop_id, prop_value of the same names
+			at := func(off int) int32 { return int32(binary.LittleEndian.Uint32(raw[off:])) }
+			if len(raw) >= 0x40 {
+				c.prop, c.propValue, c.leagueProp, c.leaguePropValue = at(0x20), at(0x24), at(0x38), at(0x3c)
+			}
+		})
+	})
+	return &m.conf
+}
+
+func daysSince(sec, now int64) int32 {
+	day := func(s int64) int64 {
+		y, m, d := time.Unix(s, 0).Date()
+		return time.Date(y, m, d, 12, 0, 0, 0, time.UTC).Unix() / 86400
+	}
+	return int32(day(now) - day(sec))
+}
+
+// joinedLongEnough: the days count only once the server is open that long.
+func (m *RedPacketManager) joinedLongEnough(li *uproto.LeagueInfo, member int, days int32) bool {
+	open, ok := m.srv.serverOpenTime()
+	if days == 0 || !ok || member < 0 || member >= len(li.Members) || daysSince(open, m.nowFunc()) <= days {
+		return true
+	}
+	return daysSince(li.Members[member].LeagueJoinTime, m.nowFunc()) >= days
+}
+
+// checkSend is WorldRedPacketOp / LeagueRedPacketOp::CheckCanSend: 0 or an
+// error; the prop that may pay goes into the content.
+func (m *RedPacketManager) checkSend(c *uproto.RedPacketContent, sender *uproto.RedPacketSenderInfo) int32 {
+	conf := m.config()
+	switch c.Type {
+	case redPacketTypeWorld:
+		if c.UseProp && conf.prop != 0 {
+			c.PropId, c.PropValue = conf.prop, conf.propValue
+		}
+	case redPacketTypeLeague:
+		li, member, ok := m.srv.resolveRoleLeague(sender.Roleid)
+		if !ok {
+			return uproto.ErrRedPacketNoLeague
+		}
+		if int32(li.Level) < conf.leagueLevel {
+			return uproto.ErrRedPacketLeagueLevel
+		}
+		if !m.joinedLongEnough(&li, member, conf.sendDays) {
+			return uproto.ErrRedPacketSendJoinDays
+		}
+		var online int32
+		for i := range li.Members {
+			if _, on := m.srv.roles.GetOnline(li.Members[i].Roleid); on {
+				online++
+			}
+		}
+		if online < conf.leagueOnline {
+			return uproto.ErrRedPacketLeagueOnline
+		}
+		if c.UseProp && conf.leagueProp != 0 {
+			c.PropId, c.PropValue = conf.leagueProp, conf.leaguePropValue
+		}
+	default:
+		return uproto.ErrRedPacketType
+	}
+	return 0
+}
 
 // RedPacketManager manages world and league red packets (`3001..3014`).
 type RedPacketManager struct {
@@ -29,6 +119,9 @@ type RedPacketManager struct {
 	packets map[uint32]*uproto.RedPacketInfo
 	loaded  bool
 	nowFunc func() int64
+
+	confOnce sync.Once
+	conf     redPacketConf
 }
 
 func newRedPacketManager(srv *Server) *RedPacketManager {
@@ -226,8 +319,8 @@ func (m *RedPacketManager) HandlePlayerSendRedPacket(linePeer *PeerConn, body []
 	}
 
 	sender := m.senderInfoForRole(msg.SenderId)
-	if msg.PacketContent.Type == redPacketTypeLeague && sender.Leagueid == 0 {
-		replyErr(uproto.ErrGeneral, msg.Vdata)
+	if rc := m.checkSend(&msg.PacketContent, &sender); rc != 0 {
+		replyErr(rc, msg.Vdata)
 		return
 	}
 	if m.srv.db == nil || !m.srv.db.Connected() {
@@ -305,9 +398,28 @@ func (m *RedPacketManager) HandlePlayerReceiveRedPacket(linePeer *PeerConn, body
 		})
 	}
 
-	var preAmount int32
 	m.mu.RLock()
 	rp, ok := m.packets[msg.PacketId]
+	var guild int64
+	if ok && rp.Type == redPacketTypeLeague {
+		guild = rp.Sender.Leagueid
+	}
+	m.mu.RUnlock()
+	if guild != 0 {
+		li, member, in := m.srv.resolveRoleLeague(msg.ReceiverId)
+		if !in || li.LeagueId != guild {
+			replyErr(uproto.ErrRedPacketOtherLeague, 0)
+			return
+		}
+		if !m.joinedLongEnough(&li, member, m.config().recvDays) {
+			replyErr(uproto.ErrRedPacketRecvJoinDays, 0)
+			return
+		}
+	}
+
+	var preAmount int32
+	m.mu.RLock()
+	rp, ok = m.packets[msg.PacketId]
 	if ok {
 		if rp.Expire != 0 {
 			m.mu.RUnlock()
@@ -329,6 +441,10 @@ func (m *RedPacketManager) HandlePlayerReceiveRedPacket(linePeer *PeerConn, body
 		preAmount = distributeRedPacketAmount(rp.RemainAmount, rp.RemainNum)
 	}
 	m.mu.RUnlock()
+	if !ok {
+		replyErr(uproto.ErrRedPacketNotFound, 2)
+		return
+	}
 
 	if m.srv.db == nil || !m.srv.db.Connected() {
 		replyErr(uproto.ErrCommunication, 0)
@@ -421,23 +537,21 @@ func (m *RedPacketManager) HandleQueryRedPacketBrief(gatePeer *PeerConn, body []
 		if received {
 			continue
 		}
-		switch uint32(msg.PacketType) {
-		case redPacketTypeWorld, uint32(redPacketChannelWorld):
+		switch kind := uint32(msg.PacketType) << 24; {
+		case kind == redPacketTypeWorld || msg.PacketType == redPacketChannelWorld:
 			if rp.Type != redPacketTypeWorld {
 				continue
 			}
-		case redPacketTypeLeague, uint32(redPacketChannelLeague):
+		case kind == redPacketTypeLeague || msg.PacketType == redPacketChannelLeague:
 			if rp.Type != redPacketTypeLeague || leagueID == 0 || rp.Sender.Leagueid != leagueID {
 				continue
 			}
-		case 0:
+		case kind == 0:
 			if rp.Type == redPacketTypeLeague && (leagueID == 0 || rp.Sender.Leagueid != leagueID) {
 				continue
 			}
 		default:
-			if rp.Type != uint32(msg.PacketType) {
-				continue
-			}
+			continue
 		}
 		list = append(list, uproto.RedPacketBriefEntry{
 			ID:          rp.Id,
@@ -492,12 +606,22 @@ func (m *RedPacketManager) HandleQueryRedPacketDetail(gatePeer *PeerConn, body [
 
 // CleanupExpired marks red packets past 24h TTL as expired in memory and DB.
 func (m *RedPacketManager) CleanupExpired(now time.Time) {
-	nowUnix := now.Unix()
+	if m.srv.db == nil || !m.srv.db.Connected() {
+		return
+	}
+	nowUnix, ttl := now.Unix(), redPacketTTLSec
+	if h := m.config().hours; h > 0 {
+		ttl = int64(h) * 3600
+	}
 	var expired []uint32
+	var refund []uproto.RedPacketInfo
 
 	m.mu.Lock()
 	for id, rp := range m.packets {
-		if rp.Expire != 0 || (rp.SendTime > 0 && nowUnix-int64(rp.SendTime) >= redPacketTTLSec) {
+		if rp.Expire != 0 || (rp.SendTime > 0 && nowUnix-int64(rp.SendTime) >= ttl) {
+			if rp.Expire == 0 && rp.RemainCash > 0 {
+				refund = append(refund, *rp)
+			}
 			rp.Expire = 1
 			delete(m.packets, id)
 			expired = append(expired, id)
@@ -505,10 +629,19 @@ func (m *RedPacketManager) CleanupExpired(now time.Time) {
 	}
 	m.mu.Unlock()
 
-	if m.srv.db != nil && m.srv.db.Connected() {
-		for _, id := range expired {
-			_ = m.srv.db.SendProto(uproto.TypeDBRedPacketExpire, &uproto.DBRedPacketExpire{Id: id})
-		}
+	for _, id := range expired {
+		_ = m.srv.db.SendProto(uproto.TypeDBRedPacketExpire, &uproto.DBRedPacketExpire{Id: id})
+	}
+	for i := range refund { // SendRefundTask: what nobody took goes back as bound crystals
+		m.refund(&refund[i], now)
 	}
 	m.srv.queueRedPacketDelete(expired) // background_ext.go: DBDeleteRedPacket a minute later
+}
+
+func (m *RedPacketManager) refund(rp *uproto.RedPacketInfo, now time.Time) {
+	mail := uproto.SystemSendMail{}
+	mail.Mail.Header = uproto.MailHeader{Sender: m.config().refundMail, SenderType: 3, Receiver: rp.Sender.Roleid, SendTime: int32(now.Unix())}
+	mail.Mail.AttachBindCash = int64(rp.RemainCash)
+	log.Printf("ctrl[redpacket] %d of role %d is over: %d crystals go back", rp.Id, rp.Sender.Roleid, rp.RemainCash)
+	m.srv.postOffice.HandleSystemSendMail(encodeMsgLocal(&mail))
 }

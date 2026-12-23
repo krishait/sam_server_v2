@@ -42,14 +42,13 @@ func TestRedPacketEndToEnd(t *testing.T) {
 	seedAuctionRole(t, e, carolID, []byte("rp_carol"), "Carol", 1000, 50000, nil)
 	seedAuctionRole(t, e, danID, []byte("rp_dan"), "Dan", 1000, 50000, nil)
 
-	// 1. World RedPacket (Type=16): Alice sends 100 diamonds for 2 receivers (CashCost=100).
+	// 1. World RedPacket : Alice sends 100 diamonds for 2 receivers.
 	_ = e.line.pc.SendProto(uproto.TypePlayerSendRedPacket, &uproto.PlayerSendRedPacket{
 		SenderId: aliceID,
 		PacketContent: uproto.RedPacketContent{
 			Type:        redPacketTypeWorld,
 			TotalAmount: 100,
 			TotalNum:    2,
-			CashCost:    100,
 			SendTime:    int32(time.Now().Unix()),
 		},
 		Vdata: uproto.VitalRoleData{
@@ -103,7 +102,7 @@ func TestRedPacketEndToEnd(t *testing.T) {
 	// 2. QueryRedPacketBrief (3007) for Bob returns the world packet.
 	_ = e.gate.pc.SendProto(uproto.TypeQueryRedPacketBrief, &uproto.QueryRedPacketBrief{
 		Roleid:     bobID,
-		PacketType: uint8(redPacketTypeWorld),
+		PacketType: uint8(redPacketTypeWorld >> 24),
 	})
 	briefFr := e.waitGate(t, uproto.TypeQueryRedPacketBriefRe)
 	var briefRe uproto.QueryRedPacketBriefRe
@@ -143,7 +142,7 @@ func TestRedPacketEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected PlayerReceiveRedPacketRe for Bob: %+v", recvRe)
 	}
 
-	// 4. Duplicate receive by Bob returns ErrRedPacketAlreadyReceived (1119) + VDataEndSync.
+	// 4. Duplicate receive by Bob returns ErrRedPacketAlreadyReceived  + VDataEndSync.
 	_ = e.line.pc.SendProto(uproto.TypePlayerReceiveRedPacket, &uproto.PlayerReceiveRedPacket{
 		ReceiverId: bobID,
 		PacketId:   worldPID,
@@ -184,7 +183,7 @@ func TestRedPacketEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected Carol PlayerReceiveRedPacketRe: %+v", cRe)
 	}
 
-	// 6. Dan attempts to claim empty red packet -> ErrRedPacketEmpty (1118).
+	// 6. Dan attempts to claim empty red packet -> ErrRedPacketEmpty .
 	_ = e.line.pc.SendProto(uproto.TypePlayerReceiveRedPacket, &uproto.PlayerReceiveRedPacket{
 		ReceiverId: danID,
 		PacketId:   worldPID,
@@ -212,7 +211,7 @@ func TestRedPacketEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected QueryRedPacketDetailRe: %+v", detRe)
 	}
 
-	// 8. League RedPacket (Type=32) with prop cost -> MultiSendProtocol to league members & CleanupExpired.
+	// 8. League RedPacket with prop cost -> MultiSendProtocol to league members & CleanupExpired.
 	e.ctrl.leagues.Put(uproto.LeagueInfo{
 		LeagueId:   888,
 		LeagueName: uproto.EncodeUTF16LE("AegisGuild"),
@@ -232,7 +231,7 @@ func TestRedPacketEndToEnd(t *testing.T) {
 			TotalNum:    4,
 			UseProp:     true,
 			PropId:      90001,
-			PropCost:    1,
+			PropValue:   150,
 			SendTime:    int32(time.Now().Unix() - 25*3600),
 		},
 		Vdata: uproto.VitalRoleData{
@@ -268,7 +267,7 @@ func TestRedPacketEndToEnd(t *testing.T) {
 	// QueryRedPacketBrief with PacketType=32 for Bob shows league packet.
 	_ = e.gate.pc.SendProto(uproto.TypeQueryRedPacketBrief, &uproto.QueryRedPacketBrief{
 		Roleid:     bobID,
-		PacketType: uint8(redPacketTypeLeague),
+		PacketType: uint8(redPacketTypeLeague >> 24),
 	})
 	lbFr := e.waitGate(t, uproto.TypeQueryRedPacketBriefRe)
 	var lbRe uproto.QueryRedPacketBriefRe
@@ -298,6 +297,32 @@ func TestRedPacketEndToEnd(t *testing.T) {
 	}
 	if !expiredOK {
 		t.Fatalf("expected CleanupExpired to persist Expire=1 in DB")
+	}
+
+	// The prop paid 150 of the 200, the other 50 were crystals; nobody took
+	// them: they go back by mail.
+	var mails uproto.MailBox
+	var acc uproto.Account
+	_ = e.st.ReadTx(func(tx *store.Tx) error {
+		raw, _, _ := tx.Get("mailbox", uproto.KeyI64(aliceID))
+		_ = decodeProto(raw, &mails)
+		raw, _, _ = tx.Get("account", uproto.KeyOctets([]byte("rp_alice")))
+		return decodeProto(raw, &acc)
+	})
+	if n := len(mails.SysMails); n != 1 || mails.SysMails[0].AttachBindCash != 50 || acc.CashMisc != 150 {
+		t.Fatalf("mails %+v, crystals spent %d, want 150", mails.SysMails, acc.CashMisc)
+	}
+
+	// 9. Without the crystals no packet.
+	_ = e.line.pc.SendProto(uproto.TypePlayerSendRedPacket, &uproto.PlayerSendRedPacket{
+		SenderId:      bobID,
+		PacketContent: uproto.RedPacketContent{Type: redPacketTypeWorld, TotalAmount: 1000000, TotalNum: 5},
+		Vdata:         uproto.VitalRoleData{Accountid: []byte("rp_bob"), Bag: uproto.RoleBag{NormalCapacity: 24}},
+	})
+	noFr := e.waitLine(t, uproto.TypePlayerSendRedPacketRe)
+	var no uproto.PlayerSendRedPacketRe
+	if _ = no.Decode(gnet.NewReader(noFr.payload)); no.Retcode != uproto.ErrRedPacketNoCash {
+		t.Fatalf("no crystals: %+v", no)
 	}
 
 	if unknown := e.ctrl.Stats()["unknown_ids"].(map[uint32]uint64); len(unknown) != 0 {

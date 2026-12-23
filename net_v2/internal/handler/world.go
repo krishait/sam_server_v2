@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/binary"
+	"math"
 	"sync/atomic"
 
 	"samnet/internal/gnetsrv"
@@ -9,7 +10,7 @@ import (
 	"samnet/internal/uproto"
 )
 
-var nextRedPacketID atomic.Uint32
+var nextRedPacketID [16]atomic.Uint32 // by the type, the upper 4 bits of an id
 
 func (h *Handler) registerWorld() {
 	h.rpcHandlers[uproto.TypeDBPutTopTable] = h.onDBPutTopTable
@@ -306,40 +307,47 @@ func (h *Handler) onDBSendRedPacket(_ gnetsrv.Session, _ uint32, body []byte) ([
 	now := h.Now()
 
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
-		if req.PacketContent.UseProp && req.PacketContent.PropId > 0 && req.PacketContent.PropCost > 0 {
-			deltas, ok := deductNormalItemsByID(&req.Vdata.Bag, req.PacketContent.PropId, req.PacketContent.PropCost)
+		// The amount is paid with crystals; with UseProp each prop stands for
+		// PropValue of them. The line sends no cost.
+		cash, value := req.PacketContent.TotalAmount, req.PacketContent.PropValue
+		if req.PacketContent.UseProp && value > 0 {
+			n := min(cash/value, normalItemCount(&req.Vdata.Bag, req.PacketContent.PropId))
+			deltas, ok := deductNormalItemsByID(&req.Vdata.Bag, req.PacketContent.PropId, n)
 			if !ok {
 				res.Retcode = uproto.ErrGeneral
 				return nil
 			}
 			res.Vdata.Bag.NormalBackpack = deltas
+			cash -= n * value
 		}
-		if req.PacketContent.CashCost > 0 {
-			rc := deductGoldOrBindCash(tx, req.Sender.Roleid, &req.Vdata, &res.Vdata, req.PacketContent.CashCost, false)
-			if rc != uproto.ErrSuccess {
-				res.Retcode = rc
-				return nil
+		if rc := deductGoldOrBindCash(tx, req.Sender.Roleid, &req.Vdata, &res.Vdata, cash, false); rc != uproto.ErrSuccess {
+			if rc == uproto.ErrGeneral {
+				rc = uproto.ErrRedPacketNoCash
 			}
+			res.Retcode = rc
+			res.Vdata = emptyDeltaVdata(&req.Vdata)
+			return nil
 		}
 
 		pid := req.PacketContent.Id
 		if pid == 0 {
+			kind := req.PacketContent.Type >> 28
 			var maxID uint32
 			_ = tx.Walk("redpacket", func(k, _ []byte) error {
 				if len(k) == 4 {
 					id := binary.BigEndian.Uint32(k)
-					if id > maxID {
-						maxID = id
+					if id>>28 == kind && id&0xfffffff > maxID {
+						maxID = id & 0xfffffff
 					}
 				}
 				return nil
 			})
-			cand := nextRedPacketID.Add(1)
+			cand := nextRedPacketID[kind].Add(1)
 			if cand <= maxID {
 				cand = maxID + 1
-				nextRedPacketID.Store(cand)
+				nextRedPacketID[kind].Store(cand)
 			}
-			pid = cand
+			pid = kind<<28 | cand
 		}
 		sendTime := req.PacketContent.SendTime
 		if sendTime == 0 {
@@ -354,12 +362,12 @@ func (h *Handler) onDBSendRedPacket(_ gnetsrv.Session, _ uint32, body []byte) ([
 			RemainAmount: req.PacketContent.TotalAmount,
 			TotalNum:     req.PacketContent.TotalNum,
 			RemainNum:    req.PacketContent.TotalNum,
-			RemainCash:   req.PacketContent.CashCost,
+			RemainCash:   cash,
 		}
 		if err := tx.Put("redpacket", uproto.KeyI32(int32(pid)), encodeMsg(&rp)); err != nil {
 			return err
 		}
-		if hasVitalBagData(&req.Vdata.Bag) || req.PacketContent.CashCost > 0 {
+		if hasVitalBagData(&req.Vdata.Bag) || cash > 0 {
 			_ = applyVitalRoleData(tx, req.Sender.Roleid, &req.Vdata)
 		}
 		res.Vdata.Bag.BindCash = req.Vdata.Bag.BindCash
@@ -432,6 +440,7 @@ func (h *Handler) onDBReceiveRedPacket(_ gnetsrv.Session, _ uint32, body []byte)
 		recv.Amount = amt
 		rp.RemainAmount -= amt
 		rp.RemainNum--
+		rp.RemainCash = min(rp.RemainCash, rp.RemainAmount) // goes back to the sender in the end
 		rp.ReceiverList = append(rp.ReceiverList, recv)
 		rp.ReceiverSet = append(rp.ReceiverSet, recv.Roleid)
 		if amt > rp.LuckiestReceiver.Amount {
@@ -479,6 +488,16 @@ func (h *Handler) onDBRedPacketExpire(_ gnetsrv.Session, payload []byte) error {
 
 func hasVitalBagData(bag *uproto.RoleBag) bool {
 	return bag.NormalCapacity > 0 || len(bag.NormalBackpack) > 0 || bag.Money > 0 || bag.BindCash > 0
+}
+
+func normalItemCount(bag *uproto.RoleBag, id int32) int32 {
+	var n int64
+	for i := range bag.NormalBackpack {
+		if it := &bag.NormalBackpack[i]; it.Id == id && it.TotalCount > 0 {
+			n += int64(it.TotalCount)
+		}
+	}
+	return int32(min(n, math.MaxInt32))
 }
 
 func deductNormalItemsByID(bag *uproto.RoleBag, propID, count int32) ([]uproto.RoleItem, bool) {

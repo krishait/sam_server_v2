@@ -81,6 +81,8 @@ struct ActiveImpl {
   // NPC: experience (NPCTemplate::BuildBaseProp basic exp, from gogs), exp_mode
   // and the damage list (NPCImpl::AddHurtEntry: player -> damage, level, team).
   std::vector<std::pair<uint16_t, uint32_t>> grow;  // properties of the progression systems (host.cpp setGrow)
+  int leagueRank = 0, leagueSkillMax = 0;  // of a player in a guild; ObjectInterface::GetLeagueRank, GetLeagueSkillLevelMax
+  bool leagueOwner = false;                // his guild owns a map
   int expMode = 0;
   struct Hurt { int64_t dmg = 0; int level = 0; int64_t team = 0; };
   std::map<int64_t, Hurt> hurt;

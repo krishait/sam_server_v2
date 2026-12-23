@@ -22,8 +22,8 @@ package gogs
 //         ADD_PLAYER again (skillhost reconnect, instance handoff)
 //
 // Not on this line: blood rune skills (PlayerBloodSkill: error 0x38), rune
-// activation of op 1 (PlayerActivateRune), league skills (league
-// contribution), RefreshFightValue.
+// activation of op 1 (PlayerActivateRune), RefreshFightValue. Skills of the
+// guild are learned in growthhost (league.go).
 
 import (
 	"encoding/binary"
@@ -46,6 +46,10 @@ func (s *Server) handleLearnCmd(p *Player, name string, data []byte) bool {
 			return true
 		}
 		skill, op, flag = binary.LittleEndian.Uint16(data[2:]), data[4], data[5]
+		if s.leagueSkill(skill) { // league.go
+			s.growCmd(p, name, data, 0)
+			return true
+		}
 	case "batch_learn_skill":
 		if len(data) != 2 {
 			s.invError(p)

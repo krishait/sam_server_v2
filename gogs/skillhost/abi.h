@@ -214,6 +214,9 @@ class ObjectInterface {
   const XID& GetID() const;
   int GetLevel();
   int GetProfession();
+  int GetLeagueRank();
+  int GetLeagueSkillLevelMax();
+  bool IsMapOwnerLeague();
   int GetBranch();
   int GetBranchMaskIdx();
   XID GetTarget();

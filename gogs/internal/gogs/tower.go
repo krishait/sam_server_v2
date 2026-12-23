@@ -163,6 +163,10 @@ func (s *Server) handleTowerCmd(p *Player, name string, data []byte) bool {
 
 // onCommonCommand: ctrl -> gs. Only the tower's record is for gogs.
 func (s *Server) onCommonCommand(m *uproto.CommonCommand) {
+	if m.Cmd == commonLeagueItem { // league.go
+		s.leagueItemRe(m)
+		return
+	}
 	if m.Cmd != commonTowerRe {
 		return
 	}

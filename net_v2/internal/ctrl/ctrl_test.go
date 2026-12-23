@@ -1878,7 +1878,7 @@ func TestLeagueFullLifecycle(t *testing.T) {
 	if wr := <-simpleReCh; wr.tid != uproto.TypeWithdrawLeagueRe || wr.m.Retcode != 0 {
 		t.Fatalf("WithdrawLeague failed: %+v", wr)
 	}
-	if ls := <-leagueSyncCh; ls.Roleid != appID || ls.LeagueId != 0 || ls.Rank != 0 {
+	if ls := <-leagueSyncCh; ls.Roleid != appID || ls.LeagueId != 0 || ls.Rank != 0 || ls.Param != leagueSyncWithdrew {
 		t.Fatalf("withdraw LeagueSync unexpected: %+v", ls)
 	}
 	// Check RoleBase in BoltDB has LeagueId == 0.
@@ -1996,6 +1996,40 @@ func TestLeagueFullLifecycle(t *testing.T) {
 		t.Fatal("GS must never receive LeagueReputationNotify (966)")
 	default:
 	}
+
+	// 11. A dismissed guild is deleted when its seven days are over.
+	_ = gateConn.SendProto(uproto.TypeDismissLeague, &uproto.LeagueSimpleReq{Roleid: leaderID, UclientSid: leaderSID})
+	if dr := <-simpleReCh; dr.m.Retcode != 0 {
+		t.Fatalf("DismissLeague failed: %+v", dr)
+	}
+	ctrlSrv.dismissDueLeagues(time.Now().Add(6 * 24 * time.Hour))
+	if _, ok := ctrlSrv.leagues.Get(guildID); !ok {
+		t.Fatal("the guild is gone too early")
+	}
+	ctrlSrv.dismissDueLeagues(time.Now().Add(7*24*time.Hour + time.Minute))
+	if _, ok := ctrlSrv.leagues.Get(guildID); ok {
+		t.Fatal("the guild is still there")
+	}
+	for deadline := time.After(3 * time.Second); ; {
+		var ls uproto.LeagueSync
+		select {
+		case ls = <-leagueSyncCh:
+		case <-deadline:
+			t.Fatal("no LeagueSync for the leader")
+		}
+		if ls.Roleid == leaderID && ls.LeagueId == 0 {
+			if ls.Param != leagueSyncExpelled {
+				t.Fatalf("LeagueSync %+v", ls)
+			}
+			break
+		}
+	}
+	_ = st.ReadTx(func(tx *store.Tx) error {
+		if _, ok, _ := tx.Get("league", uproto.KeyI64(guildID)); ok {
+			t.Error("the guild is still in the database")
+		}
+		return nil
+	})
 }
 
 func TestRankingsAndPvpLadder(t *testing.T) {

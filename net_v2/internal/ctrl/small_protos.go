@@ -117,6 +117,8 @@ func (s *Server) smallLineFrame(p *PeerConn, typeID uint32, body []byte) bool {
 		s.ext.small.setEmotion(msg.Roleid, msg.Emotion)
 	case uproto.TypePlayerBindPartner:
 		s.handlePlayerBindPartner(body)
+	case uproto.TypePlayerBindPartnerRe: // refused by the line, goes to the client the same way
+		return s.smallHestiaFrame(typeID, body)
 	default:
 		if s.hestiaSDKLineFrame(p, typeID, body) { // hestia_sdk.go
 			return true

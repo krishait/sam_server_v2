@@ -58,7 +58,7 @@ type growReq struct {
 }
 
 type growPacket struct {
-	to   uint8 // 0 the player, 1 those around, 2 both
+	to   uint8 // 0 the player, 1 those around, 2 both, growToCtrl
 	data []byte
 }
 

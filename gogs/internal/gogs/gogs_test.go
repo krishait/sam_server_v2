@@ -76,6 +76,9 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timeout waiting for %s", what)
 }
 
+// testCtrlData is the game data of the ctrl of startTestLine; without it nothing costs.
+var testCtrlData string
+
 // startTestLine runs db + ctrl + gate (all Go) with the Go gs as line 6;
 // enter logs a gsbot client in on it.
 func startTestLine(t *testing.T, st *store.Store, edit func(*Config)) (*Server, func(uid string, roleID int64, onFrame ...func(uint32, []byte)) (*gsbot.Bot, *gsbot.State)) {
@@ -96,6 +99,7 @@ func startTestLine(t *testing.T, st *store.Store, edit func(*Config)) (*Server, 
 	cc.CtrlListen, cc.LineListen, cc.DBAddr = ctrlGate, ctrlLine, dbAddr
 	cc.QueryAddr, cc.BillingAddr, cc.HestiaAddr, cc.CentralCtrlAddr, cc.CentralCtrlListen = "", "", "", "", ""
 	cc.GateVersion = 17859
+	cc.BaseDataPath = testCtrlData
 	cc.DataDataVersion, cc.DataStructVersion, cc.TaskDataVersion, cc.TaskStructVersion = 229089, 1, 231332, 101
 	cs := ctrl.NewServer(cc, ctrl.NewPermissiveAuthChecker())
 	if err := cs.Start(); err != nil {
