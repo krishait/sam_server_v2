@@ -35,6 +35,9 @@ type AuctionManager struct {
 	byRole            map[int64]map[uint32]struct{}
 	expiring          map[uint32]bool
 	pendingSellerPage map[int64]uint32
+	// lots opened and closed while LoadFromDB reads the others; nil: not loading
+	loadAdded   map[uint32]uproto.AuctionDetail
+	loadRemoved map[uint32]bool
 }
 
 func newAuctionManager(srv *Server) *AuctionManager {
@@ -204,6 +207,9 @@ func (m *AuctionManager) addLocalLocked(d uproto.AuctionDetail) {
 		}
 	}
 	m.auctions[id] = d
+	if m.loadAdded != nil {
+		m.loadAdded[id] = d
+	}
 	set := m.byRole[d.Info.Roleid]
 	if set == nil {
 		set = make(map[uint32]struct{})
@@ -215,6 +221,10 @@ func (m *AuctionManager) addLocalLocked(d uproto.AuctionDetail) {
 func (m *AuctionManager) removeLocal(id uint32) (uproto.AuctionDetail, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.loadAdded != nil {
+		delete(m.loadAdded, id)
+		m.loadRemoved[id] = true
+	}
 	d, ok := m.auctions[id]
 	if !ok {
 		return uproto.AuctionDetail{}, false
@@ -277,6 +287,14 @@ func (m *AuctionManager) LoadFromDB() {
 	if m.srv.db == nil || !m.srv.db.Connected() {
 		return
 	}
+	m.mu.Lock()
+	m.loadAdded, m.loadRemoved = map[uint32]uproto.AuctionDetail{}, map[uint32]bool{}
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.loadAdded, m.loadRemoved = nil, nil
+		m.mu.Unlock()
+	}()
 	collected := make([]uproto.AuctionDetail, 0)
 	cursor := uint32(0)
 	for {
@@ -302,8 +320,15 @@ func (m *AuctionManager) LoadFromDB() {
 	m.mu.Lock()
 	m.auctions = make(map[uint32]uproto.AuctionDetail, len(collected))
 	m.byRole = make(map[int64]map[uint32]struct{})
+	added := m.loadAdded
+	m.loadAdded = nil
 	for i := range collected {
-		m.addLocalLocked(collected[i])
+		if !m.loadRemoved[collected[i].Info.AuctionId] {
+			m.addLocalLocked(collected[i])
+		}
+	}
+	for _, d := range added {
+		m.addLocalLocked(d)
 	}
 	m.loaded = true
 	m.mu.Unlock()
