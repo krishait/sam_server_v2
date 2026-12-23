@@ -239,6 +239,7 @@ type instWorld struct {
 	closeTold bool            // ctrl was told that the team's instance is closed
 	last      map[int64]place // instance_resume.go: where the connection was lost
 	mobDrops  []uint32        // maze.go: drop tables of the floor's monster
+	ladder    *ladderFight    // ladder.go
 	stop      chan struct{}
 }
 
@@ -370,7 +371,11 @@ func (s *Server) handleInstanceCmd(p *Player, name string, data []byte) bool {
 			s.invError(p)
 			return true
 		}
-		s.requestCreateInstance(p, int32(binary.LittleEndian.Uint32(data[2:])))
+		if tid := int32(binary.LittleEndian.Uint32(data[2:])); tid == ladderInstTid {
+			s.ladderChallenge(p, data) // ladder.go
+		} else {
+			s.requestCreateInstance(p, tid)
+		}
 	case "instance_enter_req":
 		if len(data) != 6 {
 			s.invError(p)
@@ -498,14 +503,7 @@ func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Pl
 	}
 	st := s.instSt()
 	st.mu.Lock()
-	key := int32(0)
-	for i := int32(0); i < instKeySlots; i++ {
-		k := instKeyBase + (st.slot+i)%instKeySlots
-		if st.byKey[k] == nil {
-			key, st.slot = k, (st.slot+i+1)%instKeySlots
-			break
-		}
-	}
+	key := st.freeKey()
 	if key == 0 {
 		st.mu.Unlock()
 		s.instCreateResult(p, -1, t.id)
@@ -557,6 +555,15 @@ func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Pl
 // instance copy: true = a marker, not spawned. Caller holds n.mu.
 func (n *npcSystem) instMarker(w *npcWorld, sa *spawnArea) bool {
 	a, tid := sa.a, sa.a.Gens[0].TID
+	if w.inst.ladder { // PLWorldImpl::RecordBattleNPC
+		switch tid {
+		case ladderEntryAtk:
+			w.inst.entry, w.inst.entryDir, w.inst.hasEntry = a.Pos, sa.dir, true
+		case ladderEntryDef:
+			w.inst.foe, w.inst.foeDir, w.inst.hasFoe = a.Pos, sa.dir, true
+		}
+		return true
+	}
 	if a.Gens[0].NPCType != 1 && a.Gens[0].NPCType != 2 {
 		return false
 	}
@@ -638,7 +645,7 @@ func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.byID[instID]
-	if inst == nil || inst.status >= instStatusClosing || (resume && !inst.mayResume(p.RoleID, team)) {
+	if inst == nil || inst.status >= instStatusClosing || (inst.ladder != nil && inst.ladder.attacker != p.RoleID) || (resume && !inst.mayResume(p.RoleID, team)) {
 		st.mu.Unlock()
 		return false
 	}
@@ -666,6 +673,10 @@ func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64
 	p.X, p.Y, p.Z, p.Dir = s.instEntry(inst)
 	if resume && hasAt {
 		p.X, p.Y, p.Z, p.Dir = at.x, at.y, at.z, at.dir
+	}
+	if inst.ladder != nil { // ladder.go: none of what follows, full HP
+		p.info.Detail.Hp, p.info.Detail.Mp = 0, 0
+		return true
 	}
 	if pl.first {
 		code := s.instFirstEnter(p, inst)
@@ -752,6 +763,9 @@ func (s *Server) instAllData(p *Player) {
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.in[p.RoleID]
+	if inst != nil && inst.ladder != nil {
+		inst = nil
+	}
 	var pl *instPlayer
 	var tell, first bool
 	var code int32
@@ -795,6 +809,9 @@ func (s *Server) instWorldStatus(p *Player, key int32) (map[string]any, bool) {
 	if inst == nil {
 		return nil, false
 	}
+	if inst.ladder != nil {
+		return map[string]any{"worldType": ladderWorldType, "param1": ladderInstTid, "param2": 0, "param3": 0, "param4": 0}, true
+	}
 	typ := worldTypeGeneral
 	if s.trans != nil {
 		if t := s.trans.types[inst.t.mapTid]; t != 0 {
@@ -819,7 +836,11 @@ func (s *Server) instRun(inst *instWorld) {
 		case <-inst.stop:
 			return
 		case <-tk.C:
-			s.instTick(inst)
+			if inst.ladder != nil {
+				s.ladderTick(inst) // ladder.go
+			} else {
+				s.instTick(inst)
+			}
 		}
 	}
 }
@@ -988,6 +1009,9 @@ func (s *Server) leaveInstance(p *Player) {
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.in[p.RoleID]
+	if inst != nil && inst.ladder != nil { // pvpladder_leave
+		inst = nil
+	}
 	var reason int32
 	if inst != nil {
 		if pl := inst.players[p.RoleID]; pl != nil {
@@ -1076,6 +1100,7 @@ func (s *Server) instNPCDied(world int32, tid uint32) {
 	if world < instKeyBase {
 		return
 	}
+	s.ladderDied(world, false) // ladder.go
 	st := s.instSt()
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -1089,6 +1114,7 @@ func (s *Server) instNPCDied(world int32, tid uint32) {
 
 // instPlayerDied is InstanceWorldImpl::OnPlayerDeath.
 func (s *Server) instPlayerDied(p *Player) {
+	s.ladderDied(s.world.snap(p).WorldTid, true) // ladder.go
 	st := s.instSt()
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -1109,7 +1135,7 @@ func (s *Server) instNoRevive(role int64) bool {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	inst := st.in[role]
-	return inst != nil && (inst.t.typ == instTypeTower || inst.t.typ == instTypeMaze)
+	return inst != nil && (inst.t.typ == instTypeTower || inst.t.typ == instTypeMaze || inst.ladder != nil)
 }
 
 // ---- line switch into the same line ----

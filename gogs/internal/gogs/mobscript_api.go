@@ -433,7 +433,27 @@ func (sc *mobScript) env() {
 	})
 	set("CheckCurSkillType", ret(lua.LFalse))
 	set("GetInvincibleBuffInfo", ret(lua.LFalse, num(0)))
-	set("GetPortraitSkillInfo", func(L *lua.LState) int { return push(L, L.NewTable(), num(0), num(0)) })
+	set("StartMoveWhileSkilling", func(L *lua.LState) int { // min, max, target, wit, two chances
+		sc.dance = &mobDance{min: float32(argNum(L, 2)), max: float32(argNum(L, 3)), target: argID(L, 4),
+			sealed: argNum(L, 5) * argNum(L, 6), inside: argNum(L, 5) * argNum(L, 7)}
+		return 0
+	})
+	set("GetPortraitSkillInfo", func(L *lua.LState) int { // ladder.go: {level, skill, ...} by button
+		t := L.NewTable()
+		sh := sc.o.shadow
+		if sh == nil {
+			return push(L, t, num(0), num(0))
+		}
+		for i, b := range sh.buttons {
+			row := L.NewTable()
+			row.RawSetInt(1, num(float64(b.level)))
+			for k, id := range b.skills {
+				row.RawSetInt(k+2, num(float64(id)))
+			}
+			t.RawSetInt(i+1, row)
+		}
+		return push(L, t, num(float64(sh.luck)), num(float64(sh.luckLevel)))
+	})
 	set("GetPortraitSkillList", func(L *lua.LState) int { return push(L, L.NewTable()) })
 	set("GetPortraitSkillLevel", ret(num(0)))
 	set("GetWeddingPlayerName", ret(lua.LString(""), lua.LString("")))
@@ -447,7 +467,7 @@ func (sc *mobScript) env() {
 	set("GetTableTop", ret(luaID(0), num(0)))
 	set("GetLeagueMaster", ret(luaID(0)))
 	set("GetDropOwnerList", func(L *lua.LState) int { return push(L, L.NewTable()) })
-	for _, k := range []string{"DropItem", "ChangeTarget", "StartMoveWhileSkilling", "SetPortraitInfo",
+	for _, k := range []string{"DropItem", "ChangeTarget", "SetPortraitInfo",
 		"TriggerQTE", "AddForceMoveTask", "GiveUpTask", "ModifyLeagueReputation"} {
 		set(k, nop)
 	}

@@ -238,6 +238,7 @@ func (c *combatSys) addPlayer(p *Player) {
 	}
 	c.s.pkSend(p, isNew) // pvp.go
 	c.s.mazeBuffsOn(p)   // maze.go
+	c.s.ladderEnter(p)   // ladder.go
 	c.s.taskLoad(p)      // task.go: the quests after the actor
 }
 
@@ -759,9 +760,15 @@ func (s *Server) combatKeep(p *Player, v *roleData) {
 	if c == nil {
 		return
 	}
+	_, arena := s.ladderOf(p.RoleID)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if a := c.actors[p.RoleID]; a != nil && a.known && !a.dead && a.hp > 0 {
+	if arena != nil { // out of the arena with full HP
+		v.Detail.Hp, v.Detail.Mp = 0, 0
+		if a := c.actors[p.RoleID]; a != nil && a.known {
+			v.Detail.Hp, v.Detail.Mp = a.maxHP, a.maxMP
+		}
+	} else if a := c.actors[p.RoleID]; a != nil && a.known && !a.dead && a.hp > 0 {
 		v.Detail.Hp, v.Detail.Mp = a.hp, a.mp
 	}
 }

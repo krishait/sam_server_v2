@@ -84,6 +84,7 @@ type mobScript struct {
 	ended  int32     // skill whose OnCastSkillEnd comes with the next beat
 	learn  []int32   // skills it learned (LearnSkillToTemplateLevel)
 	taught bool      // skillhost knows them
+	dance  *mobDance // mobdance.go
 	asked  time.Time // Battle waits for their cooldowns since then
 }
 
@@ -317,6 +318,7 @@ func (n *npcSystem) scriptBeat(c *aiCtx, sc *mobScript) {
 	if fight != sc.fight {
 		sc.fight = fight
 		sc.clearTasks()
+		sc.dance = nil
 		if fight {
 			sc.call("OnEventStartCombat")
 		} else {

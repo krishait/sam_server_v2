@@ -69,6 +69,8 @@ type NPC struct {
 	ai *npcAI     // npc_ai.go: the fight, nil when idle
 	sm *npcSummon // summon.go: summoned by a player, nil for the others
 
+	shadow *shadowOf // ladder.go: the copy of a player
+
 	sa     *spawnArea // spawner.go: the area that made it (nil: a script, a death, a skill)
 	epoch  int        // the area's batch it belongs to
 	until  time.Time  // life time (zero: none)
@@ -142,6 +144,11 @@ type npcInstWorld struct {
 	packs     map[uint32]uint32 // a floor of the endless illusion: monster package -> its monster (InstanceWorldImpl::GetMonsterTID)
 	commander int32             // commander.go: the NPC whose script hears what happens
 	members   int32             // of the team it was made for (GetTeamInstMemberCount)
+
+	ladder bool // ladder.go: the place of the opponent
+	foe    [3]float32
+	foeDir uint8
+	hasFoe bool
 }
 
 // rebornPos is a revive marker: used while its controller is on.
@@ -503,6 +510,9 @@ func npcInfo(o *NPC) map[string]any {
 		"faction": o.Faction, "incombat": 0, "portrait_roleId": 0, "state": npcState(o)}
 	if o.cb.shape != 0 {
 		m["idChanged"] = uint16(o.cb.shape) // shape.go
+	}
+	if sh := o.shadow; sh != nil { // ladder.go
+		m["portrait_roleId"], m["b"], m["name"] = sh.role, uint8(len(sh.name)), sh.name
 	}
 	if o.sm != nil { // summon.go
 		m["idSummonedMaster"], m["idSummonedTeam"], m["idSummonedLeague"] = o.sm.master, int64(0), int64(0)

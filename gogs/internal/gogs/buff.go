@@ -104,6 +104,9 @@ func npcState(o *NPC) uint64 {
 	if o.sm != nil {
 		v |= stateSummon // summon.go
 	}
+	if o.shadow != nil {
+		v |= ladderStateName // ladder.go
+	}
 	return v
 }
 

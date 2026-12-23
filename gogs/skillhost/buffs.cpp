@@ -691,6 +691,22 @@ void host_buff_deliver(int64_t role, unsigned id, bool keep) {
   if (a->buffs) a->buffs->adding = false;
   LOGV("skillhost: %lld quest buff %u -> %d\n", (long long)role, id, r);
 }
+// gogs ladder.go: a skill buff of a player or an NPC on (what 0; not saved) or
+// off (1), or the buff id off (2).
+void host_skill_buff(int64_t id, unsigned buff, int what) {
+  ActiveImpl* a = findID(id);
+  if (!a || !a->buffs) return;
+  if (what == 2) {
+    a->buffs->Remove(buff);
+  } else if (what == 1) {
+    a->skill.DelSkillBuff(ObjectInterface(a), (unsigned short)buff);
+  } else {
+    a->buffs->adding = true;
+    int r = a->skill.AddSkillBuff(ObjectInterface(a), (unsigned short)buff, false, 0);
+    a->buffs->adding = false;
+    LOGV("skillhost: %lld skill buff %u -> %d\n", (long long)id, buff, r);
+  }
+}
 
 // ------------------------------------------------------------------ ObjectInterface
 #define A (_imp)

@@ -3,6 +3,7 @@ package gogs
 import (
 	"math"
 	"math/rand"
+	"slices"
 	"time"
 )
 
@@ -506,6 +507,9 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 					if le32(o.cb.raw, 64) != 0 && l.level <= 20 { // gs teaches the fighters nothing up to level 20
 						l.level = 0
 					}
+					if o.shadow != nil { // it has the skills of the player
+						l.level, l.skills = 0, append(slices.Clone(sc.learn), o.shadow.skillList()...)
+					}
 					out.learns = append(out.learns, l)
 				}
 			}
@@ -729,6 +733,9 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 		}
 	}
 	pl := players[target]
+	if o.sc != nil && o.sc.dance != nil && p.run > 0 {
+		return n.danceBeat(w, o, o.sc.dance, players, p)
+	}
 	rng := o.cb.atkRange
 	if rng <= 0 {
 		rng = npcAIDefaultRange

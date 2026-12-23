@@ -647,9 +647,11 @@ struct Gamer {
 //   item, i32 count, i32 bag}} when the database has to give a top-up award
 
 enum { kDead = 1, kCombat = 2, kAwards = 4, kEntryPackets = 8, kWantProps = 16, kLive = 32, kKeep = 64, kFirst = 128 };
+const int kToPortrait = 12;  // Packet::to
+const int kChallengeAward = 241;  // S2C pvpladder_challenge_award
 const size_t kLastUpdateOff = 0x25ac;  // PlayerImpl: when the role was saved last
 const size_t kCombatOff = 264, kPropOff = 328, kPropSize = 4832;
-const size_t kVitalOff = 0x28b8, kFightOff = 0x2c18, kPKOff = 0x25bc, kTaskOff = 0x3348, kAwardOff = 0x3130;  // PlayerImpl: PlayerVital, PlayerFightValue, PlayerPK, TaskInterface, PlayerActivityAward
+const size_t kVitalOff = 0x28b8, kFightOff = 0x2c18, kPKOff = 0x25bc, kTaskOff = 0x3348, kAwardOff = 0x3130, kLadderOff = 0x2da8;  // PlayerImpl: PlayerVital, PlayerFightValue, PlayerPK, TaskInterface, PlayerActivityAward
 
 struct In {
   const unsigned char *p, *e;
@@ -718,6 +720,11 @@ void beat(void* imp) {
 //   12 {i32 param, i64 guild, u8 rank, u8 guild level}: LeagueSync of ctrl
 //     (PlayerImpl::UpdateLeagueInfo)
 //   13 {i32 result}: the answer of ctrl to gain_league_skill_item
+//   15 {}: the skills of the player by button (portrait)
+//   16 {i32 rank, u8 won, i32 seconds left, i32 best rank}: the reward of the
+//      ranked arena (PlayerPVPLadder::AcceptChallengeAward)
+//   17 {}: a try of it used, 18 {}: may the player go there (0 or the error),
+//   19 {}: pvpladder_challenge_data
 void lookAt(Gamer& g, bool all) {
   struct Buf {
     alignas(16) char w[256] = {};
@@ -744,10 +751,63 @@ void lookAt(Gamer& g, bool all) {
   send(0x9b8, fight);
 }
 
+// script_GetPortraitSkillInfo and ServantManager's luck skill, for the copy of
+// a player in the ranked arena: 5 x {u8 level, u8 n, n x u16 skill}, u16 luck
+// skill, u8 level.
+void portrait(Gamer& g) {
+  int branch = at<uint8_t>(g.imp, kPropOff + 2), prof = at<uint8_t>(g.imp, kPropOff + 1);
+  if (branch < 1 || branch > 2) branch = 1;
+  if (prof < 1 || prof > 6) prof = 1;
+  const int* set = sym<const int* (*)(unsigned char, unsigned char)>("_ZN14PlayerTemplate15GetProfSkillSetEhh")(prof, branch);
+  auto level = [&](int skill) { return sym<int (*)(void*, unsigned short)>("_ZN10ActiveImpl13GetSkillLevelEt")(g.imp, skill); };
+  const unsigned char* pick = (const unsigned char*)g.imp + 0x2800 + 0x2c;  // PlayerBranchSketch
+  OutBuf o;
+  auto button = [&](int lv, const std::vector<int>& l) {
+    o.put<uint8_t>(lv).put<uint8_t>(l.size());
+    for (int s : l) o.put<uint16_t>(s);
+  };
+  for (int k = 0; k < 4; k++) {
+    int b = pick[k] <= 5 ? pick[k] : 0;
+    std::vector<int> l;
+    for (int row : {b, 0}) {
+      for (int i = 0; i < 5 && set[k * 30 + row * 5 + i + 3] > 0; i++) l.push_back(set[k * 30 + row * 5 + i + 3]);
+      if (!b) break;
+    }
+    button(level(set[k * 30 + b * 5 + 3]), l);
+  }
+  button(level(set[0]), {set[0], set[1], set[2]});
+  void* sm = sym<void* (*)(void*)>("_ZN10PlayerImpl10ServantManEv")(g.imp);
+  o.put<uint16_t>(sym<int (*)(void*)>("_ZN14ServantManager17GetCurLuckSkillIDEv")(sm));
+  o.put<uint8_t>(sym<int (*)(void*)>("_ZN14ServantManager20GetCurLuckSkillLevelEv")(sm));
+  g_out.push_back({o.b, kToPortrait});
+}
+
 int32_t runCall(Gamer& g, In in) {
   void* vital = (char*)g.imp + kVitalOff;
   uint8_t which = in.get<uint8_t>();
   void* pk = (char*)g.imp + kPKOff;
+  if (which == 15) {
+    portrait(g);
+    return 0;
+  }
+  if (which >= 16 && which <= 19) {
+    void* ladder = (char*)g.imp + kLadderOff;
+    if (which == 18) return sym<int (*)(void*, void*)>("_ZN15PlayerPVPLadder12CanChallengeEP10PlayerImpl")(ladder, g.imp);
+    if (which == 17 || which == 19) {
+      sym<void (*)(void*, void*)>(which == 17 ? "_ZN15PlayerPVPLadder15DoChallengeCostEP10PlayerImpl"
+                                              : "_ZN15PlayerPVPLadder23SendClientChallengeDataEP10PlayerImpl")(ladder, g.imp);
+      return 0;
+    }
+    int rank = in.get<int32_t>();
+    bool win = in.get<uint8_t>() != 0;
+    int left = in.get<int32_t>(), best = in.get<int32_t>();
+    if (in.bad) return -1;
+    sym<void (*)(void*, void*, int, bool, int, int)>("_ZN15PlayerPVPLadder20AcceptChallengeAwardEP10PlayerImplibii")(ladder, g.imp, rank, win, left, best);
+    if (!win)  // gs sends what is on its stack as the crystals of a lost fight
+      for (Packet& p : g_out)
+        if (p.data.size() == 19 && at<uint16_t>(p.data.data(), 0) == kChallengeAward) memset(&p.data[11], 0, 4);
+    return 0;
+  }
   if (which == 1) {
     int secs = in.get<int32_t>();
     beat(g.imp);

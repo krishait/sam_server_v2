@@ -3,6 +3,7 @@ package ctrl
 import (
 	"bytes"
 	"log"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -288,6 +289,13 @@ func (im *InstanceManager) PickHostLine(tid int32, lines *LineHub) (int32, int32
 		return lines.PickLine(0), templ.WorldTID
 	}
 	return 0, templ.WorldTID
+}
+
+// Hosts tells whether the line registered the instance template.
+func (im *InstanceManager) Hosts(tid, line int32) bool {
+	im.mu.RLock()
+	defer im.mu.RUnlock()
+	return line > 0 && slices.Contains(im.tidLines[tid], line)
 }
 
 func (im *InstanceManager) PutActive(inst *activeInstance) {
@@ -626,6 +634,9 @@ func (s *Server) handleInstanceCreateRequest(p *PeerConn, body []byte) {
 	}
 
 	targetLine, worldTid := s.insts.PickHostLine(msg.TID, s.lines)
+	if msg.WorldType == pvpLadderInstanceWorldType && s.insts.Hosts(msg.TID, creatorLineID) {
+		targetLine = creatorLineID // the player stays on his line
+	}
 	if targetLine <= 0 {
 		if msg.From == 0 && msg.Roleid > 0 {
 			sendToCreatorLine(uproto.TypeInstanceCreateRe, &uproto.InstanceCreateRe{

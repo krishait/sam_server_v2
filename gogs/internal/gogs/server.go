@@ -257,6 +257,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 	case uproto.TypeLineRegister:
 		log.Printf("gogs: line %d registered in ctrl", s.cfg.LineID)
 		s.count("ctrl.LineRegister")
+		go s.ladderRegister(l) // ladder.go
 		if s.cfg.RegisterWorlds {
 			for _, w := range s.cfg.Worlds {
 				_ = l.send(uproto.TypeWorldRegister, &uproto.WorldRegister{
@@ -265,6 +266,9 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 				})
 			}
 		}
+	case uproto.TypeInstanceCreate: // ladder.go
+		s.count("ctrl.InstanceCreate")
+		go s.onInstanceCreateRPC(payload)
 	case uproto.TypeEnterWorldEx:
 		var m uproto.EnterWorld
 		if m.Decode(gnet.NewReader(payload)) == nil {
@@ -356,7 +360,7 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 		WorldTid: d.WorldTid, X: d.Posx, Y: d.Posy, Z: d.Posz, Dir: d.Dir}
 	var from string // changeline.go: DB place for login type 0, ctrl's otherwise
 	p.WorldTid, p.X, p.Y, p.Z, from = loginPlace(d, m)
-	if m.LoginType == instLoginType || instResumeLogin(m.LoginType) { // instance.go: the world is an instance id
+	if m.LoginType == instLoginType || m.LoginType == loginLadder || instResumeLogin(m.LoginType) { // instance.go: the world is an instance id
 		if s.instLogin(p, uint32(m.WorldTid), m.LoginType, m.TeamID) {
 			from = "instance"
 		} else {
@@ -395,7 +399,8 @@ func (s *Server) leave(roleID int64) {
 		s.sendCmd(o, "object_leave_slice", map[string]any{"id": roleID})
 	}
 	s.npcs.forget(roleID)
-	s.mazeOut(p) // maze.go: needs the HP
+	s.ladderOut(p) // ladder.go: before the role is saved
+	s.mazeOut(p)   // maze.go: needs the HP
 	s.combatLeave(roleID)
 	if s.cfg.SaveRoles {
 		if err := s.putRole(p); err != nil {
@@ -686,7 +691,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleTaskCmd(p, name, m.Data) && !s.handleProfCmd(p, name, m.Data) && !s.handleGrowCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTowerCmd(p, name, m.Data) && !s.handleDuelCmd(p, name, m.Data) && !s.handleSocialCmd(p, name, m.Data) && !s.handleLeagueCmd(p, name, m.Data) && !s.handleRedPacketCmd(p, name, m.Data) && !s.handleAnimusCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMailCmd(p, name, m.Data) && !s.handleAuctionCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleProfCmd(p, name, m.Data) && !s.handleGrowCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTowerCmd(p, name, m.Data) && !s.handleDuelCmd(p, name, m.Data) && !s.handleSocialCmd(p, name, m.Data) && !s.handleLeagueCmd(p, name, m.Data) && !s.handleRedPacketCmd(p, name, m.Data) && !s.handleLadderCmd(p, name, m.Data) && !s.handleAnimusCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMailCmd(p, name, m.Data) && !s.handleAuctionCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

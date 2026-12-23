@@ -115,6 +115,7 @@ int host_buff_level(int64_t role, int id);
 int host_buff_time_left(int64_t role, int id);
 void host_buff_remove(int64_t role, int id);
 void host_buff_deliver(int64_t role, unsigned skillBuffID, bool keep = true);  // SkillInterface::AddSkillBuff; keep false: not in BuffData
+void host_skill_buff(int64_t id, unsigned buff, int what);  // gogs ladder.go
 uint64_t host_now_ms();
 void learn_deliver(int64_t role, unsigned skill);  // learn.cpp: TaskInterface::DeliverSkill
 void tasks_learn_skill(int64_t role, unsigned skill, unsigned level);  // OnTaskLearnSkill (learn.cpp)

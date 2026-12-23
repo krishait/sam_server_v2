@@ -253,6 +253,14 @@ func (n *npcSystem) regMsg(o *NPC) *skillW {
 		w.i64(o.sm.master).u8(uint8(b2i(o.sm.killToMaster) | b2i(!o.sm.attackable)<<1))
 	} else if o.noHit { // npc_faction.go
 		w.i64(0).u8(2)
+	} else if o.shadow != nil {
+		w.i64(0).u8(0)
+	}
+	if sh := o.shadow; sh != nil { // ladder.go: active_prop and skills of a player
+		w.u32(uint32(len(sh.props))).raw(sh.props).u32(uint32(len(sh.skills))).raw(sh.skills)
+	}
+	if iw := n.insts[o.World]; iw != nil && iw.ladder {
+		n.ladderNPC(o)
 	}
 	cb.reg = true
 	return w

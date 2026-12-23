@@ -1325,6 +1325,11 @@ static void peekLeague(ActiveImpl* a, In in) {
   a->leagueOwner = in.get<uint8_t>() != 0;
 }
 
+// ActiveImpl::ActiveImpl: the share of a buff's time that stays, by kind of buff
+// (+0x137c, 32 floats); with 0 every stun or slow is over after a second
+static void freshProps(ActiveImpl* a) {
+  for (int i = 0; i < 32; i++) a->gsf<float>(0x137c + 4 * i) = 1.f;
+}
 static void opAddPlayer(In& in) {
   int64_t id = in.get<int64_t>();
   int world = in.get<int32_t>();
@@ -1368,6 +1373,7 @@ static void opAddPlayer(In& in) {
   a->exp() = exp; a->exp2() = exp2;
   int fv = 0;
   g_buildPlayer(buildPT(), prof, level, a->base(), &fv);  // PlayerTemplate::_BuildPlayerProp
+  freshProps(a);
   *(float*)(a->prop + 4804) = 20.f;  // _max_run_speed
   *(float*)(a->prop + 4808) = 0.f;   // _min_run_speed
   updateProps(a);
@@ -1505,6 +1511,7 @@ static void opAddNPC(In& in) {
     a->killToMaster = f & 1;
     a->unhittable = f & 2;
   }
+  freshProps(a);
   *(float*)(a->prop + 4804) = 20.f;
   updateProps(a);
   a->hp() = hp > 0 ? std::min(hp, a->maxHP()) : a->maxHP();
@@ -1522,6 +1529,30 @@ static void opAddNPC(In& in) {
     Out o;
     o.i64(id).f32(a->atkRange);
     sendFrame(0x86, o);  // gogs chases up to this range
+  }
+  // optional: the copy of a player (gogs ladder.go): u32 n, active_prop of the
+  // player (PLWorldManager::CreateLadderSceneStep2), u32 n, his skills
+  if (in.off + 8 <= in.n) {
+    uint32_t pn = in.get<uint32_t>();
+    const unsigned char* props = in.bytes(pn);
+    uint32_t sn = in.get<uint32_t>();
+    const unsigned char* sk = in.bytes(sn);
+    if (!in.bad && pn == sizeof a->prop) {
+      if (sn > 0) {
+        base_wrapper w;
+        w.buf.assign(sk, sk + sn);
+        ObjectInterface quiet(a);
+        quiet._ignore_flag = true;
+        try {
+          a->skill.Load(quiet, w);
+        } catch (...) {
+          LOGI("skillhost: npc %lld: skill data (%u bytes) failed to load\n", (long long)id, sn);
+        }
+      }
+      memcpy(a->prop, props, pn);  // the passive skills are in it already
+      a->hp() = hp > 0 ? std::min(hp, a->maxHP()) : a->maxHP();
+      a->mp() = a->maxMP();
+    }
   }
   LOGV("skillhost: npc %lld tid %d level %d hp %d/%d\n", (long long)id, tid, level, a->hp(), a->maxHP());
 }
@@ -1916,6 +1947,13 @@ static void handle(uint8_t op, In& in) {
       int what = in.get<uint8_t>(), param = in.get<int32_t>(), level = in.get<int32_t>(), secs = in.get<int32_t>();
       ActiveImpl* a = findID(id);
       if (!in.bad && a && !a->npc) duel_ask(a, target, what, param, level, secs);
+      break;
+    }
+    case 0x22: {  // {i64 id, u16 buff, u8 what}: gogs ladder.go
+      int64_t id = in.get<int64_t>();
+      unsigned buff = in.get<uint16_t>();
+      int what = in.get<uint8_t>();
+      if (!in.bad) host_skill_buff(id, buff, what);
       break;
     }
     case 0x10: opTaskLoad(in); break;

@@ -13,6 +13,7 @@ import (
 	"samnet/internal/gnet"
 	"samnet/internal/gnetsrv"
 	"samnet/internal/gsbot"
+	"samnet/internal/gsproto"
 	"samnet/internal/handler"
 	"samnet/internal/store"
 	"samnet/internal/uproto"
@@ -78,6 +79,9 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 // testCtrlData is the game data of the ctrl of startTestLine; without it nothing costs.
 var testCtrlData string
+
+// testOnS2C sees the messages of the clients of startTestLine that enter after it is set.
+var testOnS2C func(*gsproto.Msg)
 
 // startTestLine runs db + ctrl + gate (all Go) with the Go gs as line 6;
 // enter logs a gsbot client in on it.
@@ -155,6 +159,7 @@ func startTestLine(t *testing.T, st *store.Store, edit func(*Config)) (*Server, 
 		if err := b.EnterWorld(roleID, 6); err != nil {
 			t.Fatalf("%s enter world: %v", uid, err)
 		}
+		b.OnS2C = testOnS2C
 		stt := b.Track()
 		if len(onFrame) > 0 {
 			b.OnFrame = onFrame[0]
