@@ -297,6 +297,15 @@ void onBroadcastNear(void*, void*, const void* p, size_t n, const void*, float) 
 bool onMultiSend(int, const void*, const void*, const void* p, size_t n, int64_t) {
   return true;
 }
+// GMSV::SendAcceptChargeAwardRequest: the award for a top-up is given by the
+// database, gogs asks it (charge_award.go)
+struct AwardObj { int tid, count, location; };
+struct ChargeAward { int tid, mask; int64_t money; int bindCash; std::vector<AwardObj> objs; };
+std::vector<ChargeAward> g_charge;
+bool onChargeAward(void*, int tid, int mask, int64_t money, int bindCash, const std::vector<AwardObj>& objs) {
+  if (g_collect) g_charge.push_back({tid, mask, money, bindCash, objs});
+  return true;
+}
 // Log::Log(level, fmt, ...)
 struct LogLine { int level; std::string text; };
 std::vector<LogLine> g_logs;
@@ -386,6 +395,7 @@ bool initGs() {
   hook("_ZN4GMSV14SendClientDataEiliPKvm", (void*)onSendClient);
   hook("_ZN4GMSV19MultiSendClientDataEiPKSt4pairIliES3_PKvml", (void*)onMultiSend);
   hook("_ZN4GMSV19MultiSendClientDataEiPKSt4pairIliES3_PKvm", (void*)onMultiSend);
+  hook("_ZN4GMSV28SendAcceptChargeAwardRequestE15ObjectInterfaceiiliRKSt6vectorINS_18charge_award_obj_tESaIS2_EE", (void*)onChargeAward);
 
   // no map here: gogs shows the player around and enters the region itself
   hook("_Z18AutoBroadcastCSMsgP5WorldP5SlicePKvmli", (void*)onBroadcast);
@@ -586,7 +596,9 @@ struct Gamer {
 //   u32 n, active_prop after (kPropSize bytes, or none without kWantProps),
 //   u16 packets, each {u8 to, u32 n, data}, u16 log lines, each {i32 level, u32 n, text},
 //   u16 quest events, each {u32 n, mangled name of the libtask function, u32 a, b, c},
-//   u16 steps, each {i32 result}
+//   u16 steps, each {i32 result},
+//   u8 1 and {i32 activity, i32 mask, i64 money, i32 bind cash, u16 n, n x {i32
+//   item, i32 count, i32 bag}} when the database has to give a top-up award
 
 enum { kDead = 1, kCombat = 2, kAwards = 4, kEntryPackets = 8, kWantProps = 16, kLive = 32, kKeep = 64, kFirst = 128 };
 const size_t kLastUpdateOff = 0x25ac;  // PlayerImpl: when the role was saved last
@@ -712,7 +724,7 @@ void notifyFight(Gamer& g) {
   if (at<bool>(f, 0xf8)) sym<int (*)(void*, void*)>("_ZN16PlayerFightValue6NotifyEP10PlayerImpl")(f, g.imp);
 }
 
-void clearOut() { g_out.clear(); g_logs.clear(); g_tasks.clear(); }
+void clearOut() { g_out.clear(); g_logs.clear(); g_tasks.clear(); g_charge.clear(); }
 
 void run(uint32_t seq, In in, OutBuf& o) {
   int64_t rid = in.get<int64_t>();
@@ -777,6 +789,12 @@ void run(uint32_t seq, In in, OutBuf& o) {
   for (auto& t : g_tasks) o.blob(t.name.data(), t.name.size()).put(t.a).put(t.b).put(t.c);
   o.put<uint16_t>(results.size());
   for (int32_t r : results) o.put(r);
+  o.put<uint8_t>(g_charge.size() ? 1 : 0);
+  if (g_charge.size()) {
+    auto& c = g_charge[0];
+    o.put<int32_t>(c.tid).put<int32_t>(c.mask).put<int64_t>(c.money).put<int32_t>(c.bindCash).put<uint16_t>(c.objs.size());
+    for (auto& x : c.objs) o.put<int32_t>(x.tid).put<int32_t>(x.count).put<int32_t>(x.location);
+  }
   clearOut();
   if (flags & kKeep) {
     if (g_live.size() >= 100) g_live.clear();

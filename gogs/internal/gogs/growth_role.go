@@ -835,6 +835,9 @@ func (s *Server) growCmd(p *Player, name string, data []byte, flags uint32) {
 	}
 	s.growSend(p, a.packets)
 	s.growAfter(p, r, a)
+	if a.charge != nil {
+		s.chargeAward(p, a.charge)
+	}
 }
 
 func (s *Server) growAfter(p *Player, r *growRole, a *growAns) {

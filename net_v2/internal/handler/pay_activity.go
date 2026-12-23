@@ -69,10 +69,13 @@ type actTempl struct {
 	Period        int32
 	Cond          int32
 	Param1        int32
+	Param2        int32
+	PreActivity   int32 // pre_activity_id
 	VisibleServer int32
 	VisibleRole   int32
 	Invisible     []int32
 	Thresholds    []int32
+	Prices        []int32 // award_price_list
 }
 
 // isPayCond: award conditions OnPayActivity accepts.
@@ -214,10 +217,13 @@ func loadActTempl(path string) (map[int32]*actTempl, error) {
 			Period:        num("period"),
 			Cond:          num("award_cond"),
 			Param1:        num("award_cond_param1"),
+			Param2:        num("award_cond_param2"),
+			PreActivity:   num("pre_activity_id"),
 			VisibleServer: num("visible_server"),
 			VisibleRole:   num("visible_role"),
 			Invisible:     actTemplInts(get("invisible_server_list")),
 			Thresholds:    actTemplInts(get("threshold_list")),
+			Prices:        actTemplInts(get("award_price_list")),
 		}
 		out[t.ID] = t
 	}

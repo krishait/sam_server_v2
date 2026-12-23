@@ -181,13 +181,10 @@ func (h *Handler) onGetChargeAwardInfo(s gnetsrv.Session, payload []byte) error 
 	if err := decodeMsg(payload, &req); err != nil {
 		return err
 	}
-	notify := uproto.ChargeAwardNotify{
-		Accountid:  req.Accountid,
-		Roleid:     req.Roleid,
-		UclientSid: req.UclientSid,
-	}
-	_ = h.Store.ReadTx(func(tx *store.Tx) error {
-		v, ok, err := tx.Get("account", uproto.KeyOctets(req.Accountid))
+	notify := &uproto.ChargeAwardNotify{Accountid: req.Accountid, Roleid: req.Roleid}
+	_ = h.Store.WriteTx(func(tx *store.Tx) error {
+		key := uproto.KeyOctets(req.Accountid)
+		v, ok, err := tx.Get("account", key)
 		if err != nil || !ok {
 			return nil
 		}
@@ -195,13 +192,13 @@ func (h *Handler) onGetChargeAwardInfo(s gnetsrv.Session, payload []byte) error 
 		if decodeMsg(v, &acc) != nil {
 			return nil
 		}
-		notify.CashAdd = acc.CashAdd
-		for _, ca := range acc.ChargeAward {
-			if ca.Roleid == 0 || ca.Roleid == req.Roleid {
-				notify.Award = append(notify.Award, ca)
-			}
+		changed := h.refreshChargeAward(&acc, req.Accountid, roleBase(tx, req.Roleid)) // charge_award.go
+		notify = chargeAwardNotify(&acc, req.Accountid, req.Roleid)
+		if changed {
+			return tx.Put("account", key, encodeMsg(&acc))
 		}
 		return nil
 	})
-	return s.Send(uproto.TypeChargeAwardNotify, encodeMsg(&notify))
+	notify.UclientSid = req.UclientSid
+	return s.Send(uproto.TypeChargeAwardNotify, encodeMsg(notify))
 }

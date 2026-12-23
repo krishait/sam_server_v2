@@ -113,24 +113,11 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 			acc.LastCashOrder = p.OrderId
 		}
 		// OnPayActivity (pay_activity.go): a card / gift pack adds a role
-		// activity record and PayActivityNotify; the original never keeps
-		// such an activity in the charge awards (OnChargeAward: cond 1/2/3/31).
-		isPay := false
+		// activity record and PayActivityNotify.
 		if p.GoodsType == 0 && p.ActivityTid > 0 {
-			if t := h.actTempls()[p.ActivityTid]; t != nil && isPayCond(t.Cond) {
-				isPay = true
-			}
 			pay = h.applyPayActivity(tx, &p)
 		}
-		if p.ActivityTid != 0 && !isPay {
-			acc.ChargeAward = append(acc.ChargeAward, uproto.ChargeAwardInfo{
-				Tid:           p.ActivityTid,
-				AwardValue:    p.Cash,
-				AwardIdx:      p.ActivityIdx,
-				LastAwardTime: int32(p.PaidTimestamp),
-				Roleid:        p.Roleid,
-			})
-		}
+		h.onChargeActivity(&acc, p.Accountid, roleBase(tx, p.Roleid), p.Cash) // charge_award.go
 		if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
 			return err
 		}
@@ -190,34 +177,6 @@ const (
 	errAddCashOverflow int32 = -18 // the total would overflow
 	errAddCashDB       int32 = -1  // storage error, nothing applied
 )
-
-func (h *Handler) onDBAcceptChargeAward(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
-	var req uproto.DBAcceptChargeAwardReq
-	if err := decodeMsg(body, &req); err != nil {
-		return nil, err
-	}
-	res := uproto.DBAcceptChargeAwardRes{Retcode: uproto.ErrSuccess, Vdata: req.Vdata}
-	_ = h.Store.WriteTx(func(tx *store.Tx) error {
-		if len(req.Accountid) > 0 {
-			accKey := uproto.KeyOctets(req.Accountid)
-			if aRaw, ok, _ := tx.Get("account", accKey); ok {
-				var acc uproto.Account
-				if decodeMsg(aRaw, &acc) == nil {
-					for i := range acc.ChargeAward {
-						if acc.ChargeAward[i].Tid == req.ActivityTid && (acc.ChargeAward[i].Roleid == 0 || acc.ChargeAward[i].Roleid == req.Roleid) {
-							acc.ChargeAward[i].AwardMask |= req.Mask
-							acc.ChargeAward[i].LastAwardTime = h.Now()
-						}
-					}
-					_ = tx.Put("account", accKey, encodeMsg(&acc))
-				}
-			}
-		}
-		_ = applyVitalRoleData(tx, req.Roleid, &req.Vdata)
-		return nil
-	})
-	return encodeMsg(&res), nil
-}
 
 func (h *Handler) onDBQueryCharge(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
 	var req uproto.DBQueryChargeReq

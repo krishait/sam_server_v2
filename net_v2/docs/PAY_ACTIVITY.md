@@ -31,5 +31,7 @@ Pay activities no longer go into Account.charge_award (the original keeps only c
 Ctrl `ChargeAwardNotify` (mail_chat.go): an online role gets it with its uclient_sid (gamedb sends 0 after AddCash);
 when nobody is online it is dropped, like the original (it used to be broadcast to all gates).
 
-Not ported: the full OnChargeActivity (cumulative charge activities by template); net_v2 keeps its simple
-charge_award entry per top-up with an activity.
+Top-up activities (award_cond 1, 2, 31) are counted since 2026-12-23 as in the original: `internal/handler/charge_award.go`
+(OnChargeActivity, RefreshChargeAward, DBAcceptChargeAward). AwardMask holds the steps that wait to be taken, a step
+that was not reached or was taken before is refused with 0x1ae, items go into the bag of the role. This concerns the
+C++ lines too. Not ported: the mail for the first top-up of an exact sum (cond 1, param1 1).

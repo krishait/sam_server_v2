@@ -221,6 +221,11 @@ func (s *Server) onMailCtrl(typ uint32, payload []byte) bool {
 		if m.Decode(r) == nil {
 			s.syncEnd(&m)
 		}
+	case uproto.TypeAcceptChargeAwardRe: // charge_award.go
+		var m uproto.AcceptChargeAwardRe
+		if m.Decode(r) == nil {
+			s.chargeAwardRe(&m)
+		}
 	case uproto.TypeGetExpFromMail:
 		var m uproto.GetExpFromMail
 		if m.Decode(r) == nil {

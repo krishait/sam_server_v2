@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"samnet/internal/gnet"
+	"samnet/internal/uproto"
 )
 
 // growth.go: the link to growthhost, a process that runs the player code of
@@ -78,7 +79,8 @@ type growAns struct {
 	packets       []growPacket
 	logs          []growLog
 	tasks         []growTask
-	results       []int32 // of each step
+	results       []int32                   // of each step
+	charge        *uproto.AcceptChargeAward // a top-up award the DB has to give (charge_award.go)
 
 	equip, skills bool // growth_role.go: the command changed them
 }
@@ -278,6 +280,13 @@ func decodeGrowAns(b []byte) (*growAns, error) {
 	}
 	for i, n := 0, int(r.u16()); i < n && !r.bad; i++ {
 		a.results = append(a.results, r.i32())
+	}
+	if r.u8() != 0 {
+		c := &uproto.AcceptChargeAward{ActivityTid: r.i32(), Mask: r.i32(), AwardMoney: r.i64(), AwardBindCash: r.i32()}
+		for i, n := 0, int(r.u16()); i < n && !r.bad; i++ {
+			c.AwardObjects = append(c.AwardObjects, uproto.AwardObject{Tid: r.i32(), Count: r.i32(), Location: r.i32()})
+		}
+		a.charge = c
 	}
 	if r.bad {
 		return nil, errors.New("short answer")
