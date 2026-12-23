@@ -97,10 +97,12 @@ type syncHold struct {
 }
 
 type mailState struct {
-	mu      sync.Mutex
-	pend    map[int64]*vsync
-	leaving map[int64]bool                     // no new requests: the role is being saved
-	out     func(*uproto.SystemSendMail) error // tests: capture the mails of the line
+	mu       sync.Mutex
+	pend     map[int64]*vsync
+	leaving  map[int64]bool                     // no new requests: the role is being saved
+	saving   map[int64]chan struct{}            // autosave.go: new requests wait
+	applying map[int64]*vsync                   // answered, the bag is being changed
+	out      func(*uproto.SystemSendMail) error // tests: capture the mails of the line
 }
 
 // protoMsg is a protocol both ways.
@@ -296,8 +298,7 @@ func (s *Server) syncStart(p *Player, what string, hold *syncHold, send func(upr
 	if s.isDead(p) {
 		return false
 	}
-	ms := &s.mail
-	ms.mu.Lock()
+	ms := s.saveLock(p.RoleID)
 	if old := ms.pend[p.RoleID]; ms.leaving[p.RoleID] || old != nil && time.Since(old.at) < syncTimeout {
 		ms.mu.Unlock()
 		return false
@@ -342,13 +343,30 @@ func (s *Server) syncTake(role int64, y *vsync) *vsync {
 
 // syncEnd is VDataEndSync::Handle -> VSyncComplete / player_cancel_sync.
 func (s *Server) syncEnd(m *uproto.VDataEndSync) {
-	y := s.syncTake(m.Roleid, nil)
+	ms := &s.mail
+	ms.mu.Lock()
+	y := ms.pend[m.Roleid]
+	if y != nil {
+		delete(ms.pend, m.Roleid)
+		if ms.applying == nil {
+			ms.applying = map[int64]*vsync{}
+		}
+		ms.applying[m.Roleid] = y
+	}
+	ms.mu.Unlock()
 	if y == nil {
 		log.Printf("gogs: role %d: VDataEndSync (%d) nobody waits for", m.Roleid, m.Retcode)
 		s.count("mail.sync_late")
 		return
 	}
-	defer close(y.done)
+	defer func() {
+		ms.mu.Lock()
+		if ms.applying[m.Roleid] == y {
+			delete(ms.applying, m.Roleid)
+		}
+		ms.mu.Unlock()
+		close(y.done)
+	}()
 	if m.Retcode != uproto.ErrSuccess {
 		log.Printf("gogs: role %d: %s refused, %d", m.Roleid, y.what, m.Retcode)
 		s.count("mail.sync_refused")
@@ -362,13 +380,15 @@ func (s *Server) syncEnd(m *uproto.VDataEndSync) {
 // syncClose waits for the answer of a role that leaves the line and refuses
 // new requests until syncOpen.
 func (s *Server) syncClose(role int64) {
-	ms := &s.mail
-	ms.mu.Lock()
+	ms := s.saveLock(role)
 	if ms.leaving == nil {
 		ms.leaving = map[int64]bool{}
 	}
 	ms.leaving[role] = true
 	y := ms.pend[role]
+	if y == nil {
+		y = ms.applying[role]
+	}
 	ms.mu.Unlock()
 	if y == nil {
 		return

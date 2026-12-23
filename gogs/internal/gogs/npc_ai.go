@@ -207,8 +207,9 @@ func (n *npcSystem) addAggro(o *NPC, role int64, rage int32, now time.Time) bool
 	if !isNPCID(role) && o.hiddenFrom(role) { // exclusive.go
 		return false
 	}
-	if isNPCID(role) { // only an attackable summon (summon.go)
-		if _, t := n.find(role); t == nil || t.sm == nil || !t.sm.attackable {
+	if isNPCID(role) { // an attackable summon (summon.go) or a monster of the other side (npc_faction.go)
+		_, t := n.find(role)
+		if t == nil || t.sm != nil && !t.sm.attackable || t.sm == nil && !n.foes(o, t) {
 			return false
 		}
 	}
@@ -225,7 +226,7 @@ func (n *npcSystem) addAggro(o *NPC, role int64, rage int32, now time.Time) bool
 	}
 	start := false
 	if o.ai == nil {
-		if !n.fightsPlayers(o) { // npc_faction.go
+		if _, t := n.find(role); (t == nil || t.sm != nil) && !n.fightsPlayers(o) { // npc_faction.go
 			return false
 		}
 		o.ai = &npcAI{aggro: map[int64]int32{}, lastX: o.X, lastY: o.Y, lastZ: o.Z, moved: o.mv.moved}
@@ -328,6 +329,7 @@ type npcAIPlayer struct {
 	dead                bool
 	prof, gender, level uint8
 	mp, maxHP           int32
+	body                float32 // summons and monsters
 }
 
 // npcAIOut is what one AI beat sends.
@@ -462,6 +464,7 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 		players[k] = v
 	}
 	n.summonTargets(players) // summon.go: monsters fight them like players
+	n.mobTargets(players)
 	near := n.inspired(masters)
 	for _, w := range n.worlds {
 		for _, o := range w.npcs {
@@ -566,6 +569,26 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 		n.ext.casts = n.ext.casts[:0]
 	}
 	return out
+}
+
+// mobTargets adds the monsters that others fight. Caller holds n.mu.
+func (n *npcSystem) mobTargets(players map[int64]npcAIPlayer) {
+	for _, w := range n.worlds {
+		for _, o := range w.npcs {
+			if o.ai == nil || o.sm != nil || o.cb.dead {
+				continue
+			}
+			for id := range o.ai.aggro {
+				if _, ok := players[id]; ok || !isNPCID(id) {
+					continue
+				}
+				if t := w.npcs[id]; t != nil && t.sm == nil && n.foes(o, t) {
+					players[id] = npcAIPlayer{world: t.World, x: t.X, y: t.Y, z: t.Z, hp: t.cb.hp, level: t.Level, maxHP: t.MaxHP,
+						body: npcBody(t.cb.raw, t.Strong)}
+				}
+			}
+		}
+	}
 }
 
 // Which monsters think. gs beats a monster every second only while a player
@@ -700,7 +723,17 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 		ai.target = target
 		ai.until = now.Add(p.aggroTime)
 	}
-	if !o.cb.reg {
+	if isNPCID(target) { // perhaps nobody sees them
+		_, t := n.find(target)
+		if !o.cb.reg || !t.cb.reg {
+			for _, m := range []*NPC{o, t} {
+				if !m.cb.reg {
+					out.casters = append(out.casters, m.ID)
+				}
+			}
+			return nil
+		}
+	} else if !o.cb.reg {
 		needReg[target] = true
 		return nil
 	}
@@ -743,7 +776,7 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 	if rng <= 0 {
 		rng = npcAIDefaultRange
 	}
-	rng += npcBody(o.cb.raw, o.Strong) // NPCSkillRange: + bodies (players 0)
+	rng += npcBody(o.cb.raw, o.Strong) + pl.body // NPCSkillRange: + bodies (players 0)
 	d := dist2D(o.X, o.Z, pl.x, pl.z)
 	if d <= rng {
 		var msgs []npcMoveMsg

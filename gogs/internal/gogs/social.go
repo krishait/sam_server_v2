@@ -274,7 +274,7 @@ func (s *Server) quickGoto(p *Player, world, line int32, x, y, z float32) {
 		world = at.WorldTid
 	}
 	fin := func(v float32) bool { return !math.IsNaN(float64(v)) && math.Abs(float64(v)) < 1e5 }
-	if s.instOfKey(at.WorldTid) != nil || s.isDead(p) || s.trans == nil || s.trans.types[world] != 1 || !fin(x) || !fin(y) || !fin(z) {
+	if s.instOfKey(at.WorldTid) != nil || s.isDead(p) || s.flightOf(p.RoleID) != nil || s.trans == nil || s.trans.types[world] != 1 || !fin(x) || !fin(y) || !fin(z) {
 		refuse(errQuickGotoPlace)
 		return
 	}
@@ -391,7 +391,7 @@ var lookPackets = map[string]bool{"player_equip_detail": true, "player_property"
 func (s *Server) jumpTo(p *Player, world int32, x, y, z float32, dir uint8) {
 	old := s.world.snap(p)
 	d := s.world.move(p, world, x, y, z, dir)
-	s.sendCmd(p, "object_notify_pos", map[string]any{"x": x, "y": y, "z": z, "dir": dir, "inst_id": world, "reason": notifyTeleport})
+	s.sendCmd(p, "object_notify_pos", map[string]any{"x": x, "y": y, "z": z, "dir": dir, "inst_id": s.mapTid(world), "reason": notifyTeleport})
 	if old.WorldTid != world {
 		s.applyDiff(p, d, nil)
 		s.npcs.forget(p.RoleID) // the client dropped every object with the old scene

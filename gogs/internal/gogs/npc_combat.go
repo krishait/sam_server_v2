@@ -162,7 +162,7 @@ func (s *Server) syncNPCs(p *Player) {
 		return
 	}
 	n := s.npcs
-	var adds, moves []*skillW
+	var adds, sides, moves []*skillW
 	var added []int64
 	addedWorlds := map[int32]bool{}
 	n.mu.Lock()
@@ -174,7 +174,7 @@ func (s *Server) syncNPCs(p *Player) {
 		cb := &o.cb
 		if !cb.reg {
 			w := n.regMsg(o)
-			adds = append(adds, w)
+			adds, sides = append(adds, w), append(sides, n.sideMsg(o))
 			added = append(added, o.ID)
 			addedWorlds[o.World] = true
 		} else if cb.world == o.World && cb.x == o.X && cb.y == o.Y && cb.z == o.Z && cb.dir == o.Dir {
@@ -185,15 +185,16 @@ func (s *Server) syncNPCs(p *Player) {
 		cb.world, cb.x, cb.y, cb.z, cb.dir = o.World, o.X, o.Y, o.Z, o.Dir
 	}
 	n.mu.Unlock()
-	s.sendNPCRegs(added, addedWorlds, adds)
+	s.sendNPCRegs(added, addedWorlds, append(adds, sides...), len(adds))
 	for _, w := range moves {
 		c.link.send(0x05, w)
 	}
 }
 
-func (s *Server) sendNPCRegs(ids []int64, worlds map[int32]bool, adds []*skillW) {
+// sendNPCRegs sends the ADD_NPCs, the first num of msgs, and their factions.
+func (s *Server) sendNPCRegs(ids []int64, worlds map[int32]bool, msgs []*skillW, num int) {
 	c := s.combat
-	if len(adds) == 0 {
+	if num == 0 {
 		return
 	}
 	c.mu.Lock()
@@ -206,8 +207,12 @@ func (s *Server) sendNPCRegs(ids []int64, worlds map[int32]bool, adds []*skillW)
 	for wk := range worlds {
 		c.ensureWorldMap(wk)
 	}
-	for _, w := range adds {
-		c.link.send(0x03, w)
+	for i, w := range msgs {
+		if i < num {
+			c.link.send(0x03, w)
+		} else {
+			c.link.send(0x25, w)
+		}
 	}
 	s.count("combat.npc_registered")
 }
@@ -219,19 +224,19 @@ func (s *Server) regCasters(ids []int64) {
 		return
 	}
 	n := s.npcs
-	var adds []*skillW
+	var adds, sides []*skillW
 	var added []int64
 	worlds := map[int32]bool{}
 	n.mu.Lock()
 	for _, id := range ids {
 		if _, o := n.find(id); o != nil && o.cb.raw != nil && !o.cb.dead && !o.cb.reg {
-			adds, added = append(adds, n.regMsg(o)), append(added, id)
+			adds, sides, added = append(adds, n.regMsg(o)), append(sides, n.sideMsg(o)), append(added, id)
 			worlds[o.World] = true
 			o.cb.world, o.cb.x, o.cb.y, o.cb.z, o.cb.dir = o.World, o.X, o.Y, o.Z, o.Dir
 		}
 	}
 	n.mu.Unlock()
-	s.sendNPCRegs(added, worlds, adds)
+	s.sendNPCRegs(added, worlds, append(adds, sides...), len(adds))
 }
 
 // regMsg is ADD_NPC of a monster; from now on skillhost has it. Caller holds
@@ -281,6 +286,7 @@ func (s *Server) npcDie(id, killer int64) {
 	o.mv.on, o.mv.cruising = false, false
 	w, _ := n.find(id)
 	n.polDeath(w, o, killer) // npc_policy.go
+	n.bossGone(o)            // leaguemine.go
 	o.ai = nil
 	n.deathDeeds(w, o)              // minion.go: scene data, monsters and mines when dead
 	n.instDeathEvent(w, killer, id) // commander.go
@@ -294,6 +300,7 @@ func (s *Server) npcDie(id, killer int64) {
 			s.sendCmd(p, "npc_dead", pkt)
 		}
 	}
+	s.scriptKill(killer, id) // mobscript.go
 	s.count("combat.npc_dead")
 	s.npcFlush()
 	time.AfterFunc(corpse, func() { s.npcDisappear(id) })

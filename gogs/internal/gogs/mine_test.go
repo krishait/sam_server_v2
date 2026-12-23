@@ -79,7 +79,7 @@ func TestMineSkillhost(t *testing.T) {
 	st.mu.Lock()
 	n := 0
 	for _, m := range st.matters {
-		if m.mine != nil && m.world == world {
+		if m.mine != nil && m.world == world && m.mine.t.need == 0 {
 			n++
 			// one with a drop, then the quickest: waitFor gives it 5 s
 			if mine == nil {

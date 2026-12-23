@@ -30,8 +30,20 @@ package gogs
 //     comes back after the area's refresh time (MINE_CONFIG refresh_time when
 //     0) at a new place.
 //
-// Not done: team mining (OnTaskTeamMining, shared drop), need/exclusive buff,
-// tools, league and faction mines, gather_success_task_id, mine packages.
+//   - is_multiple: many players gather at once; is_multiple without
+//     is_need_roll drops nothing. A mine can be gathered times_min..times_max
+//     times (0: without end), a permanent one stays empty afterwards (53).
+//     State changes go around as mine_status_notify (94).
+//   - need_buff / exclusive_buff are asked at the start (nothing is said when
+//     they do not fit); cast_on_gather_success is a rune skill cast on the
+//     player, gather_success_task_id a quest he gets, instance_tid_when_success
+//     an instance he goes to. A hit ends the gathering unless uninterruptable,
+//     so does going further than gather_end_range.
+//   - mines of guilds: leaguemine.go.
+//
+// Not done: tools (id_equipment_required, eliminate_tool: not in the data),
+// drops shared in a team (is_share_in_team), battle and camp mines (their maps
+// are not hosted here), aggros (not in the data).
 //
 // A gathered mine (MineMatterImpl::OnMined; levers and chests of instances)
 // can switch spawn controllers on and off, call monsters and leave mines; its
@@ -59,6 +71,10 @@ const (
 	errMineCooling  = 10
 	errMineFar      = 2
 	mineRefreshMin  = 5 * time.Second
+	errMineEmpty    = 53
+	errMineSide     = 52
+	s2cMineStatus   = 94
+	mineTimesMax    = 999999999
 	tevMining       = 11 // tasks.h TEV_MINING: u32 mine tid -> OnTaskMining
 )
 
@@ -73,6 +89,17 @@ type mineTmpl struct {
 	task, task2          uint32
 	permanent            bool
 	cooldown, protect    float32
+
+	multi, roll, noBreak bool   // is_multiple, is_need_roll, uninterruptable
+	need, excl           uint32 // buffs
+	runeStart, rune      uint32 // cast_on_gather_begin, cast_on_gather_success
+	runeLevel            uint8
+	quest                uint32 // gather_success_task_id
+	times                [2]int32
+	league               bool
+	exclMap              int32
+	inst                 int32  // instance_tid_when_success
+	chaos                uint32 // chaos_element_tid
 
 	scene             [4][2]int32 // modify_scene_param_when_success {key, delta}
 	mobPack, minePack int32       // called when gathered (minion.go)
@@ -105,6 +132,20 @@ func readMineTmpl(raw []byte) mineTmpl {
 		permanent: u(148) != 0, cooldown: f(264), protect: f(268)}
 	for i := range t.drop {
 		t.drop[i] = u(92 + 4*i)
+	}
+	t.need, t.excl, t.runeStart, t.rune, t.runeLevel, t.quest = u(60), u(64), u(68), u(72), uint8(min(u(76), 255)), u(80)
+	t.roll, t.noBreak = u(88) != 0, u(116) != 0
+	t.times = [2]int32{mineTimesMax, mineTimesMax}
+	if len(raw) >= 304 {
+		t.multi = u(292) != 0
+		for i := range t.times {
+			if v := int32(u(296 + 4*i)); v != 0 {
+				t.times[i] = v
+			}
+		}
+	}
+	if len(raw) >= 396 {
+		t.league, t.exclMap, t.inst, t.chaos = u(348) != 0, int32(u(352)), int32(u(388)), u(392)
 	}
 	t.mobPack, t.minePack = int32(u(120)), int32(u(124))
 	ctrls := func(o int) mineCtrls {
@@ -139,8 +180,8 @@ type mineObj struct {
 	t       mineTmpl
 	born    time.Time
 	coolTo  time.Time
-	busy    int64 // the player gathering it
-	serial  uint64
+	busy    int64 // the player gathering it (never with multi)
+	left    int32 // how often it can still be gathered
 }
 
 type mineState struct {
@@ -148,12 +189,14 @@ type mineState struct {
 	spawned map[int32]bool
 	filled  map[*spawnMine]bool // spawner.go: areas with their mines out
 	tmpls   map[uint32]mineTmpl
-	serial  uint64
+	gathers map[int64]*gathering
+	chaos   map[int64]map[uint32]int32 // chaosElement: taken by a player
 }
 
 func (s *Server) mineSt() *mineState {
 	s.mineOnce.Do(func() {
-		s.mines = &mineState{spawned: map[int32]bool{}, filled: map[*spawnMine]bool{}, tmpls: map[uint32]mineTmpl{}}
+		s.mines = &mineState{spawned: map[int32]bool{}, filled: map[*spawnMine]bool{}, tmpls: map[uint32]mineTmpl{},
+			gathers: map[int64]*gathering{}, chaos: map[int64]map[uint32]int32{}}
 	})
 	return s.mines
 }
@@ -264,6 +307,7 @@ func (s *Server) mineWorldGone(world int32) {
 
 func (s *Server) mineGone(m *matter) {
 	if roles := s.removeMatter(m); roles != nil {
+		s.leagueMineGone(m)
 		s.sendToRoles(roles, newPkt(s2cObjectDisappear).i64(m.id))
 	}
 }
@@ -325,27 +369,25 @@ func (s *Server) spawnMine(world int32, a *spawnMine, tid uint32, offset float32
 		}
 	}
 	s.addMine(&matter{world: world, x: x, y: y, z: z, dir: dirByte([3]float32{f(4), f(5), f(6)}),
-		mine: &mineObj{tid: tid, area: a, offset: offset, refresh: refresh, t: t, born: time.Now(), serial: s.mineSerial()}})
-}
-
-func (s *Server) mineSerial() uint64 {
-	st := s.mineSt()
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	st.serial++
-	return st.serial
+		mine: &mineObj{tid: tid, area: a, offset: offset, refresh: refresh, t: t, born: time.Now()}})
 }
 
 // mineDeeds is MineMatterImpl::OnMined: what a gathered mine sets off.
-func (s *Server) mineDeeds(m *matter) {
+func (s *Server) mineDeeds(m *matter) { s.mineDeedsBy(m, nil) }
+
+func (s *Server) mineDeedsBy(m *matter, p *Player) {
 	t := m.mine.t
 	n := s.npcs
 	if n == nil {
 		return
 	}
+	src := minionSrc{x: m.x, y: m.y, z: m.z, dir: m.dir}
+	if p != nil && t.league && p.info != nil {
+		src.level, src.league, src.caller = p.Level, p.info.LeagueId, p.RoleID
+		s.leagueMined(p, m)
+	}
 	n.mu.Lock()
 	if w := n.worlds[m.world]; w != nil {
-		src := minionSrc{x: m.x, y: m.y, z: m.z, dir: m.dir}
 		for _, c := range t.scene { // BeMined
 			if c[0] > 0 && n.ext != nil {
 				n.addScene(w.tid, c[0], c[1])
@@ -377,6 +419,10 @@ func (s *Server) mineDeeds(m *matter) {
 
 // addMine puts a mine into the world (no life, no pick-up: addMatter without the timers).
 func (s *Server) addMine(m *matter) {
+	m.mine.left = m.mine.t.times[0]
+	if d := m.mine.t.times[1] - m.mine.t.times[0]; d > 0 {
+		m.mine.left += rand.Int31n(d + 1)
+	}
 	st := s.rewardSt()
 	st.mu.Lock()
 	st.serial++
@@ -384,6 +430,7 @@ func (s *Server) addMine(m *matter) {
 	m.seen = map[int64]bool{}
 	st.matters[m.id] = m
 	st.mu.Unlock()
+	s.leagueMineNew(m) // leaguemine.go
 	pkt := newPkt(s2cMatterEnter)
 	matterInfo(pkt, m)
 	for _, p := range s.playersNear(m.world, m.x, m.z) {
@@ -413,8 +460,33 @@ func (s *Server) handleMineCmd(p *Player, name string, data []byte) bool {
 	return true
 }
 
+// gathering is a GatherSession: one player at one mine.
+type gathering struct {
+	m     *matter
+	timer *time.Timer
+	asked bool // the bar is full, ctrl decides (leaguemine.go)
+}
+
+func (s *Server) gatherOf(role int64) *gathering {
+	st := s.mineSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.gathers[role]
+}
+
+// gather is MineMatterImpl::MessageHandler MSG 0x46.
 func (s *Server) gather(p *Player, mid int64, task, task2 uint32) {
 	s.count("mine.gather")
+	if s.gatherOf(p.RoleID) != nil {
+		return // PrepareGatherSession waits for the end of the other one
+	}
+	var league int64
+	rank := uint8(0)
+	if p.info != nil {
+		s.world.mu.Lock()
+		league, rank = p.info.LeagueId, p.info.LeagueCaste
+		s.world.mu.Unlock()
+	}
 	st := s.rewardSt()
 	st.mu.Lock()
 	m := st.matters[mid]
@@ -430,7 +502,7 @@ func (s *Server) gather(p *Player, mid int64, task, task2 uint32) {
 	dx, dy, dz := v.X-m.x, v.Y-m.y, v.Z-m.z
 	code := int32(0)
 	switch {
-	case mo.busy != 0 && mo.busy != p.RoleID:
+	case !t.multi && mo.busy != 0:
 		code = errMineBusy
 	case int32(p.Level) < t.levelMin:
 		code = errMineLevelLow
@@ -438,29 +510,104 @@ func (s *Server) gather(p *Player, mid int64, task, task2 uint32) {
 		code = errMineLevelHi
 	case t.task != task || t.task2 != task2:
 		code = errMineTask
+	case t.league && league == 0:
+		code = errMineNoLeague
+	case t.league && t.exclMap != 0 && s.mapOwner(t.exclMap) != league:
+		code = errMineOwner
+	case t.league && (rank < 3 || rank > 5):
+		code = errMineRank
+	case mo.left <= 0:
+		code = errMineEmpty
+	case t.sideOn && (t.side[0][0]|t.side[1][0]|t.side[2][0])&playerFaction == 0:
+		code = errMineSide
 	case now.Before(mo.coolTo) || now.Before(mo.born.Add(time.Duration(t.protect*float32(time.Second)))):
 		code = errMineCooling
 	case v.WorldTid != m.world || dx*dx+dy*dy+dz*dz > (t.startRange+1)*(t.startRange+1):
 		code = errMineFar
 	}
 	if code != 0 {
+		busy := mo.busy
 		st.mu.Unlock()
 		s.errorMessage(p, code)
+		if code == errMineBusy {
+			s.invSend(p, mineStatus(m, busy))
+		}
 		s.count("mine.refused")
 		return
 	}
-	mo.busy = p.RoleID
-	serial := mo.serial
+	if !t.multi {
+		mo.busy = p.RoleID
+	}
 	st.mu.Unlock()
+	if !t.multi {
+		s.gatherSend(m, mineStatus(m, p.RoleID))
+	}
+	g := &gathering{m: m}
+	ms := s.mineSt()
+	ms.mu.Lock()
+	ms.gathers[p.RoleID] = g
+	ms.mu.Unlock()
+	if t.need|t.excl != 0 && s.combat != nil && s.combat.link.up() {
+		// skillhost op 0x28, answer 0xA0
+		s.combat.link.send(0x28, (&skillW{}).i64(p.RoleID).i64(m.id).u32(t.need).u32(t.excl))
+		time.AfterFunc(3*time.Second, func() { // no answer
+			if x := s.gatherOf(p.RoleID); x == g && s.gatherWaits(g) {
+				s.gatherStop(p.RoleID, "no answer")
+			}
+		})
+		return
+	}
+	s.gatherStart(p, g)
+}
+
+func (s *Server) gatherWaits(g *gathering) bool {
+	st := s.mineSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return g.timer == nil
+}
+
+// onMineBuffs is frame 0xA0 {i64 role, i64 mine, u8 ok}: need_buff is there and
+// exclusive_buff is not. gs says nothing to the player otherwise.
+func (s *Server) onMineBuffs(role, mine int64, ok bool) {
+	p, g := s.world.Get(role), s.gatherOf(role)
+	if g == nil || g.m.id != mine || !s.gatherWaits(g) {
+		return
+	}
+	if p == nil || !ok {
+		s.gatherStop(role, "buff")
+		return
+	}
+	s.gatherStart(p, g)
+}
+
+// gatherStart is GatherSession::StartSession.
+func (s *Server) gatherStart(p *Player, g *gathering) {
+	t := g.m.mine.t
 	secs := t.timeMin
 	if t.timeMax > t.timeMin {
 		secs += rand.Int31n(t.timeMax - t.timeMin + 1)
 	}
-	if secs < 1 {
-		secs = 1
+	secs = max(secs, 1)
+	s.mineRune(p, t.runeStart, 1)
+	s.gatherSend(g.m, newPkt(s2cGatherStart).i64(p.RoleID).i64(g.m.id).u8(uint8(min(secs, 255))))
+	st := s.mineSt()
+	st.mu.Lock()
+	g.timer = time.AfterFunc(time.Duration(secs)*time.Second, func() { s.gatherFull(p, g) })
+	st.mu.Unlock()
+}
+
+// mineRune is SkillInterface::CastRune on the player: skillhost op 0x27.
+func (s *Server) mineRune(p *Player, rune uint32, level uint8) {
+	if rune != 0 && s.combat != nil && s.combat.link.up() {
+		s.combat.link.send(0x27, (&skillW{}).i64(p.RoleID).u16(uint16(rune)).u8(max(level, 1)))
+		s.count("mine.rune")
 	}
-	s.gatherSend(m, newPkt(s2cGatherStart).i64(p.RoleID).i64(m.id).u8(uint8(min(secs, 255))))
-	time.AfterFunc(time.Duration(secs)*time.Second, func() { s.gatherDone(p, m, serial) })
+}
+
+// mineStatus is mine_status_notify {mine, u8 1 being gathered, by whom}.
+func mineStatus(m *matter, role int64) *pktW {
+	return newPkt(s2cMineStatus).i64(m.id).u8(uint8(b2i(role != 0))).i64(role)
 }
 
 // gatherSend goes to the gatherer's watchers (the players around the mine).
@@ -470,38 +617,141 @@ func (s *Server) gatherSend(m *matter, w *pktW) {
 	}
 }
 
-// gatherDone is the end of GatherSession and MineMatterImpl::PlayerGatherMine.
-func (s *Server) gatherDone(p *Player, m *matter, serial uint64) {
-	st := s.rewardSt()
-	st.mu.Lock()
-	mo := m.mine
-	if m.gone || mo.serial != serial || mo.busy != p.RoleID {
-		st.mu.Unlock()
-		return
-	}
-	mo.busy = 0
-	v := s.world.snap(p)
-	dx, dy, dz := v.X-m.x, v.Y-m.y, v.Z-m.z
-	r := mo.t.endRange + 1
-	dead := false
-	if s.combat != nil {
-		if a, ok := s.combat.actor(p.RoleID); ok && a.dead {
-			dead = true
+// gatherTake ends the session of a player; false when it is over already.
+func (s *Server) gatherTake(role int64, g *gathering) bool {
+	ms := s.mineSt()
+	ms.mu.Lock()
+	ok := g != nil && ms.gathers[role] == g
+	if ok {
+		delete(ms.gathers, role)
+		if g.timer != nil {
+			g.timer.Stop()
 		}
 	}
-	if s.world.Get(p.RoleID) != p || v.WorldTid != m.world || dx*dx+dy*dy+dz*dz > r*r || dead {
-		st.mu.Unlock()
-		s.gatherSend(m, newPkt(s2cGatherStop).i64(p.RoleID))
-		s.count("mine.interrupted")
+	ms.mu.Unlock()
+	if !ok {
+		return false
+	}
+	st := s.rewardSt()
+	st.mu.Lock()
+	if g.m.mine.busy == role {
+		g.m.mine.busy = 0
+	}
+	st.mu.Unlock()
+	return true
+}
+
+// gatherStop: nothing comes out of it (GatherSession::TerminateSelf).
+func (s *Server) gatherStop(role int64, why string) {
+	g := s.gatherOf(role)
+	if !s.gatherTake(role, g) {
 		return
 	}
-	mo.coolTo = time.Now().Add(time.Duration(mo.t.cooldown * float32(time.Second)))
+	s.gatherSend(g.m, newPkt(s2cGatherStop).i64(role))
+	if !g.m.mine.t.multi {
+		s.gatherSend(g.m, mineStatus(g.m, 0))
+	}
+	s.count("mine.interrupted")
+	s.count("mine.stop." + why)
+}
+
+// gatherHit is GatherSession::OnAttacked.
+func (s *Server) gatherHit(role int64) {
+	if g := s.gatherOf(role); g != nil && !g.m.mine.t.noBreak {
+		s.gatherStop(role, "hit")
+	}
+}
+
+// gatherMoved is GatherSession::BreakWhenCheckRangeFail.
+func (s *Server) gatherMoved(p *Player) {
+	g := s.gatherOf(p.RoleID)
+	if g == nil {
+		return
+	}
+	v, r := s.world.snap(p), g.m.mine.t.endRange+1
+	if dx, dz := v.X-g.m.x, v.Z-g.m.z; v.WorldTid != g.m.world || dx*dx+dz*dz > r*r {
+		s.gatherStop(p.RoleID, "far")
+	}
+}
+
+// gatherFull is GatherSession::EndSession after the whole time.
+func (s *Server) gatherFull(p *Player, g *gathering) {
+	if s.gatherOf(p.RoleID) != g {
+		return
+	}
+	if s.world.Get(p.RoleID) != p || s.isDead(p) {
+		s.gatherStop(p.RoleID, "gone")
+		return
+	}
+	if s.gatherMoved(p); s.gatherOf(p.RoleID) != g {
+		return
+	}
+	if g.m.mine.t.league {
+		st := s.mineSt()
+		st.mu.Lock()
+		g.asked = true
+		st.mu.Unlock()
+		time.AfterFunc(10*time.Second, func() {
+			if s.gatherOf(p.RoleID) == g {
+				s.gatherStop(p.RoleID, "no answer")
+			}
+		})
+		s.leagueMineAsk(p, g.m)
+		return
+	}
+	s.gatherDone(p, g)
+}
+
+// gatherDone is MineMatterImpl::PlayerGatherMine and the player's MSG 0x4a.
+func (s *Server) gatherDone(p *Player, g *gathering) {
+	m := g.m
+	mo := m.mine
+	t := mo.t
+	if !s.gatherTake(p.RoleID, g) {
+		return
+	}
+	st := s.rewardSt()
+	st.mu.Lock()
+	if m.gone {
+		st.mu.Unlock()
+		s.gatherSend(m, newPkt(s2cGatherStop).i64(p.RoleID))
+		return
+	}
+	mo.coolTo = time.Now().Add(time.Duration(t.cooldown * float32(time.Second)))
+	first := mo.left > 0 // the ones after the last time get no skill and set off nothing
+	mo.left--
+	more := mo.left > 0
 	st.mu.Unlock()
 	s.gatherSend(m, newPkt(s2cGatherEnd).i64(p.RoleID).i64(m.id))
 	s.count("mine.gathered")
-	s.mineDrop(p, m)
+	if !t.multi || t.roll { // what many gather gives things only with is_need_roll
+		s.mineDrop(p, m)
+	}
+	if first {
+		s.mineRune(p, t.rune, t.runeLevel)
+		if t.quest != 0 {
+			s.taskEvent(p, tevCheckDeliver, (&skillW{}).u32(t.quest).i64(0).b)
+		}
+	}
+	s.chaosElement(p, t.chaos)
 	s.taskEvent(p, tevMining, (&skillW{}).u32(mo.tid).b) // task.go: OnTaskMining
-	s.mineDeeds(m)
+	if t.inst != 0 {
+		go s.requestCreateInstance(p, t.inst) // instance.go
+	}
+	if first {
+		s.mineDeedsBy(m, p)
+	}
+	s.mineUsed(m, more)
+}
+
+// mineUsed is MineMatterImpl::BeMined: a mine with times left stays, the last
+// time takes it away, but a permanent one stays and is empty.
+func (s *Server) mineUsed(m *matter, more bool) {
+	mo := m.mine
+	if more {
+		s.gatherSend(m, mineStatus(m, 0))
+		return
+	}
 	if mo.t.permanent {
 		return
 	}
@@ -509,6 +759,40 @@ func (s *Server) gatherDone(p *Player, m *matter, serial uint64) {
 	if mo.area != nil && mo.area.a.AutoRevive != 0 {
 		time.AfterFunc(max(mo.refresh, mineRefreshMin), func() { s.respawnMine(m) })
 	}
+}
+
+// chaosElement: a CHAOS_ELEMENT_CONFIG {.., @8 skill, @16 how often} of the
+// chaos maze gives its skill to who takes it.
+func (s *Server) chaosElement(p *Player, id uint32) {
+	if id == 0 || s.npcs == nil || s.npcs.elems == nil {
+		return
+	}
+	r, err := s.npcs.elems.GetByName("CHAOS_ELEMENT_CONFIG", id)
+	if err != nil || len(r.Raw) < 20 {
+		return
+	}
+	ms := s.mineSt()
+	ms.mu.Lock()
+	if ms.chaos[p.RoleID] == nil {
+		ms.chaos[p.RoleID] = map[uint32]int32{}
+	}
+	n := ms.chaos[p.RoleID][id]
+	ok := n == 0 || n < int32(le32(r.Raw, 16))
+	if ok {
+		ms.chaos[p.RoleID][id]++
+	}
+	ms.mu.Unlock()
+	if ok {
+		s.mineRune(p, le32(r.Raw, 8), 1)
+	}
+}
+
+func (s *Server) mineLeave(role int64) {
+	s.gatherStop(role, "left")
+	ms := s.mineSt()
+	ms.mu.Lock()
+	delete(ms.chaos, role)
+	ms.mu.Unlock()
 }
 
 // mineDrop asks skillhost for the drop of the mine's tables (op 0x14); the

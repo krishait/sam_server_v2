@@ -1,6 +1,9 @@
 package gogs
 
-import "math/bits"
+import (
+	"math/bits"
+	"time"
+)
 
 // npc_faction.go (2026-12-22): who is whose enemy.
 //
@@ -11,7 +14,12 @@ import "math/bits"
 // script calls ChangeFaction. ActiveImpl::CheckCanAttack also refuses a
 // monster with can_be_attack 0 (commanders, props).
 //
-// Monsters do not fight other monsters here, only players and their summons.
+// Monsters fight monsters of a faction that is their enemy (ActiveImpl::
+// TargetIsEnemyObject). They do not look for them by themselves: only players
+// tell the monsters around that they are there (PlayerController::TryPeepMobs).
+// Such a fight begins with a script that calls ScanEnemy, or with a skill that
+// also hits a monster of the other side, who then hits back. The exp and the
+// drop still go by the damage of the players.
 
 const factionTableID = 11 // ENEMY_FACTION_CONFIG record of the line
 
@@ -51,6 +59,49 @@ func (n *npcSystem) fightsPlayers(o *NPC) bool {
 	return n.factionEnemies(o.Faction)&playerFaction != 0
 }
 
+// foes: o may fight the monster t. Caller holds n.mu.
+func (n *npcSystem) foes(o, t *NPC) bool {
+	return o != t && o.World == t.World && o.owner == t.owner && !t.cb.dead && n.mobHit(t) && n.factionEnemies(o.Faction)&t.Faction != 0
+}
+
+// mobHit: other monsters can attack it.
+func (n *npcSystem) mobHit(o *NPC) bool {
+	return !o.forbid && !o.Service && len(o.cb.raw) >= 236 && le32(o.cb.raw, 232) != 0
+}
+
+// sideMsg is skillhost op 0x25 {i64 id, u32 faction, u32 enemies, u8 monsters may
+// hit it}. Caller holds n.mu.
+func (n *npcSystem) sideMsg(o *NPC) *skillW {
+	return (&skillW{}).i64(o.ID).u32(o.Faction).u32(n.factionEnemies(o.Faction)).u8(uint8(b2i(n.mobHit(o))))
+}
+
+// sendSide tells skillhost the new faction of a monster. Caller holds n.mu.
+func (n *npcSystem) sendSide(o *NPC) {
+	if !o.cb.reg {
+		return
+	}
+	w := n.sideMsg(o)
+	n.act(func(s *Server) {
+		if s.combat != nil && s.combat.link.up() {
+			s.combat.link.send(0x25, w)
+		}
+	})
+}
+
+// scanMobs is the first list of ScanEnemy: the enemy monsters within r.
+func (n *npcSystem) scanMobs(w *npcWorld, o *NPC, r float32, now time.Time) {
+	if o.cb.dead || n.factionEnemies(o.Faction)&^playerFaction == 0 {
+		return
+	}
+	for _, t := range w.npcs {
+		if t.sm == nil && dist2D(o.X, o.Z, t.X, t.Z) < r && n.foes(o, t) {
+			if _, ok := o.aggro()[t.ID]; !ok {
+				n.addAggro(o, t.ID, 1, now)
+			}
+		}
+	}
+}
+
 // changeFaction is AIPolicy::SetPolicyFaction (AIOBJ:ChangeFaction): the
 // fight, the seals and the tasks are over, the monster is somebody else's
 // enemy from now on. f is 1..32, the number of the bit.
@@ -70,6 +121,7 @@ func (n *npcSystem) changeFaction(w *npcWorld, o *NPC, f int) {
 		o.sc.clearTasks()
 	}
 	n.updateHit(o)
+	n.sendSide(o)
 	n.sendInfo(o)
 }
 

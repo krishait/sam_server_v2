@@ -91,6 +91,7 @@ enum TaskAct {
   TACT_CONTROLLER = 15, // i32 controller, u8 on (SetMonsterController)
   TACT_GS = 17,         // u8 n, name of a gs TaskInterface function, i64 a, b, c: growthhost runs it
   TACT_FACT = 18,       // u8 n, name of a gs TaskInterface function, i64 a, b: gogs answers with TEV_FACT
+  TACT_FLIGHT = 19,     // i32 NAVIGATE_MOVE_CONFIG (ForceMove)
   TACT_MINES = 16,      // i32 mine pack (SummonMineNearPlayer)
 };
 
@@ -116,6 +117,7 @@ int host_buff_time_left(int64_t role, int id);
 void host_buff_remove(int64_t role, int id);
 void host_buff_deliver(int64_t role, unsigned skillBuffID, bool keep = true);  // SkillInterface::AddSkillBuff; keep false: not in BuffData
 void host_skill_buff(int64_t id, unsigned buff, int what);  // gogs ladder.go
+int host_skill_buff_level(int64_t id, unsigned buff);           // gogs region.go
 uint64_t host_now_ms();
 void learn_deliver(int64_t role, unsigned skill);  // learn.cpp: TaskInterface::DeliverSkill
 void tasks_learn_skill(int64_t role, unsigned skill, unsigned level);  // OnTaskLearnSkill (learn.cpp)
@@ -131,6 +133,7 @@ bool tasks_ready();
 bool tasks_load(int64_t role, const unsigned char* data, size_t n, const TaskSnap& snap);
 void tasks_drop(int64_t role);
 bool tasks_has(int64_t role);
+void tasks_flight(int64_t role, bool on);  // on a route of ForceMove: nothing is handed in
 int tasks_state(int64_t role, unsigned quest);  // bit 0 HasTask, bit 1 IsFinishedSuccess, -1: no quests loaded
 
 // S2C task_data (115) for C2S get_task_data: PlayerTaskData::SaveForClient.

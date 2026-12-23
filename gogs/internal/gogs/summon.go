@@ -79,6 +79,7 @@ type summonCfg struct {
 	followAttack, killToMaster, specificPos bool
 	logout                                  bool
 	category, dirType, angle                int32
+	kind                                    int32 // 3: the boss of a guild (leaguemine.go)
 }
 
 func (n *npcSystem) summonCfg(id uint32) (summonCfg, bool) {
@@ -93,7 +94,7 @@ func (n *npcSystem) summonCfg(id uint32) (summonCfg, bool) {
 	i := func(off int) int32 { return int32(binary.LittleEndian.Uint32(b[off:])) }
 	return summonCfg{pack: i(8), num: i(12), levelMode: i(16), exist: i(20),
 		rng: math.Float32frombits(uint32(i(24))), rngType: i(28), rngAngle: i(32),
-		logout: i(40) != 0, followAttack: i(44) != 0, killToMaster: i(64) != 0, specificPos: i(84) != 0,
+		logout: i(40) != 0, kind: i(48), followAttack: i(44) != 0, killToMaster: i(64) != 0, specificPos: i(84) != 0,
 		category: i(88), dirType: i(92), angle: i(96)}, true
 }
 
@@ -342,7 +343,7 @@ func (n *npcSystem) summonTargets(players map[int64]npcAIPlayer) {
 	for _, w := range n.worlds {
 		for _, o := range w.npcs {
 			if o.sm != nil && o.sm.attackable && !o.cb.dead {
-				players[o.ID] = npcAIPlayer{world: o.World, x: o.X, y: o.Y, z: o.Z, hp: o.cb.hp}
+				players[o.ID] = npcAIPlayer{world: o.World, x: o.X, y: o.Y, z: o.Z, hp: o.cb.hp, body: npcBody(o.cb.raw, o.Strong)}
 			}
 		}
 	}

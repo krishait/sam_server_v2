@@ -519,16 +519,25 @@ bool strangers(ActiveImpl* a, ActiveImpl* b) {
   ActiveImpl* p = playerOf(oa ? b : a);
   return p && p->id.id != (oa ? oa : ob);
 }
+// ActiveImpl::TargetIsEnemyObject of a monster: the factions decide, for players
+// (bit 0) and for other monsters.
+bool monster_foe(const ActiveImpl* mon, const ActiveImpl* t) {
+  bool player = playerSide(t);
+  if (!mon || !mon->sided) return player && !t->unhittable;
+  if (player) return !t->unhittable && (mon->enemies & 1);
+  return t->monster && t->mobHit && (mon->enemies & t->faction);
+}
 static bool isEnemy(ActiveImpl* att, ActiveImpl* t) {
-  if (t->subobj || t == att || t->unhittable || strangers(att, t)) return false;
+  if (t->subobj || t == att || strangers(att, t)) return false;
   if (att->subobj && t->id.id == att->subOwner.id) return false;
+  if (!playerSide(att) && (att->subobj || att->monster)) return monster_foe(att->subobj ? findID(att->subOwner.id) : att, t);
+  if (t->unhittable) return false;
   if (playerSide(att)) {
     if (t->npc && !t->master) return t->monster;
     ActiveImpl *a = playerOf(att), *b = playerOf(t);
     return a && b && pvp_enemy(a, b);
   }
-  if (!att->subobj && !att->monster) return !t->npc;  // other NPCs: players only, as before
-  return playerSide(t);
+  return !t->npc;  // other NPCs: players only
 }
 static bool isFriend(ActiveImpl* att, ActiveImpl* t) {
   if (t->subobj || t == att) return false;
@@ -1850,6 +1859,37 @@ static void handle(uint8_t op, In& in) {
       if (!in.bad && a && a->npc) a->unhittable = no;
       break;
     }
+    case 0x27: {  // a rune skill of a mine on its player: {i64 role, u16 skill, u8 level} (gogs mine.go)
+      ActiveImpl* a = findID(in.get<int64_t>());
+      uint16_t skill = in.get<uint16_t>();
+      uint8_t level = in.get<uint8_t>();
+      if (in.bad || !a || a->npc || a->dead) break;
+      a->skill.CastRune(skill, level, 0, ObjectInterface(a));
+      LOGV("skillhost: %lld gets skill %u lvl %u of a mine\n", (long long)a->id.id, skill, level);
+      break;
+    }
+    case 0x28: {  // may he gather: {i64 role, i64 mine, u32 buff he needs, u32 buff he must not have} -> 0xA0 {i64 role, i64 mine, u8 ok}
+      int64_t role = in.get<int64_t>(), mine = in.get<int64_t>();
+      uint32_t need = in.get<uint32_t>(), excl = in.get<uint32_t>();
+      if (in.bad) break;
+      Out o;
+      o.i64(role).i64(mine).u8((!need || host_skill_buff_level(role, need) > 0) && (!excl || host_skill_buff_level(role, excl) <= 0));
+      sendFrame(0xA0, o);
+      break;
+    }
+    case 0x26: {  // a player on a route: {i64 role, u8 on} (gogs pathmove.go)
+      int64_t role = in.get<int64_t>();
+      bool on = in.get<uint8_t>() != 0;
+      if (!in.bad) tasks_flight(role, on);
+      break;
+    }
+    case 0x25: {  // whose enemy a monster is: {i64 id, u32 faction, u32 enemies, u8 1: monsters may hit it} (npc_faction.go)
+      ActiveImpl* a = findID(in.get<int64_t>());
+      unsigned faction = in.get<uint32_t>(), enemies = in.get<uint32_t>();
+      bool hit = in.get<uint8_t>() != 0;
+      if (!in.bad && a && a->npc) a->sided = true, a->faction = faction, a->enemies = enemies, a->mobHit = hit;
+      break;
+    }
     case 0x1E: {  // a script's monster learns skills (script_LearnSkillToTemplateLevel): {i64 id, i32 level (0: only ask), i32 n, n * i32 skill}
       ActiveImpl* a = findID(in.get<int64_t>());
       int level = in.get<int32_t>(), n = in.get<int32_t>();
@@ -1977,13 +2017,13 @@ static void handle(uint8_t op, In& in) {
       if (!in.bad && tasks_client_data(role, pkt)) host_send_self(role, pkt.data(), pkt.size());
       break;
     }
-    case 0x23: {  // {i64 role, u16 n, n * u32 quest} -> 0x9E {i64 role, u16 n, n * {u32 quest, u8 state}} (gogs exclusive.go)
+    case 0x23: {  // {i64 role, u16 n, n * u32 quest} -> 0x9E {i64 role, u16 n, n * {u32 quest, u8 state}} (gogs exclusive.go); a quest | 1 << 31 is a skill buff (region.go)
       int64_t role = in.get<int64_t>();
       int n = in.get<uint16_t>();
       std::vector<std::pair<uint32_t, uint8_t>> l;
       while (n-- > 0 && !in.bad) {
         uint32_t q = in.get<uint32_t>();
-        int st = in.bad ? -1 : tasks_state(role, q);
+        int st = in.bad ? -1 : q & 0x80000000u ? host_skill_buff_level(role, (uint16_t)q) : tasks_state(role, q);
         if (st >= 0) l.emplace_back(q, (uint8_t)st);
       }
       if (in.bad || l.empty()) break;

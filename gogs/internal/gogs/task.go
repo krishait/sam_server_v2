@@ -68,6 +68,7 @@ const (
 	tactMines     = 16
 	tactGS        = 17 // growth_role.go
 	tactFact      = 18
+	tactFlight    = 19
 
 	s2cObtainItem   = 77
 	s2cSpendMoney   = 84
@@ -577,6 +578,11 @@ func (s *Server) onTaskActions(r *skillR) {
 			where, idx, tid, res := r.u8(), r.u16(), r.i32(), r.i32()
 			if p != nil && !r.bad {
 				s.onUseItem(p, where, idx, tid, res)
+			}
+		case tactFlight: // ForceMove (pathmove.go)
+			id := r.i32()
+			if p != nil && !r.bad {
+				s.flightStart(p, id)
 			}
 		case tactCreateInstance: // instance.go
 			tid := r.i32()

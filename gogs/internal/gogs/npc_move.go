@@ -279,6 +279,7 @@ func (s *Server) stopNPCMoves() {
 func (s *Server) npcMoveBeat() {
 	s.npcs.spawnBeat(s.npcs.now()) // spawner.go
 	s.regionBeat()                 // region.go
+	s.flightBeat(time.Now())       // pathmove.go
 	s.sceneBeat()                  // commander.go
 	defer s.npcFlush()
 	for role, msgs := range s.npcs.moveTick() {

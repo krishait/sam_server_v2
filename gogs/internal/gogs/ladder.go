@@ -436,9 +436,9 @@ func (s *Server) portraitInfo(p *Player, id int64) {
 		"prof": sh.prof, "gender": sh.gender, "skin_id": sh.skin, "weapon_tid": sh.weapon})
 }
 
-// ladderBuff: skillhost op 0x22 {i64 id, u16 skill, u8 what} adds (0) or takes
+// skillBuff: skillhost op 0x22 {i64 id, u16 skill, u8 what} adds (0) or takes
 // off (1) a skill buff, or takes off a buff by its id (2), of a player or an NPC.
-func (s *Server) ladderBuff(id int64, skill uint16, what uint8) {
+func (s *Server) skillBuff(id int64, skill uint16, what uint8) {
 	if s.combat != nil {
 		s.combat.link.send(0x22, (&skillW{}).i64(id).u16(skill).u8(what))
 	}
@@ -460,9 +460,9 @@ func (s *Server) ladderEnter(p *Player) {
 	seal := f.status == ladderPrepare
 	st.mu.Unlock()
 	if seal {
-		s.ladderBuff(p.RoleID, ladderSealBuff, 0)
+		s.skillBuff(p.RoleID, ladderSealBuff, 0)
 	}
-	s.ladderBuff(p.RoleID, ladderBuffAtk, 0)
+	s.skillBuff(p.RoleID, ladderBuffAtk, 0)
 	if pay { // DoChallengeCost
 		go s.growCall(p, "pvp ladder: a try", growStep{kind: 1, data: []byte{17}})
 	}
@@ -477,10 +477,10 @@ func (n *npcSystem) ladderNPC(o *NPC) {
 			seal := f.status == ladderPrepare
 			s.instSt().mu.Unlock()
 			if seal {
-				s.ladderBuff(id, ladderSealBuff, 0)
+				s.skillBuff(id, ladderSealBuff, 0)
 			}
 		}
-		s.ladderBuff(id, ladderBuffDef, 0)
+		s.skillBuff(id, ladderBuffDef, 0)
 	})
 }
 
@@ -527,10 +527,10 @@ func (s *Server) ladderStatus(inst *instWorld, was, to, result int) {
 	st.mu.Unlock()
 	switch to {
 	case ladderOpen:
-		s.ladderBuff(npc, ladderSealBuff, 1)
+		s.skillBuff(npc, ladderSealBuff, 1)
 		if p := s.world.Get(f.attacker); p != nil {
-			s.ladderBuff(p.RoleID, ladderSealBuff, 1)
-			s.ladderBuff(p.RoleID, ladderOpenBuff, 2)
+			s.skillBuff(p.RoleID, ladderSealBuff, 1)
+			s.skillBuff(p.RoleID, ladderOpenBuff, 2)
 			s.sendCmd(p, "pvpladder_combat_open", map[string]any{"open_duration": ladderOpenSecs})
 		}
 	case ladderFinish: // MSG 0x2d: the opponent goes away

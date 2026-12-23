@@ -35,7 +35,8 @@ type Player struct {
 	ready     bool          // initial entry started (EnterWorldEx or first C2S)
 	enterDone chan struct{} // closed when initial entry packets have been sent
 	cell      cellKey
-	sneak     bool // sneak.go: the others do not see the player
+	sneak     bool      // sneak.go: the others do not see the player
+	saveAt    time.Time // autosave.go
 }
 
 type cellKey struct {

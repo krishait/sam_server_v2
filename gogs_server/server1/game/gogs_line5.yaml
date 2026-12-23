@@ -24,4 +24,4 @@ gs_conf: gs.conf
 gs_ext_conf: ext5.conf
 gs_data_root: ../../config
 skill_host: 127.0.0.1:29905
-save_tasks: false  # task.go: quest data to the DB only when true (check quests first)
+save_tasks: true  # task.go: quest progress goes to the DB with the role

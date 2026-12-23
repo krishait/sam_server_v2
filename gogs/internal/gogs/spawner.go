@@ -32,7 +32,12 @@ import (
 //   - The generator's aggression: 1 makes the monster aggressive, 2 peaceful,
 //     0 leaves it to the template. npc type 0 is a monster package.
 //
-// Controllers with opening times (world bosses by the clock) are not done.
+//   - Opening and closing times (Crontab): the minute in which the clock
+//     reaches them. A line that starts later than that waits for the next time.
+//     In the data only map c31 has opening times that are switched on; the ones
+//     of the world bosses (12:10, 20:10, 22:10) carry the flag "invalid": the
+//     script of a monster of the map opens them (policy153.lua and others, with
+//     the hour of the line), here only their closing time counts.
 
 // spawnCtrl is a SpawnerCtrl of a world.
 type spawnCtrl struct {
@@ -359,7 +364,17 @@ func (n *npcSystem) spawnBeat(now time.Time) {
 	defer n.mu.Unlock()
 	for _, w := range n.worlds {
 		for _, sc := range w.ctrls {
+			if sc.off {
+				continue
+			}
 			if !sc.active {
+				if sc.c.AtInvalid == 0 && dueAt(sc.c.At, now, sc.c.Range) {
+					n.ctrlOn(w, sc)
+				}
+				continue
+			}
+			if sc.c.StInvalid == 0 && dueAt(sc.c.St, now, 0) {
+				n.ctrlOff(w, sc)
 				continue
 			}
 			if !sc.filled {
@@ -381,8 +396,31 @@ func (n *npcSystem) spawnBeat(now time.Time) {
 			}
 		}
 		for _, o := range old {
+			n.bossGone(o) // leaguemine.go
 			n.removeLocked(w, o)
 			n.respawnLater(o) // the spawner takes it back as a dead one
+		}
+	}
+}
+
+// dueAt is Crontab::CheckTime <= 0 for {year, month from 0, weekday from
+// Sunday, day, hour, minute}, below 0 is any. within: seconds that a time stays
+// due (gs CheckTime2, over a minute only).
+func dueAt(at [6]int32, now time.Time, within int32) bool {
+	if at[5] < 0 { // gs asserts a minute
+		return false
+	}
+	for back := time.Duration(0); ; back += time.Minute {
+		t := now.Add(-back)
+		ok := true
+		for i, v := range [6]int{t.Year(), int(t.Month()) - 1, int(t.Weekday()), t.Day(), t.Hour(), t.Minute()} {
+			ok = ok && (at[i] < 0 || int(at[i]) == v)
+		}
+		if ok {
+			return true
+		}
+		if within <= 60 || back+time.Minute >= time.Duration(within)*time.Second {
+			return false
 		}
 	}
 }

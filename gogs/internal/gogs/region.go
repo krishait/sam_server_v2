@@ -19,8 +19,12 @@ import (
 // (without it a player counts once until the region is switched on again), a
 // limit of players inside, and events for entering and for leaving:
 //
-//	5 a skill buff while inside (not done), 6 a spawn controller is switched
-//	on, 9 NPCs for that player alone (exclusive.go).
+//	5 a skill buff while inside, 6 a spawn controller is switched on, 9 NPCs
+//	for that player alone (exclusive.go).
+//
+// The skill buff lies on a player as long as one of his regions gives it (gs
+// takes it off with any of them, so it was lost between two that overlap), and
+// is not saved with the role.
 //
 // A condition is asked again every time: a player who no longer meets it (the
 // quest is done) leaves the region without a step.
@@ -235,6 +239,7 @@ type regionState struct {
 	inside  map[int64]bool
 	history map[int64]bool         // who has been inside since it was switched on
 	alone   map[int64][]*spawnArea // exclusive.go: the NPCs of the players inside
+	buffs   []uint16               // the skill buffs of its events
 }
 
 func (n *npcSystem) loadRegions(w *npcWorld, file string) {
@@ -243,7 +248,13 @@ func (n *npcSystem) loadRegions(w *npcWorld, file string) {
 		log.Printf("gogs: world %d regions: %v", w.tid, err)
 	}
 	for _, g := range gs {
-		w.regions = append(w.regions, &regionState{g: g, on: g.active, inside: map[int64]bool{}, history: map[int64]bool{}, alone: map[int64][]*spawnArea{}})
+		r := &regionState{g: g, on: g.active, inside: map[int64]bool{}, history: map[int64]bool{}, alone: map[int64][]*spawnArea{}}
+		for _, e := range g.enter {
+			if e.typ == regionEvBuff && e.id > 0 && e.id <= math.MaxUint16 {
+				r.buffs = append(r.buffs, uint16(e.id))
+			}
+		}
+		w.regions = append(w.regions, r)
 	}
 }
 
@@ -256,10 +267,16 @@ func (w *npcWorld) regionSpawn(cid int32, on bool) {
 	}
 }
 
-// meets is EventRegion::IsEventReqSuc. No region of the data asks for a buff.
+// regionAskBuff marks a skill buff among the quests of askQuests: the answer is
+// its level plus one, 0 without it.
+const regionAskBuff = math.MinInt32
+
+// meets is EventRegion::IsEventReqSuc.
 func (n *npcSystem) meets(r *regionState, role int64, p npcAIPlayer) bool {
 	q := r.g.req
-	return int32(p.level) >= q[0] && q[1] == 0 && (q[3] == 0 || n.questIs(role, q[3], q[4])) // exclusive.go
+	return int32(p.level) >= q[0] &&
+		(q[1] == 0 || int32(n.quests[role][q[1]|regionAskBuff]) > q[2]) &&
+		(q[3] == 0 || n.questIs(role, q[3], q[4])) // exclusive.go
 }
 
 // mayEnter is the rest of PlayerEventRegion::GetValidRegions for a newcomer.
@@ -281,6 +298,7 @@ func (n *npcSystem) regionTick(people map[int64]npcAIPlayer) map[int64][]int32 {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	ask := map[int64][]int32{}
+	buffs := map[int64][]uint16{} // the roles whose region buffs may change
 	if n.ext != nil {
 		n.ext.people = people
 	}
@@ -301,6 +319,9 @@ func (n *npcSystem) regionTick(people map[int64]npcAIPlayer) map[int64][]int32 {
 					if q := r.g.req[3]; q != 0 && !slices.Contains(ask[role], q) {
 						ask[role] = append(ask[role], q)
 					}
+					if q := r.g.req[1]; q != 0 && !slices.Contains(ask[role], q|regionAskBuff) {
+						ask[role] = append(ask[role], q|regionAskBuff)
+					}
 					if !r.inside[role] && n.meets(r, role, p) && r.mayEnter(role) {
 						came = append(came, role)
 					}
@@ -308,18 +329,69 @@ func (n *npcSystem) regionTick(people map[int64]npcAIPlayer) map[int64][]int32 {
 			}
 			for _, role := range gone {
 				delete(r.inside, role)
+				buffs[role] = append(buffs[role], r.buffs...)
 				n.regionEvents(w, role, r.g.leave)
 				n.aloneEnd(w, r, role)
 			}
 			for _, role := range came {
 				r.inside[role], r.history[role] = true, true
+				buffs[role] = append(buffs[role], r.buffs...)
 				n.regionEvents(w, role, r.g.enter)
 				n.aloneBegin(w, r, role)
 			}
 		}
 	}
+	for role, l := range buffs {
+		if len(l) > 0 {
+			n.regionBuffs(role, l)
+		}
+	}
 	n.questsAsked(ask)
 	return ask
+}
+
+// buffsOf lists the skill buffs of the regions a player is in.
+func (n *npcSystem) buffsOf(role int64) []uint16 {
+	var l []uint16
+	for _, w := range n.worlds {
+		for _, r := range w.regions {
+			if len(r.buffs) > 0 && r.inside[role] {
+				l = append(l, r.buffs...)
+			}
+		}
+	}
+	return l
+}
+
+// regionBuffs puts on or takes off the skill buffs of l, by the regions the
+// player is in now. Caller holds n.mu.
+func (n *npcSystem) regionBuffs(role int64, l []uint16) {
+	has := n.buffsOf(role)
+	slices.Sort(l)
+	for _, b := range slices.Compact(l) {
+		on := slices.Contains(has, b)
+		n.act(func(s *Server) {
+			what := uint8(1)
+			if on {
+				what = 0
+			}
+			s.skillBuff(role, b, what)
+		})
+	}
+}
+
+// regionEnter: skillhost has the player anew, so his region buffs too.
+func (s *Server) regionEnter(p *Player) {
+	n := s.npcs
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	l := n.buffsOf(p.RoleID)
+	n.mu.Unlock()
+	for _, b := range l {
+		s.skillBuff(p.RoleID, b, 0)
+	}
 }
 
 func (g *mapRegion) holds(p npcAIPlayer) bool {

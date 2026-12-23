@@ -35,6 +35,8 @@ type minionSrc struct {
 	faction uint32
 	ai      *npcAI
 	owner   int64 // exclusive.go
+	league  int64 // leaguemine.go: the guild that called it
+	caller  int64 // and its player
 }
 
 func srcOf(o *NPC) minionSrc {
@@ -66,9 +68,13 @@ func (n *npcSystem) createMinions(w *npcWorld, src minionSrc, pack int32, at *[3
 		if tid == 0 {
 			continue
 		}
-		t, _ := n.instMob(w, tid, n.tmpl(tid, false), nil)
+		t, raw := n.instMob(w, tid, n.tmpl(tid, false), nil)
 		if !t.ok {
 			continue
+		}
+		boss := cfg.kind == summonLeagueBoss && src.league != 0
+		if boss && w.inst == nil {
+			t, raw = n.bossLevel(tid, t, src.level) // leaguemine.go
 		}
 		if src.id != 0 && maxCat > 0 { // SummonManager::TestSummonUnit
 			var oldest *NPC
@@ -115,13 +121,19 @@ func (n *npcSystem) createMinions(w *npcWorld, src minionSrc, pack int32, at *[3
 		}
 		n.initMover(o, t, onTerrain, 0)
 		o.cb = n.spawnInfo(nil, gamedata.NPCGen{TID: tid}, t, w.index)
-		_, o.cb.raw = n.instMob(w, tid, t, o.cb.raw)
+		if _, o.cb.raw = n.instMob(w, tid, t, o.cb.raw); boss && raw != nil {
+			o.cb.raw = raw
+		}
 		o.cb.hp = o.MaxHP
 		o.noHit = !n.hittable(o)
 		if cfg.exist > 0 {
 			o.until = now.Add(time.Duration(cfg.exist) * time.Second)
 		}
 		n.place(w, o)
+		if boss {
+			o.league, o.caller, o.Level = src.league, src.caller, t.level
+			n.act(func(s *Server) { s.bossStatus(o, true) })
+		}
 		if cfg.followAttack && src.ai != nil {
 			for role, rage := range src.ai.aggro {
 				n.addAggro(o, role, max(rage, 1), now)
@@ -194,7 +206,7 @@ func (n *npcSystem) createMines(w *npcWorld, src minionSrc, pack int32) {
 			if !t.ok {
 				return
 			}
-			m.mine = &mineObj{tid: tid, t: t, born: n.now(), serial: s.mineSerial()}
+			m.mine = &mineObj{tid: tid, t: t, born: n.now()}
 			s.addMine(m)
 			if exist > 0 {
 				time.AfterFunc(time.Duration(exist)*time.Second, func() { s.mineGone(m) })

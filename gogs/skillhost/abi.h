@@ -150,10 +150,13 @@ class SkillInterface {
   void OnEnterScene(ObjectInterface&);
   void EventReset(ObjectInterface&);
   int Learn(uint16_t, ObjectInterface, bool, int);
+  int CastRune(uint16_t, unsigned char, int, ObjectInterface);
   int GetCoolDownTime(uint16_t, unsigned char, ObjectInterface);
   float GetSkillMinRange(uint16_t, ObjectInterface);
   int AddSkillBuff(ObjectInterface, unsigned short, bool, int);
   int DelSkillBuff(ObjectInterface, unsigned short);
+  bool HasBuff(unsigned short, ObjectInterface);
+  int GetBuffLevel(ObjectInterface&, unsigned short) const;
   int Upgrade(int, unsigned int, ObjectInterface);  // equipment: enhance_skill_addon
   int Degrade(int, unsigned int, ObjectInterface);
   int RemoveSkill(uint16_t, ObjectInterface);       // equipment: enhance_skill_learn_addon

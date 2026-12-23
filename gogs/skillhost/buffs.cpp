@@ -707,6 +707,14 @@ void host_skill_buff(int64_t id, unsigned buff, int what) {
     LOGV("skillhost: %lld skill buff %u -> %d\n", (long long)id, buff, r);
   }
 }
+// EventRegion::IsEventReqSuc: the level of a skill buff + 1, 0 without it.
+int host_skill_buff_level(int64_t id, unsigned buff) {
+  ActiveImpl* a = findID(id);
+  if (!a || !a->buffs) return -1;
+  if (!a->skill.HasBuff((unsigned short)buff, ObjectInterface(a))) return 0;
+  ObjectInterface o(a);
+  return std::min(std::max(a->skill.GetBuffLevel(o, (unsigned short)buff), 0), 254) + 1;
+}
 
 // ------------------------------------------------------------------ ObjectInterface
 #define A (_imp)

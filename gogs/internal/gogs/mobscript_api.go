@@ -77,6 +77,30 @@ func (sc *mobScript) env() {
 		for _, k := range []string{"execute", "exit", "remove", "rename", "getenv", "setenv", "tmpname", "setlocale"} {
 			osT.RawSetString(k, lua.LNil)
 		}
+		date, clock := osT.RawGetString("date"), osT.RawGetString("time")
+		osT.RawSetString("date", L.NewFunction(func(L *lua.LState) int { // the hour a spawner opens at
+			format, at := lua.LValue(lua.LString("%c")), num(float64(n.now().Unix()))
+			if L.GetTop() > 0 {
+				format = L.Get(1)
+			}
+			if L.GetTop() > 1 {
+				at = L.Get(2)
+			}
+			L.Push(date)
+			L.Push(format)
+			L.Push(at)
+			L.Call(2, 1)
+			return 1
+		}))
+		osT.RawSetString("time", L.NewFunction(func(L *lua.LState) int {
+			if L.GetTop() == 0 {
+				return push(L, num(float64(n.now().Unix())))
+			}
+			top := L.GetTop()
+			L.Insert(clock, 1)
+			L.Call(top, 1)
+			return 1
+		}))
 	}
 	L.SetGlobal("print", L.NewFunction(nop))
 	loaded := map[string]bool{}
@@ -153,6 +177,7 @@ func (sc *mobScript) env() {
 	set("SetForbidBeSelected", func(L *lua.LState) int {
 		sc.o.forbid = argBool(L, 2)
 		n.updateHit(sc.o)
+		n.sendSide(sc.o)
 		return 0
 	})
 	set("LongJump", func(L *lua.LState) int {
@@ -343,8 +368,13 @@ func (sc *mobScript) env() {
 	})
 	set("RemoveAggroTar", func(L *lua.LState) int { delete(sc.o.aggro(), argID(L, 2)); return 0 })
 	set("ScanEnemy", func(L *lua.LState) int {
-		if r := float32(argNum(L, 2)); argBool(L, 4) || L.GetTop() < 4 {
-			n.scanPlayers(sc.o, r, sc.now)
+		if r := float32(argNum(L, 2)); L.GetTop() == 4 && r > 0 { // the monsters, the players (a 0 is true in Lua)
+			if argBool(L, 3) {
+				n.scanMobs(sc.w, sc.o, r, sc.now)
+			}
+			if argBool(L, 4) {
+				n.scanPlayers(sc.o, r, sc.now)
+			}
 		}
 		return 0
 	})

@@ -42,8 +42,7 @@ import (
 // the ones that go out of it; select_target is answered with select_target
 // and npc_info_00 (hp from the template: hp * hp_factor, at least hp_min).
 //
-// Movement (wandering) is in npc_move.go, the controllers in spawner.go. Not
-// done yet: timed controllers.
+// Movement (wandering) is in npc_move.go, the controllers in spawner.go.
 
 const npcInfoBatch = 64 // NPCs per npc_info_list
 
@@ -81,6 +80,9 @@ type NPC struct {
 	sc     *mobScript // mobscript.go: its Lua script
 	nameID int32      // RegisterNameID of its script (0: none)
 	leader int64      // minion.go: the monster that called it
+	league int64      // leaguemine.go: the boss of this guild
+	caller int64      // the player who called it
+	told   bool       // ctrl knows that it is gone
 	pack   int32      // minion.go: with this summon pack
 
 	category int32 // of the summon pack
@@ -120,6 +122,7 @@ type npcWorld struct {
 	varsSent map[int32]int32             // commander.go: scene data the clients have
 	varsAt   time.Time
 	paths    map[int32][][3]float32 // npc_path.go
+	flights  map[int32][]pathSample // pathmove.go
 
 	inst *npcInstWorld // instance.go: set for an instance copy (tid is then its key)
 }
@@ -395,6 +398,16 @@ func (n *npcSystem) world(tid int32) *npcWorld {
 	return w
 }
 
+// objGen reads the areas of a map without making its world.
+func (n *npcSystem) objGen(tid int32) *gamedata.ObjGen {
+	p, ok := n.paths[tid]
+	if !ok {
+		return nil
+	}
+	g, _ := gamedata.LoadObjGen(filepath.Join(n.root, p, n.objName))
+	return g
+}
+
 // genPos is BaseSpawner's position generator for one NPC of an area.
 // onTerrain: y is the terrain height (+ offset), so moves follow the terrain.
 func (n *npcSystem) genPos(w *npcWorld, a *gamedata.NPCArea, offset float32) (x, y, z float32, onTerrain bool) {
@@ -525,6 +538,10 @@ func npcInfo(o *NPC) map[string]any {
 	if o.sm != nil { // summon.go
 		m["idSummonedMaster"], m["idSummonedTeam"], m["idSummonedLeague"] = o.sm.master, int64(0), int64(0)
 		m["tidSummonPack"] = o.sm.pack
+	}
+	if o.league != 0 { // leaguemine.go
+		m["idSummonedMaster"], m["idSummonedTeam"], m["idSummonedLeague"] = int64(0), int64(0), o.league
+		m["tidSummonPack"] = o.pack
 	}
 	return m
 }

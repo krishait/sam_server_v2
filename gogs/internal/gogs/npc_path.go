@@ -31,6 +31,7 @@ const pathStep = 1.0 // metres between way points
 // loadPaths reads the routes of a map (BezierMan::Load).
 func (n *npcSystem) loadPaths(w *npcWorld, file string) {
 	w.paths = map[int32][][3]float32{}
+	w.flights = map[int32][]pathSample{} // pathmove.go
 	b, err := os.ReadFile(file)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -52,7 +53,7 @@ func (n *npcSystem) loadPaths(w *npcWorld, file string) {
 		if ver > 1 {
 			r.skip(5)
 		}
-		r.skip(10) // two ints, moves of players, parade
+		r.skip(10) // two ints, moves of players (never set), parade
 		if ver > 3 {
 			r.skip(1)
 		}
@@ -74,7 +75,9 @@ func (n *npcSystem) loadPaths(w *npcWorld, file string) {
 			out = append(out, bezier(pts[head], c1, c2, pts[tail], length, len(out) == 0)...)
 		}
 		if ver > 1 {
-			r.skip(20 * int(max(r.i32(), 0)))
+			if l := readFlight(r); len(l) > 1 && !r.bad { // only routes of players have them
+				w.flights[id] = l
+			}
 			r.skip(24 * int(max(r.i32(), 0)))
 		}
 		if !r.bad && len(out) > 0 {

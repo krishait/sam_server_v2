@@ -65,6 +65,9 @@ struct ActiveImpl {
   int64_t onlyFor = 0;        // a monster of a story step: the only player it fights (gogs exclusive.go)
   bool killToMaster = false;  // SUMMON_MONSTER_NPC_PACK_CONFIG link_kill_to_master: its damage counts for the master
   bool unhittable = false;    // monster: MONSTER_CONFIG can_be_attack 0, no enemy of the players, ...
+  bool sided = false;         // monster: the three fields below are known (gogs npc_faction.go, op 0x25)
+  bool mobHit = false;        // other monsters may hit it
+  unsigned faction = 0, enemies = 0;  // its faction bits and GetFactionEnemy of them
   int64_t team = 0;           // player: team id (gogs op 0x17, gs player_team / Player+0x388)
   uint64_t combatUntil = 0;   // ms; gs combat timer: 10 heartbeats after a hit given or taken
   int sentHP = -1, sentMP = -1;  // last values sent to gogs
@@ -152,6 +155,7 @@ extern std::map<int64_t, ActiveImpl*> g_actors;
 ActiveImpl* findID(int64_t id);
 ActiveImpl* find(const XID& x);
 bool strangers(ActiveImpl* a, ActiveImpl* b);  // host.cpp: one of them is there for another player only
+bool monster_foe(const ActiveImpl* mon, const ActiveImpl* t);  // may a monster (or its SubObject) fight t
 
 // ------------------------------------------------------------------ output to gogs
 struct Out {

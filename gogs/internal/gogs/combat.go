@@ -240,6 +240,7 @@ func (c *combatSys) addPlayer(p *Player) {
 	c.s.pkSend(p, isNew) // pvp.go
 	c.s.mazeBuffsOn(p)   // maze.go
 	c.s.ladderEnter(p)   // ladder.go
+	c.s.regionEnter(p)   // region.go
 	c.s.taskLoad(p)      // task.go: the quests after the actor
 }
 
@@ -370,6 +371,7 @@ func (s *Server) handleCombatCmd(p *Player, name string, f gsproto.Obj) bool {
 		if a, ok := c.actor(p.RoleID); ok && a.dead {
 			return true
 		}
+		s.gatherStop(p.RoleID, "skill") // mine.go: a new session ends the old one
 		v := s.world.snap(p)
 		c.sendPos(p.RoleID, v.WorldTid, v.X, v.Y, v.Z, v.Dir)
 		s.syncNPCs(p)
@@ -571,6 +573,9 @@ func (c *combatSys) onEvent(e skillEvent) {
 		}
 		c.mu.Unlock()
 		s.onHP(id)
+		if dmg > 0 && attacker != 0 && attacker != id && !isNPCID(id) {
+			s.gatherHit(id) // mine.go
+		}
 		if isNPCID(id) && attacker != 0 && !isNPCID(attacker) && hp < maxHP {
 			s.npcHurt(id, attacker, dmg) // npc_ai.go
 			if dmg > 0 {
@@ -658,6 +663,10 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onSkillMove(r)
 	case 0x9E: // exclusive.go: quest states for the event regions
 		s.onQuestStates(r)
+	case 0xA0: // mine.go: the buffs a mine asks for
+		if role, mine, ok := r.i64(), r.i64(), r.u8() != 0; !r.bad {
+			s.onMineBuffs(role, mine, ok)
+		}
 	case 0x9F: // exclusive.go: the ground under a jump
 		s.onValidPos(r)
 	case 0x9D: // pvp.go: fights between players

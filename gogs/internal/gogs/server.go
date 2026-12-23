@@ -54,7 +54,7 @@ type Config struct {
 	DefaultY       float32 `yaml:"default_y"`
 	DefaultZ       float32 `yaml:"default_z"`
 	ViewRadius     float32 `yaml:"view_radius"`
-	SaveRoles      bool    `yaml:"save_roles"` // PutRole at logout (position only changes)
+	SaveRoles      bool    `yaml:"save_roles"` // PutRole at logout and every few minutes (autosave.go)
 	RPCTimeout     time.Duration
 
 	// npc.go: NPCs and monsters from the original map data (off when empty)
@@ -111,30 +111,35 @@ type Server struct {
 	reward     *rewardState // reward.go
 	rewardOnce sync.Once
 
-	tasks     *taskState // task.go
-	taskOnce  sync.Once
-	mines     *mineState // mine.go
-	mineOnce  sync.Once
-	exch      *exchState // exchange.go
-	exchOnce  sync.Once
-	shop      *shopData // shop.go
-	shopOnce  sync.Once
-	inst      *instState // instance.go
-	instOnce  sync.Once
-	maze      *mazeSys // maze.go
-	mazeOnce  sync.Once
-	team      *teamState // team.go
-	teamOnce  sync.Once
-	mail      mailState     // mail.go
-	growth    *growthHost   // growth.go (nil = off)
-	grown     growTable     // growth_role.go
-	gsext     gsextState    // gsext.go
-	animus    animusState   // animus.go
-	duel      duelConf      // duel.go
-	social    socialConf    // social.go
-	redPacket redPacketConf // redpacket.go
-	league    leagueState   // league.go
-	pk        pkState       // pvp.go
+	tasks      *taskState // task.go
+	taskOnce   sync.Once
+	saveStop   chan struct{} // autosave.go
+	mines      *mineState    // mine.go
+	leagueMine leagueMines
+	mineOnce   sync.Once
+	exch       *exchState // exchange.go
+	exchOnce   sync.Once
+	shop       *shopData // shop.go
+	shopOnce   sync.Once
+	inst       *instState // instance.go
+	instOnce   sync.Once
+	maze       *mazeSys // maze.go
+	mazeOnce   sync.Once
+	team       *teamState // team.go
+	teamOnce   sync.Once
+	mail       mailState     // mail.go
+	growth     *growthHost   // growth.go (nil = off)
+	grown      growTable     // growth_role.go
+	gsext      gsextState    // gsext.go
+	animus     animusState   // animus.go
+	duel       duelConf      // duel.go
+	social     socialConf    // social.go
+	redPacket  redPacketConf // redpacket.go
+	league     leagueState   // league.go
+	pk         pkState       // pvp.go
+
+	flightMu sync.Mutex // pathmove.go
+	flights  map[int64]*flight
 
 	posMu   sync.Mutex // exclusive.go: validPos
 	posAsks map[int64]func(float32)
@@ -185,10 +190,16 @@ func (s *Server) Start() {
 	s.growth.start()  // growth.go
 	s.growTicker()    // growth_role.go
 	s.combat.start()  // combat.go
+	s.autosaveTicker()
 }
 
 // Close drops all links.
 func (s *Server) Close() {
+	if s.saveStop != nil {
+		close(s.saveStop)
+		s.saveStop = nil
+	}
+	s.saveAll() // autosave.go
 	s.stopNPCMoves()
 	s.stopTaskBeat() // task.go
 	s.stopTeamBeat() // team.go
@@ -262,6 +273,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		log.Printf("gogs: line %d registered in ctrl", s.cfg.LineID)
 		s.count("ctrl.LineRegister")
 		go s.ladderRegister(l) // ladder.go
+		go s.leagueMinesUp()   // leaguemine.go
 		if s.cfg.RegisterWorlds {
 			for _, w := range s.cfg.Worlds {
 				_ = l.send(uproto.TypeWorldRegister, &uproto.WorldRegister{
@@ -322,6 +334,11 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		if m.Decode(gnet.NewReader(payload)) == nil {
 			s.count(fmt.Sprintf("ctrl.CommonCommand.%d", m.Cmd))
 			s.onCommonCommand(&m)
+		}
+	case uproto.TypeCommonDataSync: // leaguemine.go
+		var m uproto.CommonDataSync
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.onCommonData(&m)
 		}
 	case uproto.TypeCashNotify: // cash.go
 		var m uproto.CashNotify
@@ -420,6 +437,8 @@ func (s *Server) leave(roleID int64) {
 	s.summonLeave(roleID) // summon.go
 	s.teamLeave(roleID)   // team.go
 	s.pkLeave(roleID)     // pvp.go
+	s.flightLeave(roleID) // pathmove.go
+	s.mineLeave(roleID)   // mine.go
 	s.exchLeave(roleID)
 	s.instLeave(roleID)
 	s.mazeLeave(roleID)
@@ -478,7 +497,8 @@ func (s *Server) putRole(p *Player) error {
 func (s *Server) roleValue(p *Player, all bool) roleData {
 	v := *p.info
 	v.DataMask = 0
-	at := s.savePlace(p) // instance.go: outside of an instance
+	at := s.savePlace(p)         // instance.go: outside of an instance
+	s.flightPlace(p.RoleID, &at) // pathmove.go: where his flight began
 	v.Detail.WorldTid, v.Detail.Posx, v.Detail.Posy, v.Detail.Posz, v.Detail.Dir = at.world, at.x, at.y, at.z, at.dir
 	s.growSave(p, &v)                                       // growth_role.go: progression systems
 	s.pkSave(p, &v)                                         // pvp.go
@@ -679,6 +699,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.applyDiff(p, d, map[string]any{"id": p.RoleID, "x": x, "y": y, "z": z,
 			"flags": flags, "use_time": useTime, "speed": speed, "face_dir": dir})
 		s.refreshNPCs(p)
+		s.gatherMoved(p) // mine.go
 	case "get_all_data":
 		s.invAllData(p, m.Data)  // inventory.go
 		s.taskAllData(p, m.Data) // task.go: task_data
@@ -695,7 +716,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleTaskCmd(p, name, m.Data) && !s.handleProfCmd(p, name, m.Data) && !s.handleGrowCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTowerCmd(p, name, m.Data) && !s.handleDuelCmd(p, name, m.Data) && !s.handleSocialCmd(p, name, m.Data) && !s.handleLeagueCmd(p, name, m.Data) && !s.handleRedPacketCmd(p, name, m.Data) && !s.handleLadderCmd(p, name, m.Data) && !s.handleAnimusCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMailCmd(p, name, m.Data) && !s.handleAuctionCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleFlightCmd(p, name, msg.Fields) && !s.handleProfCmd(p, name, m.Data) && !s.handleGrowCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTowerCmd(p, name, m.Data) && !s.handleDuelCmd(p, name, m.Data) && !s.handleSocialCmd(p, name, m.Data) && !s.handleLeagueCmd(p, name, m.Data) && !s.handleRedPacketCmd(p, name, m.Data) && !s.handleLadderCmd(p, name, m.Data) && !s.handleAnimusCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMailCmd(p, name, m.Data) && !s.handleAuctionCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

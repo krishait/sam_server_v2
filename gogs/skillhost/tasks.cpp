@@ -248,6 +248,7 @@ struct TaskCtx {
   alignas(16) unsigned char pt[48];  // gs player_task (PlayerTaskData + save buffer)
   bool ptBuilt = false;
   bool loaded = false;
+  bool flying = false;  // tasks_flight
   int64_t role = 0;
   TaskSnap snap;
   std::vector<unsigned char> out;  // actions
@@ -389,7 +390,10 @@ void TaskInterface::SendSystemMail(unsigned id) {
   put<uint8_t>(c->out, (uint8_t)items.size());
   for (auto& r : items) putItemRec(c->out, r);
 }
-void TaskInterface::ForceMove(unsigned path) { host_log(true, "skillhost task %lld: force move %u not done\n", (long long)CTX->role, path); }
+void TaskInterface::ForceMove(unsigned path) {
+  act(CTX, TACT_FLIGHT);
+  put<int32_t>(CTX->out, (int)path);
+}
 void TaskInterface::SetReturnPoint(unsigned, const float*) {}
 
 // gs TaskInterface::OnTaskEvent without its logs: a finished quest is an
@@ -410,7 +414,7 @@ void TaskInterface::OnTaskEvent(TaskEvent e, unsigned task) {
 }
 
 // PlayerImpl::IsDeliverLegal: normal state (not dead, bound or on a path move)
-bool TaskInterface::IsDeliverLegal() { return !CTX->snap.dead && !host_player_dead(CTX->role); }
+bool TaskInterface::IsDeliverLegal() { return !CTX->flying && !CTX->snap.dead && !host_player_dead(CTX->role); }
 bool TaskInterface::IsDead() { return CTX->snap.dead || host_player_dead(CTX->role); }
 bool TaskInterface::IsMale() { return !CTX->snap.female; }
 bool TaskInterface::IsFemale() { return CTX->snap.female; }
@@ -824,7 +828,7 @@ void TaskInterface::DeliverBuff(unsigned id, unsigned) {
 // gs PlayerImpl::IsDeliverLegal, called by the gs TaskInterface logic with _imp.
 static bool ourIsDeliverLegal(PlayerImpl* imp) {
   TaskCtx* c = (TaskCtx*)imp;
-  return !c->snap.dead && !host_player_dead(c->role);
+  return !c->flying && !c->snap.dead && !host_player_dead(c->role);
 }
 
 // ------------------------------------------------------------------ wiring
@@ -1309,6 +1313,11 @@ bool tasks_load(int64_t role, const unsigned char* data, size_t n, const TaskSna
   if (!c->loaded) host_log(false, "skillhost tasks: role %lld quest data (%zu bytes) did not load, not saved\n", (long long)role, n);
   flush(c);
   return c->loaded;
+}
+
+void tasks_flight(int64_t role, bool on) {
+  auto it = g_ctx.find(role);
+  if (it != g_ctx.end()) it->second->flying = on;
 }
 
 int tasks_state(int64_t role, unsigned quest) {

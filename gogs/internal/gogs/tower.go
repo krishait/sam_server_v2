@@ -167,6 +167,10 @@ func (s *Server) onCommonCommand(m *uproto.CommonCommand) {
 		s.leagueItemRe(m)
 		return
 	}
+	if m.Cmd == commonLeagueActRe { // leaguemine.go
+		s.leagueMineRe(m)
+		return
+	}
 	if m.Cmd != commonTowerRe {
 		return
 	}
