@@ -789,11 +789,7 @@ func (h *Handler) onDBRenameRole(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBRenameRoleRes{
-		Retcode:  uproto.ErrDBUnknown,
-		CostCash: req.Cash,
-		Vdata:    req.Vdata,
-	}
+	res := uproto.DBRenameRoleRes{Retcode: uproto.ErrDBUnknown, Vdata: emptyDeltaVdata(&req.Vdata)}
 	key := uproto.KeyI64(req.Roleid)
 
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
@@ -815,6 +811,13 @@ func (h *Handler) onDBRenameRole(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 		oldName := rb.Name
 		if len(req.OldName) > 0 && !bytes.Equal(oldName, req.OldName) {
 			res.Retcode = uproto.ErrInvalidRole
+			return nil
+		}
+		// The first change is free, then an item or crystals (DBRenameRole::DoRequest).
+		if rb.RenameTime == 0 {
+			rb.RandomName = req.RandomName
+		} else if ret := payRename(tx, &req, &res); ret != uproto.ErrSuccess {
+			res.Retcode = ret
 			return nil
 		}
 		if len(oldName) > 0 {
@@ -851,6 +854,20 @@ func (h *Handler) onDBRenameRole(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 		return nil
 	})
 	return encodeMsg(&res), nil
+}
+
+// payRename takes one ItemTid, or Cash crystals when there is none.
+func payRename(tx *store.Tx, req *uproto.DBRenameRoleReq, res *uproto.DBRenameRoleRes) int32 {
+	if req.Cash < 0 || !homeBagTimestampOK(tx, req.Roleid, &req.Vdata) {
+		return uproto.ErrDBVerifyFailed
+	}
+	if req.ItemTid <= 0 || homeConsumeItem(&req.Vdata.Bag, &res.Vdata.Bag, req.ItemTid, req.ItemLocation, 1) != 0 {
+		if deductGoldOrBindCash(tx, req.Roleid, &req.Vdata, &res.Vdata, req.Cash, false) != uproto.ErrSuccess {
+			return uproto.ErrDBVerifyFailed
+		}
+		res.CostCash = req.Cash
+	}
+	return savePaidBag(tx, req.Roleid, &req.Vdata, &res.Vdata)
 }
 
 func (h *Handler) onDBCheckRandomRoleName(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {

@@ -292,13 +292,18 @@ func (h *Handler) onDBPutOfflineMessage(_ gnetsrv.Session, _ uint32, body []byte
 	return encodeMsg(&res), nil
 }
 
+const moneyCapacity = 2_000_000_000 // MONEY_CAPACITY_BASE
+
+// onDBSendFlowers is DBSendFlowers::DoRequest: the sender pays with items and
+// crystals (never bound ones) and gets the money of the gift, the target gets
+// the flowers. Flowers paid with crystals count for the second ranking.
 func (h *Handler) onDBSendFlowers(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
 	var req uproto.DBSendFlowersReq
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBSendFlowersRes{Retcode: uproto.ErrDBNotFound, Vdata: req.Vdata}
-	_ = h.Store.WriteTx(func(tx *store.Tx) error {
+	res := uproto.DBSendFlowersRes{Retcode: uproto.ErrDBNotFound, Vdata: emptyDeltaVdata(&req.Vdata)}
+	err := h.Store.WriteTx(func(tx *store.Tx) error {
 		tKey := uproto.KeyI64(req.Target)
 		bRaw, ok, _ := tx.Get("base", tKey)
 		dRaw, ok2, _ := tx.Get("detail", tKey)
@@ -311,22 +316,24 @@ func (h *Handler) onDBSendFlowers(_ gnetsrv.Session, _ uint32, body []byte) ([]b
 			res.Retcode = uproto.ErrDBDecode
 			return nil
 		}
+		if res.Retcode = payFlowers(tx, &req, &res.Vdata); res.Retcode != uproto.ErrSuccess {
+			return nil
+		}
 		rd.Flowers += uint32(req.SendFlowers)
 		if req.TopUpdateTime > rd.WeeklyStamp {
 			rd.WeeklyFlowers = uint32(req.SendFlowers)
 			rd.WeeklyStamp = req.TopUpdateTime
+			rd.CashFlowers = 0
 		} else {
 			rd.WeeklyFlowers += uint32(req.SendFlowers)
 		}
-		if req.CostCash > 0 {
-			rd.CashFlowers += req.CostCash
+		if n := req.SendFlowers - req.CostItems; n >= 0 && n < 1000 {
+			rd.CashFlowers += n
 		}
 		if err := tx.Put("detail", tKey, encodeMsg(&rd)); err != nil {
 			res.Retcode = uproto.ErrDBUnknown
 			return err
 		}
-		_ = applyVitalRoleData(tx, req.Roleid, &req.Vdata)
-		res.Retcode = uproto.ErrSuccess
 		res.Flowers = rd.Flowers
 		res.TopUpdateFlowers = rd.WeeklyFlowers
 		res.TopUpdateCashFlowers = uint32(rd.CashFlowers)
@@ -335,7 +342,38 @@ func (h *Handler) onDBSendFlowers(_ gnetsrv.Session, _ uint32, body []byte) ([]b
 		res.Gender = rb.Gender
 		return nil
 	})
+	if err != nil {
+		res = uproto.DBSendFlowersRes{Retcode: uproto.ErrDBUnknown, Vdata: emptyDeltaVdata(&req.Vdata)}
+	}
 	return encodeMsg(&res), nil
+}
+
+// payFlowers takes the price out of req.Vdata, saves it and writes the changes
+// to delta. A refusal leaves nothing changed in tx.
+func payFlowers(tx *store.Tx, req *uproto.DBSendFlowersReq, delta *uproto.VitalRoleData) int32 {
+	bag := &req.Vdata.Bag
+	if req.CostItems < 0 || req.CostCash < 0 || req.RecvMoney < 0 || req.SendFlowers <= 0 ||
+		!homeBagTimestampOK(tx, req.Roleid, &req.Vdata) || bag.Money+int64(req.RecvMoney) > moneyCapacity {
+		return uproto.ErrDBVerifyFailed
+	}
+	if homeConsumeItem(bag, &delta.Bag, req.ItemId, req.ItemLocation, req.CostItems) != 0 {
+		return uproto.ErrDBVerifyFailed
+	}
+	if deductGoldOrBindCash(tx, req.Roleid, &req.Vdata, delta, req.CostCash, false) != uproto.ErrSuccess {
+		return uproto.ErrDBVerifyFailed
+	}
+	bag.Money += int64(req.RecvMoney)
+	return savePaidBag(tx, req.Roleid, &req.Vdata, delta)
+}
+
+// savePaidBag saves the bag of vd after a payment and completes delta.
+func savePaidBag(tx *store.Tx, roleID int64, vd, delta *uproto.VitalRoleData) int32 {
+	delta.Bag.Money, delta.Bag.BindCash, delta.Bag.DbSaveCounter = vd.Bag.Money, vd.Bag.BindCash, vd.Bag.DbSaveCounter
+	if err := applyVitalRoleData(tx, roleID, vd); err != nil {
+		return uproto.ErrDBUnknown
+	}
+	creditMailCashAndFillVdata(tx, vd.Accountid, 0, delta)
+	return uproto.ErrSuccess
 }
 
 func (h *Handler) onDBGetExtraInfoDetail(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {

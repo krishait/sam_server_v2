@@ -8,16 +8,17 @@ import (
 	"sync"
 	"time"
 
+	"samnet/internal/gamedata"
 	"samnet/internal/gnet"
 	"samnet/internal/uproto"
 )
 
 const (
-	leagueCasteReserve  uint8 = 0
-	leagueCasteMember   uint8 = 1
-	leagueCasteOfficer  uint8 = 3
-	leagueCasteVice     uint8 = 4
-	leagueCasteChairman uint8 = 5
+	leagueCasteReserve   uint8  = 0
+	leagueCasteMember    uint8  = 1
+	leagueCasteOfficer   uint8  = 3
+	leagueCasteVice      uint8  = 4
+	leagueCasteChairman  uint8  = 5
 	leaguePageSize       int    = 10
 	leagueStatusDeleting uint32 = 1
 	errLeagueImpossible         = ^uint32(1) // uint32(ErrImpossible) == -2
@@ -675,6 +676,30 @@ func (s *Server) onRoleLeagueOffline(roleID int64) {
 
 // --- Guild & Spread handlers ---
 
+const (
+	errLeagueLevel = 0xe1
+	leagueCostCash = 1    // GPlayerCreateLeague.CostType; 0: money
+	leagueOpRename = 0x14 // DBOpLeagueReq.Category
+)
+
+// leagueCost is LeagueManager::GetConfig: LEAGUE_CONFIG create_require_*,
+// cash_create_init_level, and SPECIAL_ID_CONFIG rename_league_cash.
+type leagueCost struct{ minLevel, money, cash, cashLevel, rename int32 }
+
+func (s *Server) leagueCosts() (c leagueCost) {
+	el, err := s.elements()
+	if err != nil || el == nil {
+		log.Printf("ctrl[league] no game data, leagues cost nothing: %v", err)
+		return c
+	}
+	eachRecord(el, "LEAGUE_CONFIG", func(r *gamedata.Record) {
+		c.minLevel, c.money = recInt(r, "create_require_player_level"), recInt(r, "create_require_money")
+		c.cash, c.cashLevel = recInt(r, "create_require_cash"), recInt(r, "cash_create_init_level")
+	})
+	eachRecord(el, "SPECIAL_ID_CONFIG", func(r *gamedata.Record) { c.rename = recInt(r, "rename_league_cash") })
+	return c
+}
+
 func (s *Server) handleGPlayerCreateLeague(p *PeerConn, body []byte) {
 	var msg uproto.GPlayerCreateLeague
 	if err := decodeProto(body, &msg); err != nil {
@@ -726,10 +751,22 @@ func (s *Server) handleGPlayerCreateLeague(p *PeerConn, body []byte) {
 	}
 	normalizeLeagueInfo(&li)
 
+	cost := s.leagueCosts()
+	if prof := s.ensureCachedRole(msg.Roleid); prof != nil && int32(prof.Info.Level) < cost.minLevel {
+		sendGateRe(errLeagueLevel, uproto.LeagueInfo{})
+		sendEndSync(errLeagueLevel, msg.Vdata)
+		return
+	}
+	amount := cost.money
+	if msg.CostType == leagueCostCash {
+		amount = cost.cash
+		li.Level = uint16(max(cost.cashLevel, 1))
+	}
+
 	resBytes, err := s.db.CallRPCSync(uproto.TypeDBCreateLeague, &uproto.DBCreateLeagueReq{
 		Roleid:     msg.Roleid,
 		LeagueInfo: li,
-		CostAmount: 0,
+		CostAmount: int64(amount),
 		CostType:   msg.CostType,
 		Vdata:      msg.Vdata,
 	}, 10*time.Second)
@@ -766,9 +803,12 @@ func (s *Server) handleGPlayerCreateLeague(p *PeerConn, body []byte) {
 		})
 		sendGateRe(dbRes.Retcode, dbRes.LeagueInfo)
 		sendEndSync(0, dbRes.Vdata)
+		if msg.CostType != leagueCostCash {
+			amount = 0
+		}
 		_ = p.SendProto(uproto.TypeSyncCreateLeagueInfo, &uproto.SyncCreateLeagueInfo{
 			Roleid:   msg.Roleid,
-			CostCash: 0,
+			CostCash: amount,
 		})
 		return
 	}
@@ -1728,9 +1768,12 @@ func (s *Server) handleGPlayerLeagueRename(p *PeerConn, body []byte) {
 		li.Messages = li.Messages[len(li.Messages)-50:]
 	}
 
+	cost := s.leagueCosts()
 	resBytes, err := s.db.CallRPCSync(uproto.TypeDBOpLeague, &uproto.DBOpLeagueReq{
 		Roleid:     msg.Roleid,
 		Leagueid:   li.LeagueId,
+		Category:   leagueOpRename,
+		Param:      int64(cost.rename),
 		LeagueInfo: li,
 		Vdata:      msg.Vdata,
 	}, 10*time.Second)
@@ -1761,7 +1804,7 @@ func (s *Server) handleGPlayerLeagueRename(p *PeerConn, body []byte) {
 		_ = p.SendProto(uproto.TypeSyncRenameLeagueInfo, &uproto.SyncRenameLeagueInfo{
 			Roleid:   msg.Roleid,
 			NewName:  dbRes.LeagueInfo.LeagueName,
-			CostCash: 0,
+			CostCash: cost.rename,
 		})
 		sendGateRe(0)
 		s.multicastLeagueProto(dbRes.LeagueInfo, 0, 5, uproto.TypeLeagueBroadcast, &uproto.LeagueBroadcast{MsgInfo: renameMsg})

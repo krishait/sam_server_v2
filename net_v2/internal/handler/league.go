@@ -37,7 +37,7 @@ func (h *Handler) onDBCreateLeague(_ gnetsrv.Session, _ uint32, body []byte) ([]
 	if err := decodeMsg(body, &req); err != nil {
 		return nil, err
 	}
-	res := uproto.DBCreateLeagueRes{Retcode: uint32(uproto.ErrDBUnknown), Vdata: req.Vdata}
+	res := uproto.DBCreateLeagueRes{Retcode: uint32(uproto.ErrDBUnknown), Vdata: emptyDeltaVdata(&req.Vdata)}
 	now := h.Now()
 
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
@@ -47,6 +47,20 @@ func (h *Handler) onDBCreateLeague(_ gnetsrv.Session, _ uint32, body []byte) ([]
 				return err
 			} else if exists {
 				res.Retcode = uint32(uproto.ErrRoleDupliName)
+				return nil
+			}
+		}
+
+		if req.Roleid > 0 {
+			if bRaw, ok, _ := tx.Get("base", uproto.KeyI64(req.Roleid)); ok {
+				var rb uproto.RoleBase
+				if decodeMsg(bRaw, &rb) == nil && rb.LeagueId > 0 {
+					res.Retcode = errRoleInLeague
+					return nil
+				}
+			}
+			if ret := payLeague(tx, &req, &res.Vdata); ret != uproto.ErrSuccess {
+				res.Retcode = uint32(ret)
 				return nil
 			}
 		}
@@ -111,7 +125,6 @@ func (h *Handler) onDBCreateLeague(_ gnetsrv.Session, _ uint32, body []byte) ([]
 					_ = tx.Put("base", rKey, encodeMsg(&rb))
 				}
 			}
-			_ = applyVitalRoleData(tx, req.Roleid, &req.Vdata)
 		}
 
 		res.Retcode = uint32(uproto.ErrSuccess)
@@ -119,6 +132,31 @@ func (h *Handler) onDBCreateLeague(_ gnetsrv.Session, _ uint32, body []byte) ([]
 		return nil
 	})
 	return encodeMsg(&res), nil
+}
+
+const (
+	errRoleInLeague = 0x112
+	errLeagueMoney  = 0xe6
+	leagueOpRename  = 0x14 // DBOpLeagueReq.Category
+	leagueCostCash  = 1    // DBCreateLeagueReq.CostType; 0: money
+)
+
+// payLeague is what a new league costs (DBCreateLeague::DoRequest).
+func payLeague(tx *store.Tx, req *uproto.DBCreateLeagueReq, delta *uproto.VitalRoleData) int32 {
+	if req.CostAmount < 0 || req.CostAmount > moneyCapacity || !homeBagTimestampOK(tx, req.Roleid, &req.Vdata) {
+		return uproto.ErrDBVerifyFailed
+	}
+	if req.CostType == leagueCostCash {
+		if deductGoldOrBindCash(tx, req.Roleid, &req.Vdata, delta, int32(req.CostAmount), false) != uproto.ErrSuccess {
+			return uproto.ErrDBVerifyFailed
+		}
+	} else {
+		if req.Vdata.Bag.Money < req.CostAmount {
+			return errLeagueMoney
+		}
+		req.Vdata.Bag.Money -= req.CostAmount
+	}
+	return savePaidBag(tx, req.Roleid, &req.Vdata, delta)
 }
 
 func (h *Handler) onDBDeleteLeague(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, error) {
@@ -275,7 +313,7 @@ func (h *Handler) onDBOpLeague(_ gnetsrv.Session, _ uint32, body []byte) ([]byte
 	res := uproto.DBOpLeagueRes{
 		Retcode:    uproto.ErrSuccess,
 		LeagueInfo: req.LeagueInfo,
-		Vdata:      req.Vdata,
+		Vdata:      emptyDeltaVdata(&req.Vdata),
 	}
 	_ = h.Store.WriteTx(func(tx *store.Tx) error {
 		lid := req.Leagueid
@@ -293,6 +331,13 @@ func (h *Handler) onDBOpLeague(_ gnetsrv.Session, _ uint32, body []byte) ([]byte
 					} else if exists {
 						if len(existingIDBytes) != 8 || int64(binary.BigEndian.Uint64(existingIDBytes)) != lid {
 							res.Retcode = uproto.ErrRoleDupliName
+							return nil
+						}
+					}
+					if req.Category == leagueOpRename && req.Param > 0 { // DBOpLeague::DoRename: bound crystals first
+						if req.Param > moneyCapacity || !homeBagTimestampOK(tx, req.Roleid, &req.Vdata) ||
+							deductGoldOrBindCash(tx, req.Roleid, &req.Vdata, &res.Vdata, int32(req.Param), true) != uproto.ErrSuccess {
+							res.Retcode = uproto.ErrDBVerifyFailed
 							return nil
 						}
 					}
@@ -319,7 +364,7 @@ func (h *Handler) onDBOpLeague(_ gnetsrv.Session, _ uint32, body []byte) ([]byte
 			}
 		}
 		if req.Roleid > 0 {
-			_ = applyVitalRoleData(tx, req.Roleid, &req.Vdata)
+			res.Retcode = savePaidBag(tx, req.Roleid, &req.Vdata, &res.Vdata)
 		}
 		return nil
 	})

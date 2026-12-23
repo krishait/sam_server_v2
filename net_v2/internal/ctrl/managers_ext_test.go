@@ -149,7 +149,7 @@ func TestExtPublicLeagueChatStaysInGuild(t *testing.T) {
 
 func TestExtSendFlowers(t *testing.T) {
 	ds := startExtTestStack(t)
-	_ = ds.line.pc.SendProto(uproto.TypeSendFlowers, &uproto.SendFlowers{Roleid: 70001, Target: 70002, SendFlowers: 99, CostCash: 10})
+	_ = ds.line.pc.SendProto(uproto.TypeSendFlowers, &uproto.SendFlowers{Roleid: 70001, Target: 70002, SendFlowers: 99, RecvMoney: 10})
 	v := waitCrossProto(t, ds.line, uproto.TypeVDataEndSync)
 	var es uproto.VDataEndSync
 	if decodeProto(v.payload, &es) != nil || es.Retcode != 0 || es.Roleid != 70001 {

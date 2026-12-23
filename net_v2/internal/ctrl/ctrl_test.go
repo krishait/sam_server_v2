@@ -1356,7 +1356,7 @@ func TestCreateLeagueListAndSpreadInfo(t *testing.T) {
 	}
 	select {
 	case v := <-vdataCh:
-		if v.Retcode != 0 || v.Roleid != roleID || v.Vdata.CashTotal != 500 {
+		if v.Retcode != 0 || v.Roleid != roleID || v.Vdata.CashTotal != 0 { // the DB's account, not what the line sent
 			t.Fatalf("unexpected VDataEndSync: %+v", v)
 		}
 	case <-time.After(3 * time.Second):
@@ -1946,7 +1946,7 @@ func TestLeagueFullLifecycle(t *testing.T) {
 		Roleid: leaderID, UclientSid: leaderSID, LeagueName: renamedGuild,
 		Vdata: uproto.VitalRoleData{Accountid: []byte(uidLeader), CashTotal: 777},
 	})
-	if v := <-vdataCh; v.Retcode != 0 || v.Vdata.CashTotal != 777 {
+	if v := <-vdataCh; v.Retcode != 0 || v.Vdata.CashTotal != 0 {
 		t.Fatalf("unexpected VDataEndSync on rename: %+v", v)
 	}
 	if sn := <-syncNameCh; sn.Leagueid != guildID || !bytes.Equal(sn.LeagueName, renamedGuild) {
