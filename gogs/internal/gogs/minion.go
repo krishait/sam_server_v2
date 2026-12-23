@@ -34,10 +34,11 @@ type minionSrc struct {
 	level   uint8
 	faction uint32
 	ai      *npcAI
+	owner   int64 // exclusive.go
 }
 
 func srcOf(o *NPC) minionSrc {
-	return minionSrc{id: o.ID, x: o.X, y: o.Y, z: o.Z, dir: o.Dir, level: o.Level, faction: o.Faction, ai: o.ai}
+	return minionSrc{id: o.ID, x: o.X, y: o.Y, z: o.Z, dir: o.Dir, level: o.Level, faction: o.Faction, ai: o.ai, owner: o.owner}
 }
 
 // near is a random place within r metres.
@@ -105,7 +106,7 @@ func (n *npcSystem) createMinions(w *npcWorld, src minionSrc, pack int32, at *[3
 		o := &NPC{ID: npcID(w.tid, w.index), TID: tid, World: w.tid, X: x, Y: y, Z: z, Dir: dir,
 			Seed: uint16(n.rnd.Intn(1 << 16)), Level: t.level, Faction: t.faction, MaxHP: w.mobHP(t.hp),
 			Strong: t.strongMin + (t.strongMax-t.strongMin)*n.rnd.Float32(),
-			leader: src.id, pack: pack, category: cfg.category, born: now}
+			owner:  src.owner, leader: src.id, pack: pack, category: cfg.category, born: now}
 		if src.faction != 0 {
 			o.Faction = src.faction
 		}

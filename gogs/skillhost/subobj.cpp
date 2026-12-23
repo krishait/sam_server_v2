@@ -206,7 +206,7 @@ static bool ownerPlayerSide(const SubObj* s) { return s->act.subOwnerPlayer; }
 
 static bool isTargetEnemy(const SubObj* s, ActiveImpl* t) {
   if (!t || t->subobj || t->dead) return false;
-  if (t->unhittable) return false;
+  if (t->unhittable || strangers(const_cast<ActiveImpl*>(&s->act), t)) return false;
   bool tPlayerSide = !t->npc || t->master != 0;
   if (ownerPlayerSide(s)) return t->npc && t->monster && !t->master;
   return tPlayerSide;
@@ -214,7 +214,7 @@ static bool isTargetEnemy(const SubObj* s, ActiveImpl* t) {
 
 static bool isTargetFriend(const SubObj* s, ActiveImpl* t) {
   if (!t || t->subobj || t->dead) return false;
-  if (t->id.id == s->act.subOwner.id) return false;
+  if (t->id.id == s->act.subOwner.id || strangers(const_cast<ActiveImpl*>(&s->act), t)) return false;
   bool tPlayerSide = !t->npc || t->master != 0;
   return ownerPlayerSide(s) == tPlayerSide && !isTargetEnemy(s, t);
 }

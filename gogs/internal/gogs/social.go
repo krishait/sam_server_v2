@@ -26,6 +26,7 @@ const (
 	errQuickGotoCash  = 0xdc
 	errQuickGotoFight = 0xdb
 	errQuickGotoPlace = 0xdd
+	errQuickGotoSoon  = 0x112 // just revived
 	errPlayerNotHere  = 8
 	cashQuickGoto     = 0x1e
 	dropTypeQuickGoto = 0x17
@@ -38,6 +39,7 @@ const (
 	homeWorldLast     = 0x3c
 	growLook          = 11 // runCall of growthhost.cpp
 	lookEvery         = 500 * time.Millisecond
+	quickGotoRevived  = 30 * time.Second
 	purgatoryLine     = 2
 	homeLine          = 1
 )
@@ -260,16 +262,32 @@ func (s *Server) onSocialCtrl(typ uint32, payload []byte) bool {
 
 // quickGoto is PlayerImpl::PlayerPayQuickGoto: the item after the jump, else
 // crystals (bound ones first) before it. Another line than this one: ctrl
-// moves the player (PlayerChangeWorld, reason 4).
+// moves the player (PlayerChangeWorld, reason 4). The client sends world -1
+// for a place on the map the player is on (UEQuickGoto.QuickGoto).
 func (s *Server) quickGoto(p *Player, world, line int32, x, y, z float32) {
 	refuse := func(code int32) {
 		s.count("social.goto_refused")
 		s.errMsg(p, code)
 	}
 	at := s.world.snap(p)
+	if world == -1 {
+		world = at.WorldTid
+	}
 	fin := func(v float32) bool { return !math.IsNaN(float64(v)) && math.Abs(float64(v)) < 1e5 }
 	if s.instOfKey(at.WorldTid) != nil || s.isDead(p) || s.trans == nil || s.trans.types[world] != 1 || !fin(x) || !fin(y) || !fin(z) {
 		refuse(errQuickGotoPlace)
+		return
+	}
+	if world == at.WorldTid && s.npcs != nil { // World::PosInWorld
+		if _, ok := s.npcs.groundY(world, at.X, at.Z); ok {
+			if _, ok = s.npcs.groundY(world, x, z); !ok {
+				refuse(errQuickGotoPlace)
+				return
+			}
+		}
+	}
+	if s.revivedNow(p) {
+		refuse(errQuickGotoSoon)
 		return
 	}
 	if s.fighting(p) {
@@ -282,6 +300,37 @@ func (s *Server) quickGoto(p *Player, world, line int32, x, y, z float32) {
 	case world >= homeWorldFirst && world <= homeWorldLast:
 		line = homeLine
 	}
+	if line > 0 && line != s.cfg.LineID {
+		if s.quickGotoPay(p) {
+			_ = s.ctrl.send(uproto.TypePlayerChangeWorld, &uproto.PlayerChangeWorld{Roleid: p.RoleID, DstLineID: line, WorldTid: world,
+				WorldPos: uproto.UCoordinate{X: x, Y: y, Z: z}})
+		}
+		return
+	}
+	s.validPos(world, x, y, z, func(y float32) { // exclusive.go
+		now := s.world.snap(p)
+		if s.world.Get(p.RoleID) != p || now.WorldTid != at.WorldTid || s.isDead(p) {
+			refuse(errQuickGotoPlace)
+			return
+		}
+		if s.quickGotoPay(p) {
+			log.Printf("gogs: role %d jumps world %d -> %d (%.1f, %.1f, %.1f)", p.RoleID, now.WorldTid, world, x, y, z)
+			s.jumpTo(p, world, x, y, z, now.Dir)
+		}
+	})
+}
+
+// revivedNow: PlayerImpl::Resurrect starts a counter of 30 heartbeats.
+func (s *Server) revivedNow(p *Player) bool {
+	if s.combat == nil {
+		return false
+	}
+	a, ok := s.combat.actor(p.RoleID)
+	return ok && time.Since(a.revivedAt) < quickGotoRevived
+}
+
+// quickGotoPay takes the item or the crystals of a jump.
+func (s *Server) quickGotoPay(p *Player) bool {
 	c := s.socialConfig()
 	b := s.bagOf(p)
 	b.mu.Lock()
@@ -290,16 +339,12 @@ func (s *Server) quickGoto(p *Player, world, line int32, x, y, z float32) {
 	if have > 0 {
 		s.takeItem(p, c.quickGotoIt, 1, dropTypeQuickGoto, 0)
 	} else if c.quickGotoCash <= 0 || !s.useBothCash(p, c.quickGotoCash, cashReason{typ: cashQuickGoto}) {
-		refuse(errQuickGotoCash)
-		return
+		s.count("social.goto_refused")
+		s.errMsg(p, errQuickGotoCash)
+		return false
 	}
 	s.count("social.goto")
-	if line > 0 && line != s.cfg.LineID {
-		_ = s.ctrl.send(uproto.TypePlayerChangeWorld, &uproto.PlayerChangeWorld{Roleid: p.RoleID, DstLineID: line, WorldTid: world,
-			WorldPos: uproto.UCoordinate{X: x, Y: y, Z: z}})
-		return
-	}
-	s.jumpTo(p, world, x, y, z, at.Dir)
+	return true
 }
 
 // ---- a look at another player ----
@@ -347,9 +392,14 @@ func (s *Server) jumpTo(p *Player, world int32, x, y, z float32, dir uint8) {
 	old := s.world.snap(p)
 	d := s.world.move(p, world, x, y, z, dir)
 	s.sendCmd(p, "object_notify_pos", map[string]any{"x": x, "y": y, "z": z, "dir": dir, "inst_id": world, "reason": notifyTeleport})
-	s.applyDiff(p, d, nil)
 	if old.WorldTid != world {
+		s.applyDiff(p, d, nil)
 		s.npcs.forget(p.RoleID) // the client dropped every object with the old scene
+	} else { // the ones who still see him: PlayerDispatcher::stop_move
+		s.applyDiff(p, d, map[string]any{"id": p.RoleID, "x": x, "y": y, "z": z, "flags": moveFlagStop, "use_time": 0, "speed": 0, "face_dir": dir})
+	}
+	if s.combat != nil {
+		s.combat.sendPos(p.RoleID, world, x, y, z, dir)
 	}
 	s.refreshNPCs(p)
 }

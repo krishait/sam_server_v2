@@ -234,6 +234,11 @@ func (r *liveRun) play(s *Server, start time.Time) {
 			s.mineGone(m)
 		}
 	}
+	s.combat.mu.Lock()
+	if a := s.combat.actors[role]; a != nil {
+		a.dead = false // a boss may kill him: he fights on
+	}
+	s.combat.mu.Unlock()
 	s.combat.link.send(0x09, (&skillW{}).i64(role).f32(1)) // full HP
 }
 

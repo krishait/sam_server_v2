@@ -53,6 +53,7 @@ type combatActor struct {
 	dead       bool
 	deaths     int32
 	deathAt    time.Time
+	revivedAt  time.Time // social.go: no jump of the map for a while
 	reviveWait time.Duration
 	world      int32 // last position sent (NPCs)
 	x, y, z    float32
@@ -485,7 +486,7 @@ func (s *Server) resurrect(p *Player, free bool) {
 		ratio = hp
 	}
 	c.mu.Lock()
-	a.dead = false
+	a.dead, a.revivedAt = false, time.Now()
 	c.mu.Unlock()
 	v := s.world.snap(p)
 	x, y, z := v.X, v.Y, v.Z
@@ -655,6 +656,10 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onBuffSave(r)
 	case 0x94: // buff.go: moved by a skill
 		s.onSkillMove(r)
+	case 0x9E: // exclusive.go: quest states for the event regions
+		s.onQuestStates(r)
+	case 0x9F: // exclusive.go: the ground under a jump
+		s.onValidPos(r)
 	case 0x9D: // pvp.go: fights between players
 		s.onPK(r)
 	case 0x9C: // npc_policy.go: a skill a script's monster learned

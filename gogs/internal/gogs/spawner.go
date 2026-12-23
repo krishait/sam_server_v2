@@ -54,6 +54,7 @@ type spawnArea struct {
 	on    bool       // its monsters come back
 	epoch int        // the batch: monsters of an older one do not come back
 	made  int32      // monsters made by this batch (iMaxNum)
+	owner int64      // exclusive.go: only for this player (0: for all)
 }
 
 // spawnMine is a mine area of a world.
@@ -67,6 +68,7 @@ type spawnMine struct {
 // Caller holds n.mu.
 func (n *npcSystem) loadSpawners(w *npcWorld, g *gamedata.ObjGen) {
 	w.ctrls = map[int32]*spawnCtrl{}
+	w.alone = map[int32]*gamedata.NPCArea{}
 	byID := map[int32]*spawnCtrl{}
 	var order []*spawnCtrl
 	for _, c := range g.Controllers {
@@ -96,6 +98,11 @@ func (n *npcSystem) loadSpawners(w *npcWorld, g *gamedata.ObjGen) {
 			continue
 		}
 		sa := &spawnArea{a: a, dir: dirByte(a.Dir)}
+		if a.Exclusive&0xff != 0 && a.ID != 0 { // SpawnerManager::InsertSpawner: no controller has it
+			w.alone[a.ID] = a
+			w.skipped["areas: for one player"]++
+			continue
+		}
 		if a.CtrlID != 0 {
 			if sa.ctrl = byID[a.CtrlID]; sa.ctrl == nil {
 				w.skipped["no controller"]++
@@ -181,7 +188,7 @@ func (n *npcSystem) newAreaNPC(w *npcWorld, sa *spawnArea, gen gamedata.NPCGen, 
 	}
 	o.cb.gen = gen
 	if !loose {
-		o.sa, o.epoch = sa, sa.epoch
+		o.sa, o.epoch, o.owner = sa, sa.epoch, sa.owner
 		sa.made++
 	}
 	if sa.a.LifeTime > 0 {
@@ -325,6 +332,16 @@ func (n *npcSystem) ctrlOff(w *npcWorld, sc *spawnCtrl) {
 		sa.on = false
 		gone[sa] = true
 	}
+	n.clearAreas(w, gone)
+	for _, m := range sc.mines {
+		m.on = false
+		tid, m := w.tid, m
+		n.act(func(s *Server) { s.mineAreaOff(tid, m) })
+	}
+}
+
+// clearAreas removes everything the areas made. Caller holds n.mu.
+func (n *npcSystem) clearAreas(w *npcWorld, gone map[*spawnArea]bool) {
 	var list []*NPC
 	for _, o := range w.npcs {
 		if gone[o.sa] {
@@ -333,11 +350,6 @@ func (n *npcSystem) ctrlOff(w *npcWorld, sc *spawnCtrl) {
 	}
 	for _, o := range list {
 		n.removeLocked(w, o)
-	}
-	for _, m := range sc.mines {
-		m.on = false
-		tid, m := w.tid, m
-		n.act(func(s *Server) { s.mineAreaOff(tid, m) })
 	}
 }
 

@@ -204,6 +204,9 @@ func (n *npcSystem) addAggro(o *NPC, role int64, rage int32, now time.Time) bool
 	if !p.attacks || o.cb.dead {
 		return false
 	}
+	if !isNPCID(role) && o.hiddenFrom(role) { // exclusive.go
+		return false
+	}
 	if isNPCID(role) { // only an attackable summon (summon.go)
 		if _, t := n.find(role); t == nil || t.sm == nil || !t.sm.attackable {
 			return false

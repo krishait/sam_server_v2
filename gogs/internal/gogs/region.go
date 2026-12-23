@@ -6,6 +6,7 @@ import (
 	"log"
 	"math"
 	"os"
+	"slices"
 )
 
 // region.go: the event regions of a map (region.bytes in its folder) that
@@ -19,14 +20,18 @@ import (
 // limit of players inside, and events for entering and for leaving:
 //
 //	5 a skill buff while inside (not done), 6 a spawn controller is switched
-//	on, 9 NPCs only for that player (not here).
+//	on, 9 NPCs for that player alone (exclusive.go).
+//
+// A condition is asked again every time: a player who no longer meets it (the
+// quest is done) leaves the region without a step.
 //
 // The other events (music, camera, light, teleport arrows) are the client's.
 // Quest zones ("reach region") are checked by skillhost (tasks.cpp).
 
 type regionEvent struct {
 	typ int32
-	id  int32 // 5: skill buff, 6: controller cid
+	id  int32   // 5: skill buff, 6: controller cid
+	ids []int32 // 9: the areas (NPCArea.ID)
 }
 
 type mapRegion struct {
@@ -47,6 +52,7 @@ type mapRegion struct {
 const (
 	regionEvBuff = 5
 	regionEvCtrl = 6
+	regionEvNPCs = 9
 )
 
 type regionReader struct {
@@ -134,9 +140,11 @@ func (r *regionReader) event(ver int32) regionEvent {
 		r.text()
 	case 8: // quest zone
 		r.skip(head)
-	case 9: // NPCs for the player alone
+	case regionEvNPCs: // NPCs for the player alone
 		r.skip(head)
-		r.skip(4 * int(max(r.i32(), 0)))
+		for n := r.i32(); n > 0 && !r.bad; n-- {
+			e.ids = append(e.ids, r.i32())
+		}
 	case 10: // teleport
 		r.skip(head + 12)
 	}
@@ -146,15 +154,14 @@ func (r *regionReader) event(ver int32) regionEvent {
 func (r *regionReader) events(ver int32) []regionEvent {
 	var out []regionEvent
 	for n := r.i32(); n > 0 && !r.bad; n-- {
-		if e := r.event(ver); (e.typ == regionEvBuff || e.typ == regionEvCtrl) && e.id > 0 {
+		if e := r.event(ver); (e.typ == regionEvBuff || e.typ == regionEvCtrl) && e.id > 0 || e.typ == regionEvNPCs && len(e.ids) > 0 {
 			out = append(out, e)
 		}
 	}
 	return out
 }
 
-// loadRegions reads the regions of a map that do something on the server; the NPCs a
-// region shows to one player alone (event 9) are not here.
+// loadRegions reads the regions of a map that do something on the server.
 func loadRegions(path string) ([]*mapRegion, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -226,7 +233,8 @@ type regionState struct {
 	g       *mapRegion
 	on      bool
 	inside  map[int64]bool
-	history map[int64]bool // who has been inside since it was switched on
+	history map[int64]bool         // who has been inside since it was switched on
+	alone   map[int64][]*spawnArea // exclusive.go: the NPCs of the players inside
 }
 
 func (n *npcSystem) loadRegions(w *npcWorld, file string) {
@@ -235,7 +243,7 @@ func (n *npcSystem) loadRegions(w *npcWorld, file string) {
 		log.Printf("gogs: world %d regions: %v", w.tid, err)
 	}
 	for _, g := range gs {
-		w.regions = append(w.regions, &regionState{g: g, on: g.active, inside: map[int64]bool{}, history: map[int64]bool{}})
+		w.regions = append(w.regions, &regionState{g: g, on: g.active, inside: map[int64]bool{}, history: map[int64]bool{}, alone: map[int64][]*spawnArea{}})
 	}
 }
 
@@ -248,13 +256,15 @@ func (w *npcWorld) regionSpawn(cid int32, on bool) {
 	}
 }
 
-// mayEnter is EventRegion::IsEventReqSuc with the limits of the region.
-// Quest conditions are left to the client's side of the event: not known here.
-func (r *regionState) mayEnter(role int64, p npcAIPlayer) bool {
+// meets is EventRegion::IsEventReqSuc. No region of the data asks for a buff.
+func (n *npcSystem) meets(r *regionState, role int64, p npcAIPlayer) bool {
 	q := r.g.req
-	if q[0] > 0 && int32(p.level) < q[0] || q[1] != 0 || q[3] != 0 {
-		return false
-	}
+	return int32(p.level) >= q[0] && q[1] == 0 && (q[3] == 0 || n.questIs(role, q[3], q[4])) // exclusive.go
+}
+
+// mayEnter is the rest of PlayerEventRegion::GetValidRegions for a newcomer.
+func (r *regionState) mayEnter(role int64) bool {
+	q := r.g.req
 	if q[5] == 0 && r.history[role] {
 		return false
 	}
@@ -263,12 +273,14 @@ func (r *regionState) mayEnter(role int64, p npcAIPlayer) bool {
 
 // regionBeat is PlayerEventRegion for all players, once a second.
 func (s *Server) regionBeat() {
-	s.npcs.regionTick(s.aiPeople())
+	s.askQuests(s.npcs.regionTick(s.aiPeople()))
 }
 
-func (n *npcSystem) regionTick(people map[int64]npcAIPlayer) {
+// regionTick returns the quests to ask skillhost about, by role.
+func (n *npcSystem) regionTick(people map[int64]npcAIPlayer) map[int64][]int32 {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	ask := map[int64][]int32{}
 	if n.ext != nil {
 		n.ext.people = people
 	}
@@ -277,13 +289,19 @@ func (n *npcSystem) regionTick(people map[int64]npcAIPlayer) {
 			var gone, came []int64
 			for role := range r.inside {
 				p, ok := people[role]
-				if !ok || !r.on || p.dead || p.world != w.tid || !r.g.holds(p) {
+				if !ok || !r.on || p.dead || p.world != w.tid || !r.g.holds(p) || !n.meets(r, role, p) {
 					gone = append(gone, role)
 				}
 			}
 			if r.on {
 				for role, p := range people {
-					if p.world == w.tid && !p.dead && !r.inside[role] && r.g.holds(p) && r.mayEnter(role, p) {
+					if p.world != w.tid || p.dead || !r.g.holds(p) {
+						continue
+					}
+					if q := r.g.req[3]; q != 0 && !slices.Contains(ask[role], q) {
+						ask[role] = append(ask[role], q)
+					}
+					if !r.inside[role] && n.meets(r, role, p) && r.mayEnter(role) {
 						came = append(came, role)
 					}
 				}
@@ -291,13 +309,17 @@ func (n *npcSystem) regionTick(people map[int64]npcAIPlayer) {
 			for _, role := range gone {
 				delete(r.inside, role)
 				n.regionEvents(w, role, r.g.leave)
+				n.aloneEnd(w, r, role)
 			}
 			for _, role := range came {
 				r.inside[role], r.history[role] = true, true
 				n.regionEvents(w, role, r.g.enter)
+				n.aloneBegin(w, r, role)
 			}
 		}
 	}
+	n.questsAsked(ask)
+	return ask
 }
 
 func (g *mapRegion) holds(p npcAIPlayer) bool {

@@ -249,7 +249,9 @@ func (n *npcSystem) regMsg(o *NPC) *skillW {
 	npcAddTail(w, cb.raw, o.Strong) // npc_ai.go
 	npcRewardTail(w, cb.raw)        // reward.go
 	// summon.go: master, u8 bit 0 its damage counts for the master, bit 1 not attackable
-	if o.sm != nil {
+	if o.owner != 0 { // exclusive.go: bit 2, the first field is the only player it fights
+		w.i64(o.owner).u8(uint8(b2i(o.noHit))<<1 | 4)
+	} else if o.sm != nil {
 		w.i64(o.sm.master).u8(uint8(b2i(o.sm.killToMaster) | b2i(!o.sm.attackable)<<1))
 	} else if o.noHit { // npc_faction.go
 		w.i64(0).u8(2)
@@ -339,7 +341,7 @@ func (s *Server) npcRespawn(old *NPC) {
 	o := &NPC{ID: npcID(w.tid, cb.index) | int64(cb.serial)<<24, TID: old.TID, World: w.tid, X: x, Y: y, Z: z,
 		Dir: dirByte(cb.area.Dir), Seed: uint16(n.rnd.Intn(1 << 16)), Level: old.Level, Faction: t.faction,
 		Stand: old.Stand, MaxHP: old.MaxHP, Service: old.Service, AreaID: old.AreaID,
-		Strong: t.strongMin + (t.strongMax-t.strongMin)*n.rnd.Float32(), cb: cb, sa: old.sa, epoch: old.epoch}
+		Strong: t.strongMin + (t.strongMax-t.strongMin)*n.rnd.Float32(), cb: cb, sa: old.sa, epoch: old.epoch, owner: old.owner}
 	o.noHit = o.cb.raw != nil && !n.hittable(o)
 	o.sa.made++
 	if life := cb.area.LifeTime; life > 0 {

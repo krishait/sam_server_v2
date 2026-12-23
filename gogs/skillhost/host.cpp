@@ -508,8 +508,19 @@ static ActiveImpl* playerOf(ActiveImpl* a) {
   if (!a->npc) return a;
   return a->master ? playerOf(findID(a->master)) : nullptr;
 }
+// an NPC with an exclusive owner (NPCImpl::GetExclusiveOwner type 2) and
+// another player's side have nothing to do with each other
+bool strangers(ActiveImpl* a, ActiveImpl* b) {
+  int64_t oa = 0, ob = 0;
+  if (ActiveImpl* n = a->subobj ? findID(a->subOwner.id) : a) oa = n->onlyFor;
+  ob = b->onlyFor;
+  if (oa == ob) return false;
+  if (oa && ob) return true;
+  ActiveImpl* p = playerOf(oa ? b : a);
+  return p && p->id.id != (oa ? oa : ob);
+}
 static bool isEnemy(ActiveImpl* att, ActiveImpl* t) {
-  if (t->subobj || t == att || t->unhittable) return false;
+  if (t->subobj || t == att || t->unhittable || strangers(att, t)) return false;
   if (att->subobj && t->id.id == att->subOwner.id) return false;
   if (playerSide(att)) {
     if (t->npc && !t->master) return t->monster;
@@ -521,7 +532,7 @@ static bool isEnemy(ActiveImpl* att, ActiveImpl* t) {
 }
 static bool isFriend(ActiveImpl* att, ActiveImpl* t) {
   if (t->subobj || t == att) return false;
-  return playerSide(att) == playerSide(t) && !isEnemy(att, t);
+  return playerSide(att) == playerSide(t) && !strangers(att, t) && !isEnemy(att, t);
 }
 // teammates: players of the same team (gs PlayerImpl::IsMember)
 static inline bool isTeammate(const ActiveImpl* a, const ActiveImpl* t) {
@@ -1505,11 +1516,13 @@ static void opAddNPC(In& in) {
   int64_t npcExp = 0;  // optional: i64 kill exp, u8 exp_mode (reward)
   int expMode = 0;
   if (in.off + 9 <= in.n) { npcExp = in.get<int64_t>(); expMode = in.get<uint8_t>(); }
-  if (in.off + 9 <= in.n) {  // summon: master (0: none), u8 bit 0 link_kill_to_master, bit 1 not attackable
+  if (in.off + 9 <= in.n) {  // summon: master (0: none), u8 bit 0 link_kill_to_master, bit 1 not attackable,
+                             // bit 2: no summon, the id is the only player it fights
     a->master = in.get<int64_t>();
     int f = in.get<uint8_t>();
     a->killToMaster = f & 1;
     a->unhittable = f & 2;
+    if (f & 4) std::swap(a->onlyFor, a->master);
   }
   freshProps(a);
   *(float*)(a->prop + 4804) = 20.f;
@@ -1962,6 +1975,34 @@ static void handle(uint8_t op, In& in) {
       int64_t role = in.get<int64_t>();
       std::vector<unsigned char> pkt;
       if (!in.bad && tasks_client_data(role, pkt)) host_send_self(role, pkt.data(), pkt.size());
+      break;
+    }
+    case 0x23: {  // {i64 role, u16 n, n * u32 quest} -> 0x9E {i64 role, u16 n, n * {u32 quest, u8 state}} (gogs exclusive.go)
+      int64_t role = in.get<int64_t>();
+      int n = in.get<uint16_t>();
+      std::vector<std::pair<uint32_t, uint8_t>> l;
+      while (n-- > 0 && !in.bad) {
+        uint32_t q = in.get<uint32_t>();
+        int st = in.bad ? -1 : tasks_state(role, q);
+        if (st >= 0) l.emplace_back(q, (uint8_t)st);
+      }
+      if (in.bad || l.empty()) break;
+      Out o;
+      o.i64(role).u16((uint16_t)l.size());
+      for (auto& e : l) o.u32(e.first).u8(e.second);
+      sendFrame(0x9E, o);
+      break;
+    }
+    case 0x24: {  // the ground for a jump: {i64 id, i32 world, vec pos} -> 0x9F {i64 id, f32 y}
+      int64_t id = in.get<int64_t>();
+      int world = in.get<int32_t>();
+      Vector3 p;
+      p.x = in.get<float>(); p.y = in.get<float>(); p.z = in.get<float>();
+      if (in.bad) break;
+      world_get_valid_pos(world, p, true);  // gs does not look at the answer: the client chose x, z
+      Out o;
+      o.i64(id).f32(p.y);
+      sendFrame(0x9F, o);
       break;
     }
     case 0x13: tasks_drop(in.get<int64_t>()); break;

@@ -1311,6 +1311,15 @@ bool tasks_load(int64_t role, const unsigned char* data, size_t n, const TaskSna
   return c->loaded;
 }
 
+int tasks_state(int64_t role, unsigned quest) {
+  static auto has = gsfn<bool (*)(TaskInterface*, unsigned)>("_ZN13TaskInterface7HasTaskEj");
+  static auto done = gsfn<bool (*)(TaskInterface*, unsigned)>("_ZN13TaskInterface17IsFinishedSuccessEj");
+  auto it = g_ctx.find(role);
+  if (it == g_ctx.end() || !it->second->loaded || !has || !done) return -1;
+  TaskInterface* t = &it->second->ti;
+  return (has(t, quest) ? 1 : 0) | (done(t, quest) ? 2 : 0);
+}
+
 bool tasks_client_data(int64_t role, std::vector<unsigned char>& pkt) {
   auto it = g_ctx.find(role);
   if (it == g_ctx.end()) return false;

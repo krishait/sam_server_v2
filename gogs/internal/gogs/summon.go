@@ -376,7 +376,7 @@ func (n *npcSystem) summonBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlaye
 	if target == nil && sm.aggressive { // finds a monster in sight
 		var best float32
 		for _, t := range n.around(w, o.X, o.Z) {
-			if t.sm != nil || t.cb.dead || t.cb.raw == nil || t.Service {
+			if t.sm != nil || t.cb.dead || t.cb.raw == nil || t.Service || t.hiddenFrom(sm.master) {
 				continue
 			}
 			if d := dist2D(o.X, o.Z, t.X, t.Z); d <= sm.sight && (target == nil || d < best) {

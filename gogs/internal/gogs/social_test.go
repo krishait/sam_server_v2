@@ -218,6 +218,10 @@ func TestQuickGoto(t *testing.T) {
 	if v := s.world.snap(p); v.WorldTid != 2 || v.X != 20 || b.cash != cash-2 || b.bindCash != 0 {
 		t.Fatalf("%+v cash %d bind %d", v, b.cash, b.bindCash)
 	}
+	jump(-1, s.cfg.LineID, 30, 0) // the client's "this map"
+	if v := s.world.snap(p); v.WorldTid != 2 || v.X != 30 || b.cash != cash-7 {
+		t.Fatalf("%+v cash %d", v, b.cash)
+	}
 	b.cash = 4
 	jump(5, 0, 10, errQuickGotoCash)
 }

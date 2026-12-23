@@ -135,6 +135,10 @@ type Server struct {
 	redPacket redPacketConf // redpacket.go
 	league    leagueState   // league.go
 	pk        pkState       // pvp.go
+
+	posMu   sync.Mutex // exclusive.go: validPos
+	posAsks map[int64]func(float32)
+	posNext int64
 }
 
 // New makes a line; Start connects it.

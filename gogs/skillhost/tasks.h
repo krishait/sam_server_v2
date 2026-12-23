@@ -131,6 +131,8 @@ bool tasks_ready();
 bool tasks_load(int64_t role, const unsigned char* data, size_t n, const TaskSnap& snap);
 void tasks_drop(int64_t role);
 bool tasks_has(int64_t role);
+int tasks_state(int64_t role, unsigned quest);  // bit 0 HasTask, bit 1 IsFinishedSuccess, -1: no quests loaded
+
 // S2C task_data (115) for C2S get_task_data: PlayerTaskData::SaveForClient.
 bool tasks_client_data(int64_t role, std::vector<unsigned char>& pkt);
 // One event; the actions go to gogs (host_task_result) when there are any.

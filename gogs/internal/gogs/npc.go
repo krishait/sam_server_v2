@@ -71,6 +71,7 @@ type NPC struct {
 
 	shadow *shadowOf // ladder.go: the copy of a player
 
+	owner  int64      // exclusive.go: only this player sees it and fights it (0: all)
 	sa     *spawnArea // spawner.go: the area that made it (nil: a script, a death, a skill)
 	epoch  int        // the area's batch it belongs to
 	until  time.Time  // life time (zero: none)
@@ -109,13 +110,14 @@ type npcWorld struct {
 	terrain  *gamedata.Heightmap
 	npcs     map[int64]*NPC
 	cells    map[cellKey][]*NPC
-	skipped  map[string]int       // why areas were not spawned (for the log)
-	ctrls    map[int32]*spawnCtrl // spawner.go: controllers by cid
-	mines    []*spawnMine         // mine.go: the mine areas
-	index    int                  // last NPC index given out
-	names    map[int32]int64      // mobscript.go: RegisterNameID -> NPC
-	regions  []*regionState       // region.go
-	varsSent map[int32]int32      // commander.go: scene data the clients have
+	skipped  map[string]int              // why areas were not spawned (for the log)
+	ctrls    map[int32]*spawnCtrl        // spawner.go: controllers by cid
+	mines    []*spawnMine                // mine.go: the mine areas
+	index    int                         // last NPC index given out
+	names    map[int32]int64             // mobscript.go: RegisterNameID -> NPC
+	regions  []*regionState              // region.go
+	alone    map[int32]*gamedata.NPCArea // exclusive.go: the areas for one player, by id
+	varsSent map[int32]int32             // commander.go: scene data the clients have
 	varsAt   time.Time
 	paths    map[int32][][3]float32 // npc_path.go
 
@@ -180,8 +182,9 @@ type npcSystem struct {
 	tmpls     map[uint32]npcTmpl
 	mobLevels []byte // npc_level.go: COMMON_MONSTER_CONFIG
 	worlds    map[int32]*npcWorld
-	insts     map[int32]*npcInstWorld  // instance.go: instance key -> its map
-	seen      map[int64]map[int64]bool // role -> NPC ids the client has
+	insts     map[int32]*npcInstWorld   // instance.go: instance key -> its map
+	seen      map[int64]map[int64]bool  // role -> NPC ids the client has
+	quests    map[int64]map[int32]uint8 // exclusive.go: role -> quest -> state, for the regions
 	rnd       *rand.Rand
 	stop      chan struct{} // npc_move.go heartbeat
 	ext       *npcExt       // npc_policy.go: policies, scene data, aggro events
@@ -447,6 +450,11 @@ func (n *npcSystem) view(roleID int64, world int32, x, z float32) (entered []*NP
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	now := n.around(n.world(world), x, z)
+	for id, o := range now {
+		if o.hiddenFrom(roleID) { // exclusive.go
+			delete(now, id)
+		}
+	}
 	seen := n.seen[roleID]
 	if seen == nil {
 		seen = map[int64]bool{}

@@ -62,6 +62,7 @@ struct ActiveImpl {
   float body = 0;          // gs Object body size: NPC MONSTER_CONFIG size * strong factor, player 0
   bool dead = false;
   int64_t master = 0;      // NPC: summoned by this player (gs MercenaryImpl leader), fights on its side
+  int64_t onlyFor = 0;        // a monster of a story step: the only player it fights (gogs exclusive.go)
   bool killToMaster = false;  // SUMMON_MONSTER_NPC_PACK_CONFIG link_kill_to_master: its damage counts for the master
   bool unhittable = false;    // monster: MONSTER_CONFIG can_be_attack 0, no enemy of the players, ...
   int64_t team = 0;           // player: team id (gogs op 0x17, gs player_team / Player+0x388)
@@ -150,6 +151,7 @@ struct ActiveImpl {
 extern std::map<int64_t, ActiveImpl*> g_actors;
 ActiveImpl* findID(int64_t id);
 ActiveImpl* find(const XID& x);
+bool strangers(ActiveImpl* a, ActiveImpl* b);  // host.cpp: one of them is there for another player only
 
 // ------------------------------------------------------------------ output to gogs
 struct Out {
