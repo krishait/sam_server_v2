@@ -651,6 +651,9 @@ void buffs_before_death(ActiveImpl* a) {
   a->buffs->EF(P_BEFORE_DEATH, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_BEFORE_DEATH]); });
   a->buffs->ClearSpec(0x20000);
 }
+void buffs_clear_spec(ActiveImpl* a, int mask) {
+  if (ours(a) && a->buffs) a->buffs->ClearSpec(mask);
+}
 void buffs_translate_send(ActiveImpl* a, const XID& target, AttackMSG& m) {
   if (!ours(a)) return;
   if (a->buffs) a->buffs->EF(P_SEND_ATTACK, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_SEND_ATTACK], &target, &m); });

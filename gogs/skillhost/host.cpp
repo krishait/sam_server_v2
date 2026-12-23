@@ -17,6 +17,7 @@
 #include "learn.h"
 #include "reward.h"
 #include "pvp.h"
+#include "duel.h"
 #include "subobj.h"
 #include "tasks.h"
 #include "world_terrain.h"
@@ -687,7 +688,11 @@ static void addHurt(ActiveImpl* t, const XID& att, int dmg) {
 
 static void die(ActiveImpl* t, const XID& killer) {
   if (t->dead) return;
-  if (!t->npc) pvp_death(t, playerOf(find(killer)), g_pkFlag);
+  if (!t->npc) {
+    ActiveImpl* k = playerOf(find(killer));
+    if (duel_death(t, k)) return sendHP(t, killer);
+    pvp_death(t, k, g_pkFlag);
+  }
   buffs_before_death(t);
   t->dead = true;
   t->hp() = 0;
@@ -1542,7 +1547,10 @@ static void opCast(In& in, bool instant) {
 static void heartbeat() {
   for (auto& kv : g_actors) {
     ActiveImpl* a = kv.second;
-    if (!a->npc) pvp_heartbeat(a);
+    if (!a->npc) {
+      pvp_heartbeat(a);
+      duel_heartbeat(a);
+    }
     if (a->dead) continue;
     buffs_heartbeat(a);
     if (a->dead) continue;
@@ -1553,6 +1561,7 @@ static void heartbeat() {
 }
 
 // ------------------------------------------------------------------ quests (tasks.cpp)
+uint64_t host_now() { return g_now; }
 int host_player_world(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc ? a->world : 0; }
 int host_player_level(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc ? a->level() : -1; }
 int host_player_prof(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc ? a->prof() : -1; }
@@ -1876,6 +1885,13 @@ static void handle(uint8_t op, In& in) {
       if (in.bad || !a || a->npc) break;
       pvp_set(a, force, value, league, invader);
       if (came) pvp_enter(a);
+      break;
+    }
+    case 0x21: {  // duel.h: {i64 role, i64 target, u8 what, i32 param, i32 level required, i32 seconds}
+      int64_t id = in.get<int64_t>(), target = in.get<int64_t>();
+      int what = in.get<uint8_t>(), param = in.get<int32_t>(), level = in.get<int32_t>(), secs = in.get<int32_t>();
+      ActiveImpl* a = findID(id);
+      if (!in.bad && a && !a->npc) duel_ask(a, target, what, param, level, secs);
       break;
     }
     case 0x10: opTaskLoad(in); break;

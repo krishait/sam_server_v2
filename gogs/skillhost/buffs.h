@@ -16,6 +16,7 @@ void buffs_flush();                   // property updates, icons and states to g
 void buffs_load(ActiveImpl* a, const unsigned char* p, size_t n);
 void buffs_subscribe(ActiveImpl* who, ActiveImpl* target);  // BuffNotifier::InsertSubscibe
 void buffs_before_death(ActiveImpl* a);  // ActiveImpl::Die: EF_BeforeDeath + ClearSpecBuff(0x20000)
+void buffs_clear_spec(ActiveImpl* a, int mask);  // BuffMan::ClearSpecBuff
 void buffs_translate_send(ActiveImpl* a, const XID& target, AttackMSG& m);
 void buffs_translate_recv(ActiveImpl* a, const XID& att, AttackMSG& m);
 void buffs_be_attacked(ActiveImpl* a, const XID& att, const attacker_info_t& ai, int dmg, bool crit, char mode, int flags);

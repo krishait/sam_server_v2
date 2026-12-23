@@ -4,6 +4,7 @@
 // sends them with op 0x20. Who may hit whom, the "invader" mark, the
 // protection after death and the peace zones live here, where the hits are.
 #include "pvp.h"
+#include "duel.h"
 #include "reward.h"
 #include "tasks.h"
 #include "world_terrain.h"
@@ -76,13 +77,13 @@ void icon(ActiveImpl* a, int secs) {
   if (secs > 0) oi.AddBuff(kIcon, 1, 0, secs);
 }
 
-void noProtect(ActiveImpl* a) {  // PlayerPK::SetNoProtect
+}  // namespace
+
+void pvp_no_protect(ActiveImpl* a) {  // PlayerPK::SetNoProtect
   if (a->pk.loginProtect <= 0 && a->pk.deathProtect <= 0) return;
   a->pk.loginProtect = a->pk.deathProtect = 0;
   icon(a, 0);
 }
-
-}  // namespace
 
 char pvp_force(ActiveImpl* a) {
   if (a->npc || a->subobj) return 0;
@@ -106,6 +107,7 @@ void pvp_fill(ActiveImpl* a, AttackMSG& m) {
 
 bool pvp_enemy(ActiveImpl* att, ActiveImpl* t) {
   if (att == t || att->world != t->world) return false;
+  if (duel_pair(att, t)) return true;
   if (att->team && att->team == t->team) return false;
   if (!enabled(att) || !enabled(t) || forbidden(att) || forbidden(t)) return false;
   WorldPK w = worldOf(att);
@@ -117,6 +119,11 @@ bool pvp_enemy(ActiveImpl* att, ActiveImpl* t) {
 bool pvp_recv(ActiveImpl* att, ActiveImpl* t, AttackMSG& m) {
   const bool curse = !(m.bitflag & BF_HELPFUL);
   if (!att || att == t) return true;
+  if (duel_pair(att, t)) {  // DuelBuff::TranslateRecvAttack
+    m.attacker_mode |= 8;
+    m.bitflag &= ~BF_INVADER;
+    return curse && !duel_over(t);
+  }
   if (curse && !noPunish(t) && (t->pk.loginProtect > 0 || t->pk.deathProtect > 0)) {
     Out p;
     p.u16(20).i32(0x9c).u8(0);  // error_message: the target is protected
@@ -125,7 +132,7 @@ bool pvp_recv(ActiveImpl* att, ActiveImpl* t, AttackMSG& m) {
   }
   if (curse) {
     m.bitflag |= BF_INVADER;
-    noProtect(att);
+    pvp_no_protect(att);
     setCombat(att);
   } else {
     m.bitflag &= ~BF_INVADER;
@@ -191,5 +198,5 @@ void pvp_set(ActiveImpl* a, int force, int value, int64_t league, int invader) {
     a->pk.invader = invader;
     sendState(a);
   }
-  if (levelOf(value) > 0) noProtect(a);
+  if (levelOf(value) > 0) pvp_no_protect(a);
 }

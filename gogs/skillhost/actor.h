@@ -95,6 +95,15 @@ struct ActiveImpl {
     bool sanctuary = false;     // in a peace zone (as the client knows)
   } pk;
 
+  // duel.cpp: gs PlayerDuel (+0x41e8) and DuelBuff
+  struct Duel {
+    int64_t target = 0;         // the opponent
+    int mode = 0, secs = 0;     // 1 preparing, 2 fighting; seconds left
+    int grace = 0;              // seconds after the end in which the two cannot hurt each other
+    int ask = 0, askSecs = 0;   // 1 asked other for a duel, 2 answered yes; seconds left
+    int64_t other = 0;
+  } duel;
+
   // buffs.cpp: gs BuffMan (ActiveImpl + 0x1438), BuffNotifier (+0x40),
   // active_seal (+0x1428) and the property updates ObjectInterface asked for
   BuffMan* buffs = nullptr;
@@ -161,6 +170,7 @@ void sendS2C(int mode, const XID& actor, const Out& pkt);
 // S2C packet broadcast to players near (world, x, z) via gogs frame 0x9A.
 void sendS2CPos(int world, float x, float z, const Out& pkt);
 void sendHP(ActiveImpl* a, const XID& attacker);
+uint64_t host_now();  // ms since start
 void sendProps(ActiveImpl* a);
 void sendFullProps(ActiveImpl* a);
 void updateProps(ActiveImpl* a);

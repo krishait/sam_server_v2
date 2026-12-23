@@ -22,11 +22,10 @@ func TestPkLevel(t *testing.T) {
 	}
 }
 
-// TestPvP: two players and the real skillhost and growthhost. Nobody can be
-// hit in the normal mode; in the PK mode the attacker gets the mark, a kill
-// its PK value and the victim its protection.
-func TestPvP(t *testing.T) {
-	s, k := growSkillServer(t, func(s *Server, k *growPkts, e skillEvent) {
+// pvpBench: two players (level 100 and lvlB) side by side with the real skillhost and
+// growthhost; hit casts every skill of the first on the other and returns the hits.
+func pvpBench(t *testing.T, roleA, roleB int64, lvlB uint8) (s *Server, k *growPkts, a, b *Player, n func(string) int, hit func(from, to *Player) int) {
+	s, k = growSkillServer(t, func(s *Server, k *growPkts, e skillEvent) {
 		if e.op == 0x82 {
 			r := &skillR{b: e.body}
 			r.u8()
@@ -49,7 +48,7 @@ func TestPvP(t *testing.T) {
 			k.mu.Unlock()
 		}
 	})
-	a, b := growPlayer(s, 1021, 100), growPlayer(s, 1022, 40)
+	a, b = growPlayer(s, roleA, 100), growPlayer(s, roleB, lvlB)
 	for i, p := range []*Player{a, b} {
 		p.X, p.Y, p.Z = 5+float32(i)*2, 0, 5
 		s.world.markReady(p)
@@ -62,7 +61,7 @@ func TestPvP(t *testing.T) {
 		return x.known && y.known
 	})
 	time.Sleep(500 * time.Millisecond)
-	n := func(name string) int { k.mu.Lock(); defer k.mu.Unlock(); return k.n[name] }
+	n = func(name string) int { k.mu.Lock(); defer k.mu.Unlock(); return k.n[name] }
 	var skills []uint16
 	list, _ := s.spec.Decode(gsproto.S2C, k.get("skill_data")).Fields.Get("items")
 	for _, x := range list.([]any) {
@@ -70,7 +69,7 @@ func TestPvP(t *testing.T) {
 		skills = append(skills, uint16(id))
 	}
 	t.Log("skills", skills)
-	hit := func(from, to *Player) int {
+	hit = func(from, to *Player) int {
 		t.Helper()
 		v, was := s.world.snap(to), n("object_be_attacked")
 		s.handleCombatCmd(from, "select_target", gsproto.Obj{{K: "id", V: to.RoleID}})
@@ -81,6 +80,14 @@ func TestPvP(t *testing.T) {
 		}
 		return n("object_be_attacked") - was
 	}
+	return
+}
+
+// TestPvP: two players and the real skillhost and growthhost. Nobody can be
+// hit in the normal mode; in the PK mode the attacker gets the mark, a kill
+// its PK value and the victim its protection.
+func TestPvP(t *testing.T) {
+	s, k, a, b, n, hit := pvpBench(t, 1021, 1022, 40)
 	mode := func(p *Player, m byte) {
 		s.growCmd(p, "player_set_force_attack", []byte{111, 0, m}, 0)
 		time.Sleep(100 * time.Millisecond)
@@ -175,7 +182,7 @@ func TestPkDrop(t *testing.T) {
 		defer b.mu.Unlock()
 		return b.itemCount(tid)
 	}
-	const tid = 1655 // 62: a normal item with 0x80
+	const tid = 1655                       // 62: a normal item with 0x80
 	made := func(tid int32, n int32) int { // give leaves items for gs to make
 		i := g.give(tid, n)
 		b.inv[invNormal].slots[i] = s.makeItem(&uproto.RoleItem{Id: tid, TotalCount: n, MaxCount: n})
