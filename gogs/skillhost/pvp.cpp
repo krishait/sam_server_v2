@@ -3,6 +3,12 @@
 // gogs keeps the PK value and the chosen mode (growthhost: PlayerPK of gs) and
 // sends them with op 0x20. Who may hit whom, the "invader" mark, the
 // protection after death and the peace zones live here, where the hits are.
+//
+// The war of the guilds (2026-12-24): a player with the state of a fighter
+// (skill buff 360) and one of another guild may fight wherever they are and
+// whatever mode they chose. In a war zone that is on, this makes no invader, no
+// PK value and no protection after death. The zones and the score are in gogs
+// (leaguewar.go).
 #include "pvp.h"
 #include "duel.h"
 #include "reward.h"
@@ -19,6 +25,7 @@ const unsigned short kIcon = 0x57;   // protection icon
 enum { ST_COMBAT = 0x10, ST_INVADER = 0x40 };
 enum { BF_HELPFUL = 1 << 1, BF_FRIEND_HELPFUL = 1 << 2, BF_INVADER = 1 << 3 };  // AttackMSG::bitflag
 enum { PK_STATE = 1, PK_KILL = 2 };  // frame 0x9D
+enum { WAR_SCORE = 1, WAR_KILL = 2 };  // frame 0xA1
 
 // PlayerPK::GetLevel over PlayerPK::PointToValue
 int levelOf(int value) {
@@ -42,6 +49,15 @@ bool noPunish(ActiveImpl* a) {
 }
 bool punish(ActiveImpl* a) {
   return (task_pk_regions(world_map_tid(a->world), a->pos.x, a->pos.z) & PKR_PUNISH) || worldOf(a).pk == 0;
+}
+
+bool warPair(ActiveImpl* a, ActiveImpl* b) { return a != b && a->war.fight && b->war.fight; }  // IsBothInLeagueFreeWar
+bool warZone(ActiveImpl* a) { return task_war_zone(world_map_tid(a->world), a->pos.x, a->pos.z); }  // World::IsLeagueWarZone
+
+void warFrame(int64_t role, int what, int64_t arg, int v) {
+  Out o;
+  o.i64(role).u8(what).i64(arg).i32(v);
+  sendFrame(0xA1, o);
 }
 
 void sendState(ActiveImpl* a) {
@@ -110,6 +126,7 @@ bool pvp_enemy(ActiveImpl* att, ActiveImpl* t) {
   if (att == t || att->world != t->world) return false;
   if (side_on(att) || side_on(t)) return side_enemy(att, t);
   if (duel_pair(att, t)) return true;
+  if (warPair(att, t) && att->pk.league != t->pk.league && !forbidden(att) && !forbidden(t)) return true;
   if (att->team && att->team == t->team) return false;
   if (!enabled(att) || !enabled(t) || forbidden(att) || forbidden(t)) return false;
   WorldPK w = worldOf(att);
@@ -137,7 +154,8 @@ bool pvp_recv(ActiveImpl* att, ActiveImpl* t, AttackMSG& m) {
     return false;
   }
   if (curse) {
-    m.bitflag |= BF_INVADER;
+    if (warPair(att, t) && warZone(t)) m.bitflag &= ~BF_INVADER;
+    else m.bitflag |= BF_INVADER;
     pvp_no_protect(att);
     setCombat(att);
   } else {
@@ -154,6 +172,7 @@ void pvp_hit(ActiveImpl* att, ActiveImpl* t, bool flag) {
 
 void pvp_death(ActiveImpl* t, ActiveImpl* killer, bool flag) {
   if (!killer || killer == t || side_on(t)) return;
+  if (warPair(t, killer)) warFrame(killer->id.id, WAR_KILL, t->id.id, t->war.scoring);
   if (clean(t)) {
     if (flag) {
       Out o;
@@ -161,11 +180,24 @@ void pvp_death(ActiveImpl* t, ActiveImpl* killer, bool flag) {
       sendFrame(0x9D, o);
       setInvader(killer);
     }
-    if (punish(t)) {
+    if (punish(t) && !(t->war.fight && warZone(t))) {
       t->pk.deathProtect = kDeathProtect;
       icon(t, kDeathProtect);
     }
   }
+}
+
+void pvp_war(ActiveImpl* a, bool scoring, bool on) {
+  bool& v = scoring ? a->war.scoring : a->war.fight;
+  if (v == on) return;
+  v = on;
+  Out o;
+  o.i64(a->id.id).u8(scoring ? 4 : 3).u8(on);  // gogs sneak.go
+  sendFrame(0x97, o);
+}
+
+void pvp_war_score(ActiveImpl* a, int n) {
+  if (a->war.fight && n) warFrame(a->id.id, WAR_SCORE, 0, n);
 }
 
 void pvp_enter(ActiveImpl* a) {

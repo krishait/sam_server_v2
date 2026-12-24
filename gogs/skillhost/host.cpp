@@ -284,6 +284,16 @@ void ObjectInterface::SetFloat(bool on) {
   o.i64(A->id.id).u8(2).u8(on ? 1 : 0);
   sendFrame(0x97, o);
 }
+// The war of the guilds (pvp.cpp; gs: players only)
+void ObjectInterface::SetLeagueWarFighting(bool on) {
+  if (actor_ours(A) && !A->npc) pvp_war(A, false, on);
+}
+void ObjectInterface::SetLeagueWarScoring(bool on) {
+  if (actor_ours(A) && !A->npc) pvp_war(A, true, on);
+}
+void ObjectInterface::ModifyLeagueWarScore(int n) {
+  if (actor_ours(A) && !A->npc) pvp_war_score(A, n);
+}
 // gs ObjectInterface::CreateMinors(pack, ...): the summons of a skill
 // (Skill::CreateMinors, SUMMON_MONSTER_NPC_PACK_CONFIG). gogs makes the NPCs
 // (0x99 {i64 master, u32 pack, u8 at pos, vec pos}); libskill gets no ids
@@ -1044,6 +1054,7 @@ static void incExp(ActiveImpl* a, int64_t exp, const Vector3& pos, int reason = 
   // reward_ready() resolves the gs level tables on first use: a quest exp
   // award before the first kill came here with them unresolved (crash)
   if (exp <= 0 || !reward_ready()) return;
+  if (reason == 2 && a->war.owner > 0) exp = (int64_t)((a->war.owner + 1.f) * (float)exp);  // the map of his guild
   int lvl = a->level();
   int64_t need = rw_lvlup_exp(lvl);
   int maxOpen = rw_max_open_level();
@@ -1229,7 +1240,7 @@ static void onKilled(ActiveImpl* npc) {
   if (ownerTeam) {
     // NPCImpl::DropReward to the team -> DropMananger::GenerateRewardForTeam
     std::vector<TeamMember> tm;
-    for (ActiveImpl* p : reach[ownerTeam]) tm.push_back(TeamMember{p->id.id, p->level(), p->prof()});
+    for (ActiveImpl* p : reach[ownerTeam]) tm.push_back(TeamMember{p->id.id, p->level(), p->prof(), p->war.owner});
     std::map<int64_t, Drop> drops;
     rw_team_drop(npc->tid, npc->level(), rw_unique_world(mapTid), difficulty, teamInst, tm, drops);
     if (!world_boss_drops(npc->world).empty())
@@ -1246,7 +1257,7 @@ static void onKilled(ActiveImpl* npc) {
   if (!owner) return;
   Drop d;
   rw_drop(npc->tid, hurt[owner->id.id].level ? hurt[owner->id.id].level : owner->level(), owner->prof(),
-          difficulty, teamInst, d);
+          difficulty, teamInst, owner->war.owner, d);
   mazeDrop(npc, owner, difficulty, d);
   if (!d.money.empty() || !d.items.empty()) sendDrop(npc, owner, d);
   LOGV("skillhost: npc %lld tid %d drops %zu money, %zu items for %lld\n", (long long)npc->id.id, npc->tid, d.money.size(),
@@ -1668,8 +1679,11 @@ unsigned host_skill_level(int64_t role, unsigned skill) {
 // PlayerImpl::ReceiveTaskExp -> ReceiveExp(change_reason 4, task id)
 void host_task_exp(int64_t role, int64_t exp, unsigned task) {
   ActiveImpl* a = findID(role);
-  if (a && !a->npc) incExp(a, exp, a->pos, 4, (int)task);
+  if (!a || a->npc) return;
+  if (task && task == a->war.feastTask) exp = (int64_t)(a->war.feast * (float)exp);  // LeagueBanquet::OnReceiveTaskExp
+  incExp(a, exp, a->pos, 4, (int)task);
 }
+bool host_league_owner(int64_t role) { ActiveImpl* a = findID(role); return a && !a->npc && a->leagueOwner; }
 // PlayerImpl::ReceiveInstExp -> ReceiveExp(change_reason 9, instance tid)
 void host_inst_exp(int64_t role, int64_t exp, int tid) {
   ActiveImpl* a = findID(role);
@@ -2020,6 +2034,28 @@ static void handle(uint8_t op, In& in) {
       v.hit = in.get<int32_t>(), v.miss = in.get<int32_t>();
       bool heal = in.get<uint8_t>() != 0;
       if (!in.bad && a && !a->npc) side_set(a, faction, enemies, v, heal);
+      break;
+    }
+    case 0x2A: {  // which regions of a map are on: {i32 map, u16 n, n * {i32 region, u8 on}} (gogs region.go)
+      int map = in.get<int32_t>(), n = in.get<uint16_t>();
+      for (int i = 0; i < n && !in.bad; i++) {
+        int region = in.get<int32_t>();
+        bool on = in.get<uint8_t>() != 0;
+        if (!in.bad) task_region_on(map, region, on);
+      }
+      break;
+    }
+    case 0x2B: {  // the guild of a player: {i64 role, u8 1: he came to a war zone, f32 owner ratio, u32 banquet quest, f32 its ratio} (gogs leaguewar.go)
+      ActiveImpl* a = findID(in.get<int64_t>());
+      bool came = in.get<uint8_t>() != 0;
+      float owner = in.get<float>();
+      unsigned task = in.get<uint32_t>();
+      float feast = in.get<float>();
+      if (in.bad || !a || a->npc) break;
+      if (came) pvp_no_protect(a);
+      a->war.owner = owner;
+      a->war.feastTask = task;
+      a->war.feast = feast;
       break;
     }
     case 0x21: {  // duel.h: {i64 role, i64 target, u8 what, i32 param, i32 level required, i32 seconds}

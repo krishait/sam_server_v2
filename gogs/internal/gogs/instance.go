@@ -133,6 +133,7 @@ type instTempl struct {
 	packs                      map[uint32]uint32 // the tower: monster package -> monster of this floor
 	mode                       uint8             // ctrl: 0 = the members of a team go in without being asked
 	resume                     bool              // back into it after a lost connection (instance_resume.go)
+	land                       int32             // the map it belongs to (leaguewar.go: its owner has a bonus)
 }
 
 // mobRatio is what InstanceManager::InitWorld sets on the world for its
@@ -187,7 +188,7 @@ func (s *Server) instTemplOf(tid int32) *instTempl {
 		}
 	}
 	t.openType, t.open = instOpenTimes(len(r.Raw), g)
-	t.difficulty, t.levelMode, t.level = g(0xc), g(0x10), g(0x1c)
+	t.difficulty, t.levelMode, t.level, t.land = g(0xc), g(0x10), g(0x1c), g(0x18)
 	t.mode = uint8(g(0x68))
 	t.resume = len(r.Raw) >= 0x16c && g(0x168) != 0
 	for i := 0; i < 2; i++ {

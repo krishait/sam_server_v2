@@ -138,6 +138,7 @@ struct TaskInterface {
   bool IsInLeague();
   int64_t GetLeagueID();
   int GetLeagueCaste();
+  bool HasLeagueOwnMap();
   int GetMarryStatus();
   int GetGlobalValue(int);
   void PutGlobalValue(int, int);
@@ -191,8 +192,17 @@ struct World {
   bool IsRegionActive(UERegion*) const;
 };
 // libtask asks whether a region of the player's world is active (gs: the
-// region's controller). gogs has no region controllers: all are.
-bool World::IsRegionActive(UERegion*) const { return true; }
+// region's controller). gogs tells it for the maps without copies (op 0x2A); in
+// a copy (a dungeon) every region is.
+static std::map<std::pair<int, int>, bool> g_regionOn;  // map, region
+void task_region_on(int map, int region, bool on) { g_regionOn[{map, region}] = on; }
+static bool regionOn(int map, const unsigned char* region, bool unknown) {
+  auto it = g_regionOn.find({map, *(const int*)(region + 0xc8)});  // UERegion::GetID
+  return it == g_regionOn.end() ? unknown : it->second;
+}
+bool World::IsRegionActive(UERegion* r) const {
+  return !r || regionOn(*(const int*)((const unsigned char*)this + 0x70), (const unsigned char*)r, true);
+}
 
 // Regions of a world (region.bytes of its map folder), for the quest zone
 // checks: CheckRegion (deliver / finish "in region" conditions) goes through
@@ -677,6 +687,7 @@ bool TaskInterface::IsCaptain() { return false; }
 bool TaskInterface::IsInLeague() { return CTX->snap.league != 0; }
 int64_t TaskInterface::GetLeagueID() { return CTX->snap.league; }
 int TaskInterface::GetLeagueCaste() { return CTX->snap.leagueCaste; }
+bool TaskInterface::HasLeagueOwnMap() { return host_league_owner(CTX->role); }
 int TaskInterface::GetMarryStatus() { return CTX->snap.marryStatus; }
 int TaskInterface::GetGlobalValue(int k) { return g_global[k]; }
 void TaskInterface::PutGlobalValue(int k, int v) { g_global[k] = v; }
@@ -1207,6 +1218,16 @@ int task_pk_regions(int worldTid, float x, float z) {
     if (r && r[0xc]) bits |= 1 << i;
   }
   return bits;
+}
+
+// WorldRegion::IsLeagueWarZone: a zone of the war of the guilds that is on
+bool task_war_zone(int worldTid, float x, float z) {
+  if (worldTid <= 0 || !g_ready || g_regionOn.empty()) return false;
+  WorldTemplate* wt = task_world_templ(worldTid);
+  static const auto get = gsfn<unsigned char* (*)(void*, float, float)>("_ZN11UERegionSet25GetLeagueWarRegionByPointEff");
+  if (!wt || !get) return false;
+  unsigned char* r = get((unsigned char*)wt + 0xb8, x, z);
+  return r && regionOn(worldTid, r, false);
 }
 
 // gs image WorldTemplateManager::Get(this, world) -> ours

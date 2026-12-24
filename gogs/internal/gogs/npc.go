@@ -204,6 +204,10 @@ type npcSystem struct {
 
 	factions []uint32 // npc_faction.go: ENEMY_FACTION_CONFIG
 
+	regionIn map[int64]int32      // region.go: role -> the world whose regions it was told
+	wars     map[int64]*warPlayer // leaguewar.go
+	warCfg   *warConf
+
 	clock func() time.Time // now, in tests
 }
 

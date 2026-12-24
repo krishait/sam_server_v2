@@ -53,7 +53,7 @@ const (
 var leagueMineErr = [8]int32{1: 53, 2: errMineNoLeague, 3: 134, 4: 132, 5: 135, 7: 159}
 
 // leagueMaps is Game::MapRelation: the map and its two tiers of the guild war.
-var leagueMaps = [9][3]int32{{2, 2, 3}, {3, 2, 3}, {10, 10, 12}, {12, 10, 12}, {8, 8, 11}, {11, 8, 11}, {6, 6, 9}, {9, 52, 9}, {52, 52, 9}}
+var leagueMaps = [9][3]int32{{2, 2, 3}, {3, 2, 3}, {10, 10, 12}, {12, 10, 12}, {8, 8, 11}, {11, 8, 11}, {6, 6, 6}, {9, 52, 9}, {52, 52, 9}}
 
 type leagueMines struct {
 	mu     sync.Mutex

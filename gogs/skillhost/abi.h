@@ -200,6 +200,9 @@ class ObjectInterface {
   void SendTriggerSubobject(long subobjId, unsigned short performId, unsigned short performTimeMs, const Vector3& pos, long targetId);
   void TriggerRemoteCtrlSubObject(const AttackMSG& atkMsg, const XID& target, const Vector3& pos);
   void SetFloat(bool on);
+  void ModifyLeagueWarScore(int);
+  void SetLeagueWarFighting(bool);
+  void SetLeagueWarScoring(bool);
 
   struct RegionEnchant1Param { Vector3 pos; float radius; size_t max_count; bool exclude_self; int affect_type; int enemy_faction; char force_attack; unsigned int world_id; char target_type; XID target; };
   struct RegionEnchant2Param { Vector3 pos; float radius; float range; size_t max_count; bool exclude_self; int affect_type; int enemy_faction; char force_attack; };

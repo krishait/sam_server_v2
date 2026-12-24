@@ -43,7 +43,8 @@ struct Drop {
 // DropMananger::GenerateRewardForPlayer for one player (no team, no league,
 // no fatigue or anti-wallow, not an instance): PlayerItemMatter (monster drop
 // tables, then ItemMatterFromConfig) and PlayerMoneyMatter.
-void rw_drop(int monsterTid, int ownerLevel, int ownerProf, int difficulty, bool teamInst, Drop& out);
+// bonus: the ratio on top for who hunts on the map of his own guild.
+void rw_drop(int monsterTid, int ownerLevel, int ownerProf, int difficulty, bool teamInst, float bonus, Drop& out);
 
 // The entries of drop tables (GenItemFromDroptable), as PlayerItemMatter does
 // for the monster of an oracle maze instance; got: {item, count} of each.
@@ -52,7 +53,7 @@ void rw_table_drop(const std::vector<unsigned>& tables, int ownerProf, int diffi
 
 // DropMananger::GenerateRewardForTeam for the members in reach
 // (Team::CollectDispatchList): the drop of each member that gets one.
-struct TeamMember { int64_t id; int level, prof; };
+struct TeamMember { int64_t id; int level, prof; float bonus = 0; };
 void rw_team_drop(int monsterTid, int npcLevel, bool unique, int difficulty, bool teamInst,
                   const std::vector<TeamMember>& members,
                   std::map<int64_t, Drop>& out);

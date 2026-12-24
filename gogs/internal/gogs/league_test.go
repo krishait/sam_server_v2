@@ -2,9 +2,11 @@ package gogs
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"samnet/internal/gnet"
 	"samnet/internal/gsproto"
@@ -98,6 +100,18 @@ func TestLeagueEndToEnd(t *testing.T) {
 	op(b1, uproto.TypeLeagueRename, func(w *gnet.Writer) { w.Octets(wide("Night")) }) // no crystals
 	waitFor(t, "a refusal", func() bool { return line.Stats()["mail.sync_refused"] == 2 && line.mail.idle(a) })
 	has(10000, 12)
+	// it wins map 2 (leaguewar.go): ctrl reads the owner and tells the members
+	l, _ := guild(a)
+	was := line.Stats()["league.sync"]
+	line.userData(cdMapOwner+2, []byte(fmt.Sprintf("%x", uint64(l))))
+	for end := time.Now().Add(12 * time.Second); line.Stats()["league.sync"] == was; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("ctrl does not know the owner of the map")
+		}
+	}
+	if line.mapOwner(2) != l || line.mapOwner(3) != l || line.mapOwner(6) != 0 {
+		t.Fatal("owner on the line")
+	}
 }
 
 // TestLeagueSync: joining, a rank and leaving in the original code: the guild

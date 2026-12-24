@@ -160,6 +160,7 @@ func (c *combatSys) onUp() {
 			c.addPlayer(p)
 		}
 	}
+	c.s.regionAll() // region.go
 }
 
 func (c *combatSys) ensureWorldMap(worldKey int32) {
@@ -224,7 +225,9 @@ func (c *combatSys) addPlayer(p *Player) {
 	if isNew {
 		c.actors[p.RoleID] = &combatActor{}
 	}
+	c.actors[p.RoleID].mode &^= modeWarFight | modeWarScore // the buffs below give them again
 	c.mu.Unlock()
+	c.s.npcs.warForget(p.RoleID) // leaguewar.go
 	w := &skillW{}
 	w.i64(p.RoleID).i32(v.WorldTid).f32(v.X).f32(v.Y).f32(v.Z).u8(v.Dir).u8(v.Prof).u8(v.Level).
 		i32(hp).i32(mp).u32(uint32(len(skills))).raw(skills)
@@ -685,6 +688,8 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onValidPos(r)
 	case 0x9D: // pvp.go: fights between players
 		s.onPK(r)
+	case 0xA1: // leaguewar.go: points and kills in the war of the guilds
+		s.onWar(r)
 	case 0x9C: // npc_policy.go: a skill a script's monster learned
 		if id, cd, rng := r.i32(), r.i32(), r.f32(); !r.bad {
 			s.npcs.onLearnedSkill(id, cd, rng)
@@ -737,6 +742,7 @@ func (s *Server) onHP(id int64) {
 func (s *Server) playerDie(id, killer int64) {
 	c := s.combat
 	p := s.world.Get(id)
+	war := s.inWar(id)                                 // leaguewar.go
 	inTower := s.battleFatal(id) || s.instNoRevive(id) // a tower, the maze, an arena or the chaos war: no count, no wait, the client offers no revive
 	c.mu.Lock()
 	a := c.actors[id]
@@ -772,8 +778,10 @@ func (s *Server) playerDie(id, killer int64) {
 	}
 	s.sendCmd(p, "self_info_00", s.selfInfo00(p))
 	if !s.battleKilled(p, killer) { // battle.go
-		s.pkKilled(p, killer) // pvp.go
-		s.pkDrop(p, killer)
+		if !war {
+			s.pkKilled(p, killer) // pvp.go
+			s.pkDrop(p, killer)
+		}
 		s.instPlayerDied(p) // instance.go
 	}
 	if killer != 0 {

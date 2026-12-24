@@ -4,7 +4,7 @@ package gogs
 //
 // libskill buffs call ObjectInterface::Sneak (filter Invisible, 13 buffs) and
 // ObjectInterface::SetFloat (filter SetFloat, 8 buffs). skillhost sends
-// 0x97 {i64 id, u8 kind (1 sneak, 2 float), u8 on}; only players do anything
+// 0x97 {i64 id, u8 kind (1 sneak, 2 float, 3 and 4: the war), u8 on}; only players do anything
 // in gs.
 //
 // Sneak (gs PlayerImpl::OI_Sneak -> ActiveImpl::SetSneakState, object state
@@ -18,7 +18,8 @@ package gogs
 //
 // Float (gs PlayerImpl::SetFloat): object state 0x200000000,
 // player_enter_spec_state {id, 1, 0} / player_leave_spec_state {id, 1} to the
-// player and the players around it.
+// player and the players around it. The two states of the war of the guilds
+// (leaguewar.go) go the same way: kind 3 is its state 2, kind 4 its state 5.
 
 import (
 	"log"
@@ -71,10 +72,9 @@ func (s *Server) onObjMode(r *skillR) {
 	if r.bad || isNPCID(id) {
 		return
 	}
-	bit := modeSneak
-	if kind == 2 {
-		bit = modeFloat
-	} else if kind != 1 {
+	bits := map[uint8]uint64{1: modeSneak, 2: modeFloat, 3: modeWarFight, 4: modeWarScore}
+	bit := bits[kind]
+	if bit == 0 {
 		log.Printf("gogs: skillhost mode %d for %d unknown", kind, id)
 		return
 	}
@@ -92,9 +92,10 @@ func (s *Server) onObjMode(r *skillR) {
 	if p == nil {
 		return
 	}
-	if kind == 2 {
-		s.count("combat.float")
-		name, f := "player_leave_spec_state", map[string]any{"playerId": id, "state": uint8(1)}
+	if kind != 1 {
+		s.count(map[uint8]string{2: "combat.float", 3: "combat.war", 4: "combat.war_flag"}[kind])
+		state := map[uint8]uint8{2: 1, 3: 2, 4: 5}[kind]
+		name, f := "player_leave_spec_state", map[string]any{"playerId": id, "state": state}
 		if on {
 			name, f["param"] = "player_enter_spec_state", int32(0)
 		}

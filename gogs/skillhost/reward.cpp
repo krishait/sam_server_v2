@@ -194,7 +194,7 @@ bool rw_unique_world(int worldTid) {  // World::IsUniqueWorld: type 1
   return it != g_worldConf.end() && it->second.type == 1;
 }
 
-void rw_drop(int monsterTid, int ownerLevel, int ownerProf, int difficulty, bool teamInst, Drop& out) {
+void rw_drop(int monsterTid, int ownerLevel, int ownerProf, int difficulty, bool teamInst, float bonus, Drop& out) {
   if (!reward_ready()) return;
   void* dm = items_dataman();
   // GenerateRewardForPlayer: drop punishment is set to 1.0; fatigue drop ratio 1.0
@@ -203,10 +203,10 @@ void rw_drop(int monsterTid, int ownerLevel, int ownerProf, int difficulty, bool
   float bind = BindAdjust(0);  // task activity 0
   DropInfo l[kDropMax];
   memset(l, 0, sizeof l);
-  int n = GenFromMonster(dm, monsterTid, bind, l, kDropMax, (unsigned char)ownerProf, 0.f, 1.f, difficulty, teamInst, 1.f);
+  int n = GenFromMonster(dm, monsterTid, bind, l, kDropMax, (unsigned char)ownerProf, bonus, 1.f, difficulty, teamInst, 1.f);
   if (n > 0) makeItems(l, n, out);
   memset(l, 0, sizeof l);  // ItemMatterFromConfig
-  n = GenFromConfig(dm, (unsigned)monsterTid, bind, ownerLevel, l, kDropMax, (unsigned char)ownerProf, 0.f, 1.f, difficulty, teamInst, 1.f);
+  n = GenFromConfig(dm, (unsigned)monsterTid, bind, ownerLevel, l, kDropMax, (unsigned char)ownerProf, bonus, 1.f, difficulty, teamInst, 1.f);
   if (n > 0) makeItems(l, n, out);
   // PlayerMoneyMatter (fatigue money ratio 1.0)
   long money[kDropMax];
@@ -344,13 +344,13 @@ void rw_team_drop(int monsterTid, int npcLevel, bool unique, int difficulty, boo
   } else {
     for (auto& x : m) {
       memset(l, 0, sizeof l);
-      int n = GenFromMonster(dm, monsterTid, BindAdjust(0), l, kDropMax, (unsigned char)x.prof, 0.f, punish, difficulty, teamInst, 1.f);
+      int n = GenFromMonster(dm, monsterTid, BindAdjust(0), l, kDropMax, (unsigned char)x.prof, x.bonus, punish, difficulty, teamInst, 1.f);
       if (n > 0) makeItems(l, n, out[x.id]);
     }
   }
   for (auto& x : m) {
     memset(l, 0, sizeof l);
-    int n = GenFromConfig(dm, (unsigned)monsterTid, BindAdjust(0), x.level, l, kDropMax, (unsigned char)x.prof, 0.f, 1.f, difficulty, teamInst, 1.f);
+    int n = GenFromConfig(dm, (unsigned)monsterTid, BindAdjust(0), x.level, l, kDropMax, (unsigned char)x.prof, x.bonus, 1.f, difficulty, teamInst, 1.f);
     if (n > 0) makeItems(l, n, out[x.id]);
   }
   int moneyDelay = (unsigned char)g_cfg[0x4c / 4];  // as rw_drop

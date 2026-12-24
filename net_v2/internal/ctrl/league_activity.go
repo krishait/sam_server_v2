@@ -82,7 +82,7 @@ const (
 // leagueMapRelation is the original MapRelation table {base, low, high}.
 var leagueMapRelation = [9][3]int32{
 	{2, 2, 3}, {3, 2, 3}, {10, 10, 12}, {12, 10, 12}, {8, 8, 11},
-	{11, 8, 11}, {6, 6, 9}, {9, 52, 9}, {52, 52, 9},
+	{11, 8, 11}, {6, 6, 6}, {9, 52, 9}, {52, 52, 9},
 }
 
 type leagueActInfo struct {

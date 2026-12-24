@@ -213,7 +213,7 @@ func instGradeOfRun(t *instTempl, in instGradeIn) int8 {
 func (s *Server) instGradeAward(p *Player, t *instTempl, in instGradeIn) {
 	grade := instGradeOfRun(t, in)
 	a := t.awards[grade-1]
-	exp, money := int64(float32(a.exp)*1), int64(a.money) // * (1 + league war map bonus 0)
+	exp, money := int64(float32(a.exp)*(1+s.mapBonus(p))), int64(a.money) // leaguewar.go
 
 	st := s.instSt()
 	st.mu.Lock()

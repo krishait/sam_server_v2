@@ -75,6 +75,7 @@ func TestRegionBuffs(t *testing.T) {
 		t.Fatalf("%d buffs", len(spots))
 	}
 	p := exclusivePlayer(s, 1001, 80, 1, 0, 0, 0)
+	p.info.LeagueId = 77
 	s.combatEnter(p)
 	waitFor(t, "player props", func() bool { a, ok := s.combat.actor(1001); return ok && a.known && a.maxHP > 0 })
 	beat := func() { s.regionBeat(); s.npcFlush() }
@@ -93,6 +94,9 @@ func TestRegionBuffs(t *testing.T) {
 		}
 		n.mu.Lock()
 		sp.r.on = true
+		if sp.r.feast != nil { // a banquet of his guild
+			sp.r.feast.owner = 77
+		}
 		n.mu.Unlock()
 		s.world.move(p, sp.world, x, (g.low+g.high)/2, z, 0)
 		beat()

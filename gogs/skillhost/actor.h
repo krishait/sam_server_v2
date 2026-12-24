@@ -101,6 +101,15 @@ struct ActiveImpl {
     bool sanctuary = false;     // in a peace zone (as the client knows)
   } pk;
 
+  // pvp.cpp: the war of the guilds (gogs leaguewar.go)
+  struct War {
+    bool fight = false;         // object state 0x800000 (SetLeagueWarFighting)
+    bool scoring = false;       // object state 1 << 60: who kills him gets a point
+    float owner = 0;            // his guild owns the map of this dungeon: the ratio on top (PlayerImpl + 0x4b04)
+    unsigned feastTask = 0;     // the quest of the guild banquet and what its experience is multiplied with
+    float feast = 1;
+  } war;
+
   // side.cpp: gs BattlePlayerImpl (faction +0x4c74, enemy +0x4c70, SetStandardProp)
   struct Side {
     unsigned faction = 0, enemies = 0;  // 0: no side, the PK rules hold

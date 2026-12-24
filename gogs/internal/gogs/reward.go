@@ -47,6 +47,7 @@ const (
 	matterStateMony = 0x10
 	procBindOnPick  = 0x100 // Item::NeedBindOnPickup
 	expReasonAway   = 0x18  // gain_compensate_exp: not today's exp (IncExp)
+	expReasonTask   = 4     // ReceiveTaskExp, the param is the quest
 	expReasonKill   = 2     // change_reason 2 (receive_exp reason: x, z follow)
 )
 
@@ -172,6 +173,9 @@ func (s *Server) onExp(r *skillR) {
 	s.world.setLevelExp(p, level, exp)
 	if reason != expReasonAway {
 		s.growExpGain(p, int64(gained))
+	}
+	if reason == expReasonTask {
+		s.warExp(role, uint32(param), int64(gained)) // leaguewar.go
 	}
 	rx := newPkt(s2cReceiveExp).i32(gained).u8(typ).u8(reason).i32(param)
 	if reason == expReasonKill {

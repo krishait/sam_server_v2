@@ -271,7 +271,10 @@ func (n *npcSystem) removeLocked(w *npcWorld, o *NPC) {
 // ---- controllers ----
 
 // activeSpawn is World::ActiveSpawn. Caller holds n.mu and calls npcFlush.
-func (n *npcSystem) activeSpawn(w *npcWorld, cid int32, on bool) {
+func (n *npcSystem) activeSpawn(w *npcWorld, cid int32, on bool) { n.activeSpawnBy(w, cid, on, 0) }
+
+// activeSpawnBy: league is the guild whose mine did it (leaguemine.go).
+func (n *npcSystem) activeSpawnBy(w *npcWorld, cid int32, on bool, league int64) {
 	if w.inst != nil { // InstanceWorldImpl::OnSpawnActive: revive places
 		for i := range w.inst.reborn {
 			if w.inst.reborn[i].cid == cid && cid != 0 {
@@ -279,7 +282,7 @@ func (n *npcSystem) activeSpawn(w *npcWorld, cid int32, on bool) {
 			}
 		}
 	}
-	w.regionSpawn(cid, on) // region.go
+	n.regionSpawn(w, cid, on, league) // region.go
 	sc := w.ctrls[cid]
 	if sc == nil || sc.off {
 		return

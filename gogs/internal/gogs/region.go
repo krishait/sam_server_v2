@@ -31,6 +31,12 @@ import (
 //
 // The other events (music, camera, light, teleport arrows) are the client's.
 // Quest zones ("reach region") are checked by skillhost (tasks.cpp).
+//
+// The client and the quests know a region with a controller only while it is on
+// (WorldRegion): dyn_region_info with the ones that are on for a player who
+// comes to the world, dyn_region_chg_info and skillhost op 0x2A when one
+// changes. Regions of type 3 and 4 are the war of the guilds and the banquet
+// (leaguewar.go).
 
 type regionEvent struct {
 	typ int32
@@ -40,6 +46,7 @@ type regionEvent struct {
 
 type mapRegion struct {
 	id, ctrl  int32
+	kind      int32 // 3 war of the guilds, 4 guild banquet (leaguewar.go)
 	active    bool
 	shape     int32 // 0 circle, 1 rectangle, 2 polygon
 	pos       [3]float32
@@ -57,6 +64,9 @@ const (
 	regionEvBuff = 5
 	regionEvCtrl = 6
 	regionEvNPCs = 9
+
+	regionWar     = 3
+	regionBanquet = 4
 )
 
 type regionReader struct {
@@ -165,7 +175,13 @@ func (r *regionReader) events(ver int32) []regionEvent {
 	return out
 }
 
-// loadRegions reads the regions of a map that do something on the server.
+// deeds: the region does something on the server.
+func (g *mapRegion) deeds() bool {
+	return len(g.enter)+len(g.leave) > 0 || g.kind == regionWar || g.kind == regionBanquet
+}
+
+// loadRegions reads the regions of a map that do something on the server or go
+// on and off.
 func loadRegions(path string) ([]*mapRegion, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -183,7 +199,7 @@ func loadRegions(path string) ([]*mapRegion, error) {
 		r.text()
 		r.skip(4)
 		g.shape = r.i32()
-		r.skip(4) // region type
+		g.kind = r.i32()
 		g.pos = [3]float32{r.f32(), r.f32(), r.f32()}
 		g.radius, g.sizeX, g.sizeZ, g.low, g.high = r.f32(), r.f32(), r.f32(), r.f32(), r.f32()
 		for k := r.i32(); k > 0 && !r.bad; k-- {
@@ -198,7 +214,7 @@ func loadRegions(path string) ([]*mapRegion, error) {
 		g.enter = r.events(ver)
 		g.leave = r.events(ver)
 		r.events(ver)
-		if len(g.enter)+len(g.leave) > 0 {
+		if g.deeds() || g.ctrl != 0 {
 			out = append(out, g)
 		}
 	}
@@ -240,6 +256,8 @@ type regionState struct {
 	history map[int64]bool         // who has been inside since it was switched on
 	alone   map[int64][]*spawnArea // exclusive.go: the NPCs of the players inside
 	buffs   []uint16               // the skill buffs of its events
+	war     *warZone               // leaguewar.go
+	feast   *warFeast              // leaguefeast.go
 }
 
 func (n *npcSystem) loadRegions(w *npcWorld, file string) {
@@ -254,17 +272,117 @@ func (n *npcSystem) loadRegions(w *npcWorld, file string) {
 				r.buffs = append(r.buffs, uint16(e.id))
 			}
 		}
+		switch g.kind {
+		case regionWar:
+			r.war = newWarZone()
+		case regionBanquet:
+			r.feast = &warFeast{}
+		}
 		w.regions = append(w.regions, r)
+	}
+	n.act(func(s *Server) { s.regionStates(w.tid) })
+}
+
+// regionSpawn: a controller switches its regions too (WorldImpl::OnSpawnActive
+// -> EventRegionMan and WorldRegion). league: the guild whose mine did it, 0
+// for the others. Caller holds n.mu.
+func (n *npcSystem) regionSpawn(w *npcWorld, cid int32, on bool, league int64) {
+	var ids []int32
+	for _, r := range w.regions {
+		if r.g.ctrl != cid || cid == 0 || r.on == on {
+			continue
+		}
+		n.warActivate(w, r, on, league)
+		r.on, r.history = on, map[int64]bool{}
+		ids = append(ids, r.g.id)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	n.act(func(s *Server) {
+		tid := s.mapTid(w.tid)
+		p := newPkt(s2cRegionChange).i32(tid).u8(uint8(b2i(on))).u16(uint16(len(ids)))
+		for _, id := range ids {
+			p.i32(id)
+		}
+		for _, v := range s.world.Players() {
+			if v.WorldTid == w.tid {
+				if o := s.world.Get(v.RoleID); o != nil && s.world.isReady(o) {
+					s.invSend(o, p)
+				}
+			}
+		}
+		s.regionStates(w.tid)
+	})
+}
+
+const (
+	s2cRegionInfo   = 95 // dyn_region_info {i32 map, u16 n, n * i32 region that is on}
+	s2cRegionChange = 96 // dyn_region_chg_info {i32 map, u8 on, u16 n, n * i32 region}
+	s2cSceneInfo    = 243
+)
+
+// regionStates tells skillhost which regions of a world are on, for the quests
+// "in region": op 0x2A {i32 map, u16 n, n * {i32 region, u8 on}}. The copies of
+// a map are one world there, so only a map without copies has them.
+func (s *Server) regionStates(world int32) {
+	if s.combat == nil || s.mapTid(world) != world {
+		return
+	}
+	n := s.npcs
+	n.mu.Lock()
+	k, w := 0, &skillW{}
+	if o := n.worlds[world]; o != nil {
+		for _, r := range o.regions {
+			if r.g.ctrl != 0 {
+				k++
+				w.i32(r.g.id).u8(uint8(b2i(r.on)))
+			}
+		}
+	}
+	n.mu.Unlock()
+	if k > 0 {
+		s.combat.link.send(0x2A, (&skillW{}).i32(world).u16(uint16(k)).raw(w.b))
 	}
 }
 
-// regionSpawn: a controller switches its regions too (World::OnSpawnActive).
-func (w *npcWorld) regionSpawn(cid int32, on bool) {
-	for _, r := range w.regions {
-		if r.g.ctrl == cid && cid != 0 && r.on != on {
-			r.on, r.history = on, map[int64]bool{}
+// regionAll: skillhost is there (again).
+func (s *Server) regionAll() {
+	if s.npcs == nil {
+		return
+	}
+	s.npcs.mu.Lock()
+	var l []int32
+	for tid := range s.npcs.worlds {
+		l = append(l, tid)
+	}
+	s.npcs.mu.Unlock()
+	for _, tid := range l {
+		s.regionStates(tid)
+	}
+}
+
+// regionCame: the player is in another world now (PlayerImpl::PlayerEnterMap):
+// the regions that are on and the guild that owns the map.
+func (s *Server) regionCame(p *Player, world int32) {
+	n := s.npcs
+	n.mu.Lock()
+	var ids []int32
+	if w := n.worlds[world]; w != nil {
+		for _, r := range w.regions {
+			if r.g.ctrl != 0 && r.on {
+				ids = append(ids, r.g.id)
+			}
 		}
 	}
+	n.mu.Unlock()
+	tid := s.mapTid(world)
+	k := newPkt(s2cRegionInfo).i32(tid).u16(uint16(len(ids)))
+	for _, id := range ids {
+		k.i32(id)
+	}
+	s.invSend(p, k)
+	s.invSend(p, newPkt(s2cSceneInfo).u8(0).i64(s.mapOwner(tid))) // the client does not use the PK mask
 }
 
 // regionAskBuff marks a skill buff among the quests of askQuests: the answer is
@@ -274,7 +392,7 @@ const regionAskBuff = math.MinInt32
 // meets is EventRegion::IsEventReqSuc.
 func (n *npcSystem) meets(r *regionState, role int64, p npcAIPlayer) bool {
 	q := r.g.req
-	return int32(p.level) >= q[0] &&
+	return r.warMeets(p) && int32(p.level) >= q[0] &&
 		(q[1] == 0 || int32(n.quests[role][q[1]|regionAskBuff]) > q[2]) &&
 		(q[3] == 0 || n.questIs(role, q[3], q[4])) // exclusive.go
 }
@@ -290,7 +408,44 @@ func (r *regionState) mayEnter(role int64) bool {
 
 // regionBeat is PlayerEventRegion for all players, once a second.
 func (s *Server) regionBeat() {
-	s.askQuests(s.npcs.regionTick(s.aiPeople()))
+	people := s.aiPeople()
+	for role, world := range s.npcs.moved(people) {
+		if p := s.world.Get(role); p != nil {
+			s.regionCame(p, world)
+		}
+	}
+	s.askQuests(s.npcs.regionTick(people))
+	s.warBeat(people) // leaguewar.go
+}
+
+// regionNew: the player logged in, his client knows no regions yet.
+func (n *npcSystem) regionNew(role int64) {
+	if n != nil {
+		n.mu.Lock()
+		delete(n.regionIn, role)
+		n.mu.Unlock()
+	}
+}
+
+// moved lists who is in another world than a beat before.
+func (n *npcSystem) moved(people map[int64]npcAIPlayer) map[int64]int32 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	out := map[int64]int32{}
+	if n.regionIn == nil {
+		n.regionIn = map[int64]int32{}
+	}
+	for role := range n.regionIn {
+		if _, ok := people[role]; !ok {
+			delete(n.regionIn, role)
+		}
+	}
+	for role, p := range people {
+		if was, ok := n.regionIn[role]; (!ok || was != p.world) && n.worlds[p.world] != nil {
+			n.regionIn[role], out[role] = p.world, p.world
+		}
+	}
+	return out
 }
 
 // regionTick returns the quests to ask skillhost about, by role.
@@ -304,6 +459,9 @@ func (n *npcSystem) regionTick(people map[int64]npcAIPlayer) map[int64][]int32 {
 	}
 	for _, w := range n.worlds {
 		for _, r := range w.regions {
+			if !r.g.deeds() {
+				continue
+			}
 			var gone, came []int64
 			for role := range r.inside {
 				p, ok := people[role]
@@ -332,12 +490,14 @@ func (n *npcSystem) regionTick(people map[int64]npcAIPlayer) map[int64][]int32 {
 				buffs[role] = append(buffs[role], r.buffs...)
 				n.regionEvents(w, role, r.g.leave)
 				n.aloneEnd(w, r, role)
+				n.warLeave(r, role)
 			}
 			for _, role := range came {
 				r.inside[role], r.history[role] = true, true
 				buffs[role] = append(buffs[role], r.buffs...)
 				n.regionEvents(w, role, r.g.enter)
 				n.aloneBegin(w, r, role)
+				n.warEnter(r, role, people[role])
 			}
 		}
 	}

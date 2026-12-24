@@ -406,7 +406,7 @@ func (s *Server) mineDeedsBy(m *matter, p *Player) {
 			n.createMines(w, src, t.minePack)
 		}
 		for _, id := range t.ctrlOn.pick() {
-			n.activeSpawn(w, id, true)
+			n.activeSpawnBy(w, id, true, src.league)
 		}
 		for _, id := range t.ctrlOff.pick() {
 			n.activeSpawn(w, id, false)

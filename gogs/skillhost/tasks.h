@@ -97,6 +97,8 @@ enum TaskAct {
 
 // Calls into host.cpp (the player actor there).
 enum { PKR_PUNISH = 1, PKR_SANCTUARY = 2, PKR_FREE = 4 };
+void task_region_on(int map, int region, bool on);    // op 0x2A: a region with a controller went on or off
+bool task_war_zone(int worldTid, float x, float z);   // a zone of the war of the guilds that is on
 int task_pk_regions(int worldTid, float x, float z);  // PK regions of the map (region.bytes) at a point
 void task_scene(int world, int key, int value);  // op 0x1D
 int host_player_world(int64_t role);   // the world key of gogs, 0: no such player
@@ -104,6 +106,7 @@ int host_player_level(int64_t role);   // -1: no such player
 int host_player_prof(int64_t role);
 int64_t host_player_team(int64_t role);  // 0: in no team
 bool host_player_dead(int64_t role);
+bool host_league_owner(int64_t role);
 unsigned host_skill_level(int64_t role, unsigned skill);
 void host_task_exp(int64_t role, int64_t exp, unsigned task);  // ReceiveTaskExp (receive_exp reason 4)
 void host_inst_exp(int64_t role, int64_t exp, int tid);       // ReceiveInstExp (receive_exp reason 9)

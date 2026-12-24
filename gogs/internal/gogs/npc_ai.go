@@ -330,6 +330,10 @@ type npcAIPlayer struct {
 	prof, gender, level uint8
 	mp, maxHP           int32
 	body                float32 // summons and monsters
+
+	league int64 // leaguewar.go: the guild, the rank in it, the marks of the war
+	rank   uint8
+	mode   uint64
 }
 
 // npcAIOut is what one AI beat sends.
@@ -433,9 +437,12 @@ func (s *Server) aiPeople() map[int64]npcAIPlayer {
 		}
 		pl := npcAIPlayer{world: v.WorldTid, x: v.X, y: v.Y, z: v.Z, sneak: s.world.isSneak(p), level: v.Level,
 			prof: p.Prof, gender: p.Gender}
+		if p.info != nil {
+			pl.league, pl.rank = p.info.LeagueId, p.info.LeagueCaste
+		}
 		if s.combat != nil {
 			if a, ok := s.combat.actor(v.RoleID); ok {
-				pl.hp, pl.maxHP, pl.mp, pl.dead = a.hp, a.maxHP, a.mp, a.dead
+				pl.hp, pl.maxHP, pl.mp, pl.dead, pl.mode = a.hp, a.maxHP, a.mp, a.dead, a.mode
 			}
 		}
 		out[v.RoleID] = pl
