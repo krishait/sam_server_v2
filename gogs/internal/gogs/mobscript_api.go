@@ -582,11 +582,11 @@ func (n *npcSystem) nameNPC(w *npcWorld, o *NPC, name int32) {
 
 // scanPlayers takes the players within r into the fight.
 func (n *npcSystem) scanPlayers(o *NPC, r float32, now time.Time) {
-	if o.cb.dead || !n.fightsPlayers(o) {
+	if o.cb.dead || !n.fightsPlayers(o) && !n.anySide() {
 		return
 	}
 	for id, p := range n.ext.people {
-		if p.world == o.World && !p.dead && !p.sneak && dist2D(o.X, o.Z, p.x, p.z) <= r {
+		if n.fights(o, id) && p.world == o.World && !p.dead && !p.sneak && dist2D(o.X, o.Z, p.x, p.z) <= r {
 			if _, ok := o.aggro()[id]; !ok {
 				n.addAggro(o, id, 1, now)
 			}

@@ -499,7 +499,7 @@ func (n *npcSystem) actorInfo(id int64) (actorInfo, bool) {
 		return actorInfo{}, false
 	}
 	return actorInfo{x: p.x, y: p.y, z: p.z, prof: int(p.prof), gender: int(p.gender), level: int(p.level), hp: p.hp, mp: p.mp,
-		maxHP: p.maxHP, world: p.world, dead: p.dead, faction: playerFaction}, true
+		maxHP: p.maxHP, world: p.world, dead: p.dead, faction: n.factionOf(id)}, true
 }
 
 // rageList is the aggro list, most rage first.

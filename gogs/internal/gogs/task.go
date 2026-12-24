@@ -125,7 +125,9 @@ func (s *Server) taskRole(p *Player) *roleTasks {
 				t.faction = int32(d.CampIndex)
 			}
 		}
-		st.roles[p.RoleID] = t
+		if !p.left() {
+			st.roles[p.RoleID] = t
+		}
 	}
 	return t
 }

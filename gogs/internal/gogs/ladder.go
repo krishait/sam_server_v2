@@ -99,8 +99,8 @@ type shadowButton struct {
 
 func ladderRobot(role int64) bool { return (role>>32)&ladderNpcFlag != 0 }
 
-// ladderRegister tells ctrl that this line hosts the arena and the dungeons of
-// matched teams.
+// ladderRegister tells ctrl that this line hosts the arena, the dungeons of
+// matched teams and the battlefields.
 func (s *Server) ladderRegister(l *link) {
 	open := s.platformHosts() // platform.go
 	if s.growth != nil && s.npcs != nil && s.instTemplOf(ladderInstTid) != nil {
@@ -108,7 +108,7 @@ func (s *Server) ladderRegister(l *link) {
 	}
 	if len(open) > 0 {
 		if l.send(uproto.TypeInstanceServerRegister, &uproto.InstanceServerRegister{LineID: s.cfg.LineID, OpenList: open}) == nil {
-			log.Printf("gogs: %d dungeons for matched teams registered in ctrl", len(open))
+			log.Printf("gogs: %d dungeons and battlefields for matched players registered in ctrl", len(open))
 			s.count("instance.registered")
 		}
 	}
@@ -181,6 +181,10 @@ func (s *Server) onInstanceCreateRPC(payload []byte) {
 	err := m.Decode(gnet.NewReader(payload[4:]))
 	if err == nil && m.From == 1 && m.PlatformType == platformTeam {
 		if id := s.platformCreate(&m); id != 0 { // platform.go
+			res.Retcode, res.InstanceID = 0, id
+		}
+	} else if err == nil && m.From == 1 && m.PlatformType == platformBattle {
+		if id := s.battleCreate(&m); id != 0 { // battle.go
 			res.Retcode, res.InstanceID = 0, id
 		}
 	} else if err == nil && m.TID == ladderInstTid {

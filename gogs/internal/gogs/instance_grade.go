@@ -92,7 +92,9 @@ func (st *instState) gradesOf(p *Player) *instGrades {
 	} else {
 		g = &instGrades{m: map[int32]int8{}}
 	}
-	st.grades[p.RoleID] = g
+	if !p.left() {
+		st.grades[p.RoleID] = g
+	}
 	return g
 }
 

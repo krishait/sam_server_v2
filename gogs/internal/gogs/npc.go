@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"samnet/internal/gamedata"
@@ -151,6 +152,7 @@ type npcInstWorld struct {
 	members   int32             // of the team it was made for (GetTeamInstMemberCount)
 
 	ladder bool // ladder.go: the place of the opponent
+	battle bool // battle.go: rebornTid marks the place of the other side
 	foe    [3]float32
 	foeDir uint8
 	hasFoe bool
@@ -185,7 +187,9 @@ type npcSystem struct {
 	tmpls     map[uint32]npcTmpl
 	mobLevels []byte // npc_level.go: COMMON_MONSTER_CONFIG
 	worlds    map[int32]*npcWorld
-	insts     map[int32]*npcInstWorld   // instance.go: instance key -> its map
+	insts     map[int32]*npcInstWorld // instance.go: instance key -> its map
+	sides     sync.Map                // battle.go: role -> faction of its side
+	sided     atomic.Int32
 	seen      map[int64]map[int64]bool  // role -> NPC ids the client has
 	quests    map[int64]map[int32]uint8 // exclusive.go: role -> quest -> state, for the regions
 	rnd       *rand.Rand

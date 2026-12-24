@@ -398,7 +398,9 @@ func (s *Server) bagOf(p *Player) *playerBag {
 	if old := t.m[p.RoleID]; old != nil {
 		return old
 	}
-	t.m[p.RoleID] = b
+	if !p.left() {
+		t.m[p.RoleID] = b
+	}
 	return b
 }
 

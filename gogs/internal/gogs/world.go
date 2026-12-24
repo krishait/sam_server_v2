@@ -3,6 +3,7 @@ package gogs
 import (
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"samnet/internal/uproto"
@@ -37,7 +38,13 @@ type Player struct {
 	cell      cellKey
 	sneak     bool      // sneak.go: the others do not see the player
 	saveAt    time.Time // autosave.go
+	gone      *atomic.Bool
 }
+
+// left: the player has gone and is saved. What still runs for him in the
+// background must not keep state of the role: the next login would take it
+// for its own and lose what the role got elsewhere since.
+func (p *Player) left() bool { return p.gone != nil && p.gone.Load() }
 
 type cellKey struct {
 	world  int32

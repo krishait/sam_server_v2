@@ -461,12 +461,14 @@ func (mz *mazeSys) of(p *Player) *roleMaze {
 			log.Printf("gogs: role %d: maze data of %d bytes not read", p.RoleID, len(d.ApocalypseMazeData))
 		}
 		today := dailyBegin(time.Now())
-		if !dailyBegin(time.Unix(int64(d.LastTimeDailyUpdate), 0)).Equal(today) && mz.cleared[p.RoleID] != today.Unix() {
+		if !dailyBegin(time.Unix(int64(d.LastTimeDailyUpdate), 0)).Equal(today) && mz.cleared[p.RoleID] != today.Unix() && !p.left() {
 			mz.cleared[p.RoleID] = today.Unix()
 			m.refresh, m.buys, m.coins0, m.mod = 1, 0, true, len(d.ApocalypseMazeData) > 0
 		}
 	}
-	mz.roles[p.RoleID] = m
+	if !p.left() {
+		mz.roles[p.RoleID] = m
+	}
 	return m
 }
 

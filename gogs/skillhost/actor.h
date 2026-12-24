@@ -101,6 +101,12 @@ struct ActiveImpl {
     bool sanctuary = false;     // in a peace zone (as the client knows)
   } pk;
 
+  // side.cpp: gs BattlePlayerImpl (faction +0x4c74, enemy +0x4c70, SetStandardProp)
+  struct Side {
+    unsigned faction = 0, enemies = 0;  // 0: no side, the PK rules hold
+    std::vector<std::pair<int, int>> std;  // offset in prop, what the standard level added there
+  } side;
+
   // duel.cpp: gs PlayerDuel (+0x41e8) and DuelBuff
   struct Duel {
     int64_t target = 0;         // the opponent
@@ -156,6 +162,8 @@ ActiveImpl* findID(int64_t id);
 ActiveImpl* find(const XID& x);
 bool strangers(ActiveImpl* a, ActiveImpl* b);  // host.cpp: one of them is there for another player only
 bool monster_foe(const ActiveImpl* mon, const ActiveImpl* t);  // may a monster (or its SubObject) fight t
+bool isEnemy(ActiveImpl* att, ActiveImpl* t);   // host.cpp: ActiveObject::IsEnemyObject, also for SubObjects
+bool isFriend(ActiveImpl* att, ActiveImpl* t);
 
 // ------------------------------------------------------------------ output to gogs
 struct Out {

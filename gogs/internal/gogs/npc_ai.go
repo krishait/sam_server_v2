@@ -226,7 +226,7 @@ func (n *npcSystem) addAggro(o *NPC, role int64, rage int32, now time.Time) bool
 	}
 	start := false
 	if o.ai == nil {
-		if _, t := n.find(role); (t == nil || t.sm != nil) && !n.fightsPlayers(o) { // npc_faction.go
+		if _, t := n.find(role); (t == nil || t.sm != nil) && !n.fights(o, role) { // npc_faction.go, battle.go
 			return false
 		}
 		o.ai = &npcAI{aggro: map[int64]int32{}, lastX: o.X, lastY: o.Y, lastZ: o.Z, moved: o.mv.moved}
@@ -654,7 +654,7 @@ func (n *npcSystem) thinks(o *NPC, near [][2]int32, now time.Time) bool {
 // Caller holds n.mu.
 func (n *npcSystem) aggressive(o *NPC, roles []int64, players map[int64]npcAIPlayer, now time.Time) {
 	p := npcAIParamsOf(o.cb.raw)
-	if !p.aggressive || !p.attacks || p.sight <= 0 || !n.fightsPlayers(o) {
+	if !p.aggressive || !p.attacks || p.sight <= 0 || !n.fightsPlayers(o) && !n.anySide() {
 		return
 	}
 	best, bestD := int64(0), float32(0)
@@ -664,7 +664,7 @@ func (n *npcSystem) aggressive(o *NPC, roles []int64, players map[int64]npcAIPla
 			continue
 		}
 		d := dist2D(o.X, o.Z, pl.x, pl.z)
-		if d <= p.sight && (best == 0 || d < bestD) {
+		if d <= p.sight && (best == 0 || d < bestD) && n.fights(o, role) {
 			best, bestD = role, d
 		}
 	}

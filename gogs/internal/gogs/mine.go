@@ -382,6 +382,10 @@ func (s *Server) mineDeedsBy(m *matter, p *Player) {
 		return
 	}
 	src := minionSrc{x: m.x, y: m.y, z: m.z, dir: m.dir}
+	side := uint32(playerFaction)
+	if p != nil {
+		side = n.factionOf(p.RoleID) // battle.go
+	}
 	if p != nil && t.league && p.info != nil {
 		src.level, src.league, src.caller = p.Level, p.info.LeagueId, p.RoleID
 		s.leagueMined(p, m)
@@ -407,7 +411,7 @@ func (s *Server) mineDeedsBy(m *matter, p *Player) {
 		}
 		if t.sideOn {
 			for _, c := range t.side {
-				if c[0]&playerFaction != 0 {
+				if uint32(c[0])&side != 0 {
 					n.activeSpawn(w, c[1], true)
 				}
 			}
@@ -518,7 +522,7 @@ func (s *Server) gather(p *Player, mid int64, task, task2 uint32) {
 		code = errMineRank
 	case mo.left <= 0:
 		code = errMineEmpty
-	case t.sideOn && (t.side[0][0]|t.side[1][0]|t.side[2][0])&playerFaction == 0:
+	case t.sideOn && uint32(t.side[0][0]|t.side[1][0]|t.side[2][0])&s.npcs.factionOf(p.RoleID) == 0:
 		code = errMineSide
 	case now.Before(mo.coolTo) || now.Before(mo.born.Add(time.Duration(t.protect*float32(time.Second)))):
 		code = errMineCooling
@@ -734,6 +738,7 @@ func (s *Server) gatherDone(p *Player, g *gathering) {
 		}
 	}
 	s.chaosElement(p, t.chaos)
+	s.battleMined(p, mo.tid)
 	s.taskEvent(p, tevMining, (&skillW{}).u32(mo.tid).b) // task.go: OnTaskMining
 	if t.inst != 0 {
 		go s.requestCreateInstance(p, t.inst) // instance.go

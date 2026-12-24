@@ -52,6 +52,7 @@ func (s *Server) addAppearState(p *Player, st map[string]any) map[string]any {
 	v |= s.teamBits(p.RoleID) // team.go
 	v = s.addFlightState(st, v, p.RoleID)
 	v |= s.pkBits(p) // pvp.go
+	v |= s.battleState(p.RoleID)
 	if info := p.info; info != nil {
 		d := s.detailOf(p) // growth_role.go
 		if info.LeagueId != 0 {

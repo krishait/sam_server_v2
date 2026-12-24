@@ -240,6 +240,7 @@ func (c *combatSys) addPlayer(p *Player) {
 	c.s.pkSend(p, isNew) // pvp.go
 	c.s.mazeBuffsOn(p)   // maze.go
 	c.s.ladderEnter(p)   // ladder.go
+	c.s.battleEnter(p)   // battle.go
 	c.s.regionEnter(p)   // region.go
 	c.s.taskLoad(p)      // task.go: the quests after the actor
 }
@@ -433,6 +434,9 @@ func (s *Server) resurrectPay(p *Player, deaths int32) (float32, bool) {
 	if s.instNoRevive(p.RoleID) { // tower and maze: the run is over
 		return refuse(3)
 	}
+	if _, f := s.battleOf(p.RoleID); f != nil { // IsPVPWorld
+		return refuse(3)
+	}
 	l := s.combat.revives
 	if len(l) == 0 {
 		return 1, true
@@ -495,7 +499,9 @@ func (s *Server) resurrect(p *Player, free bool) {
 	reviveType := 1
 	if free {
 		ratio, reviveType = c.freeHP, 0
-		if ix, iy, iz, ok := s.instRebornPos(v.WorldTid, v.X, v.Z); ok { // instance.go
+		if bx, by, bz, ok := s.battleRevive(p.RoleID); ok { // battle.go
+			x, y, z = bx, by, bz
+		} else if ix, iy, iz, ok := s.instRebornPos(v.WorldTid, v.X, v.Z); ok { // instance.go
 			x, y, z = ix, iy, iz
 		} else if s.trans != nil {
 			if tp, ok := gamedata.FindTransPoint(s.trans.points, v.WorldTid, 0); ok && (tp.X != 0 || tp.Z != 0) {
@@ -575,6 +581,9 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onHP(id)
 		if dmg > 0 && attacker != 0 && attacker != id && !isNPCID(id) {
 			s.gatherHit(id) // mine.go
+		}
+		if dmg > 0 && attacker != 0 && attacker != id {
+			s.battleHurt(attacker, id, dmg)
 		}
 		if isNPCID(id) && attacker != 0 && !isNPCID(attacker) && hp < maxHP {
 			s.npcHurt(id, attacker, dmg) // npc_ai.go
@@ -757,9 +766,11 @@ func (s *Server) playerDie(id, killer int64) {
 			"instance_reborn_times": 0})
 	}
 	s.sendCmd(p, "self_info_00", s.selfInfo00(p))
-	s.pkKilled(p, killer) // pvp.go
-	s.pkDrop(p, killer)
-	s.instPlayerDied(p) // instance.go
+	if !s.battleKilled(p, killer) { // battle.go
+		s.pkKilled(p, killer) // pvp.go
+		s.pkDrop(p, killer)
+		s.instPlayerDied(p) // instance.go
+	}
 	if killer != 0 {
 		s.instPlayerEvent(v.WorldTid, id, 0, killer) // commander.go
 		s.scriptKill(killer, id)                     // mobscript.go
@@ -775,9 +786,10 @@ func (s *Server) combatKeep(p *Player, v *roleData) {
 		return
 	}
 	_, arena := s.ladderOf(p.RoleID)
+	decided := s.battleDecided(p.RoleID)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if arena != nil { // out of the arena with full HP
+	if arena != nil || decided { // out of the arena with full HP
 		v.Detail.Hp, v.Detail.Mp = 0, 0
 		if a := c.actors[p.RoleID]; a != nil && a.known {
 			v.Detail.Hp, v.Detail.Mp = a.maxHP, a.maxMP

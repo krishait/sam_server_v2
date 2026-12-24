@@ -140,9 +140,13 @@ func (s *Server) exchRole(p *Player) *exchRole {
 		r.day = dailyBegin(time.Now())
 		if p.info != nil && !dailyBegin(time.Unix(int64(d.LastTimeDailyUpdate), 0)).Equal(r.day) && st.cleared[p.RoleID] != r.day.Unix() {
 			r.newDay(r.day) // as instLimitOf
-			st.cleared[p.RoleID] = r.day.Unix()
+			if !p.left() {
+				st.cleared[p.RoleID] = r.day.Unix()
+			}
 		}
-		st.roles[p.RoleID] = r
+		if !p.left() {
+			st.roles[p.RoleID] = r
+		}
 	}
 	return r
 }

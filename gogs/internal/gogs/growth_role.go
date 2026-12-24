@@ -94,7 +94,9 @@ func (s *Server) growOf(p *Player) *growRole {
 	r := t.m[p.RoleID]
 	if r == nil {
 		r = &growRole{mod: map[int]bool{}}
-		t.m[p.RoleID] = r
+		if !p.left() {
+			t.m[p.RoleID] = r
+		}
 	}
 	return r
 }
@@ -179,6 +181,9 @@ func (s *Server) growRun(p *Player, what string, flags uint32, steps ...growStep
 }
 
 func (s *Server) growRunLocked(p *Player, r *growRole, what string, flags uint32, steps ...growStep) *growAns {
+	if p.left() {
+		return nil
+	}
 	own := len(steps)
 	for _, f := range r.facts {
 		steps = append(steps, growCallStep(f.name, f.a, f.b, 0))

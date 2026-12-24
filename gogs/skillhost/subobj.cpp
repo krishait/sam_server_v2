@@ -202,20 +202,14 @@ static ActiveImpl* findAny(const XID& x) {
   return subobj_find(x.id);
 }
 
-static bool ownerPlayerSide(const SubObj* s) { return s->act.subOwnerPlayer; }
-
 static bool isTargetEnemy(const SubObj* s, ActiveImpl* t) {
   if (!t || t->subobj || t->dead) return false;
-  if (strangers(const_cast<ActiveImpl*>(&s->act), t)) return false;
-  if (ownerPlayerSide(s)) return !t->unhittable && t->npc && t->monster && !t->master;
-  return t->id.id != s->act.subOwner.id && monster_foe(findID(s->act.subOwner.id), t);
+  return isEnemy(const_cast<ActiveImpl*>(&s->act), t);  // host.cpp: players by the PK rules
 }
 
 static bool isTargetFriend(const SubObj* s, ActiveImpl* t) {
   if (!t || t->subobj || t->dead) return false;
-  if (t->id.id == s->act.subOwner.id || strangers(const_cast<ActiveImpl*>(&s->act), t)) return false;
-  bool tPlayerSide = !t->npc || t->master != 0;
-  return ownerPlayerSide(s) == tPlayerSide && !isTargetEnemy(s, t);
+  return t->id.id != s->act.subOwner.id && isFriend(const_cast<ActiveImpl*>(&s->act), t);
 }
 
 static bool checkCanTrigger(const SubObj* s, ActiveImpl* t) {

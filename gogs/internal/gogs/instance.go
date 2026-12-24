@@ -112,6 +112,7 @@ type instTempl struct {
 	minLvl, maxLvl             int32
 	itemID, itemNeed, itemCost int32
 	lastSecs, winTid, ctrl     int32
+	prepare                    int32 // battle.go
 	commander                  int32 // commander.go
 	bornTid, rebornTid         int32
 	autoTask, firstTask        int32
@@ -158,7 +159,7 @@ func (s *Server) instTemplOf(tid int32) *instTempl {
 	}
 	g := func(off int) int32 { return int32(binary.LittleEndian.Uint32(r.Raw[off:])) }
 	t := &instTempl{id: tid, mapTid: g(0x14), typ: g(0x8),
-		forceDeadLeave: g(0x40) != 0, lastSecs: g(0x44), winTid: g(0x48), ctrl: g(0x4c),
+		forceDeadLeave: g(0x40) != 0, prepare: g(0x3c), lastSecs: g(0x44), winTid: g(0x48), ctrl: g(0x4c),
 		bornTid: g(0x50), rebornTid: g(0x54), commander: g(0x58), autoTask: g(0x5c), firstTask: g(0x60), finishSecs: g(0x64),
 		minTeam: g(0x6c), maxTeam: g(0x70), daily: g(0x74), shared: g(0x78),
 		minLvl: int32(uint8(g(0x84))), maxLvl: int32(uint8(g(0x88))),
@@ -242,6 +243,7 @@ type instWorld struct {
 	last      map[int64]place // instance_resume.go: where the connection was lost
 	mobDrops  []uint32        // maze.go: drop tables of the floor's monster
 	ladder    *ladderFight    // ladder.go
+	battle    *battleField    // battle.go
 	stop      chan struct{}
 }
 
@@ -348,6 +350,7 @@ func (s *Server) savePlace(p *Player) place {
 }
 
 func (s *Server) instLeave(roleID int64) {
+	s.npcs.setSide(roleID, 0) // battle.go
 	st := s.instSt()
 	st.mu.Lock()
 	delete(st.notes, roleID)
@@ -387,6 +390,8 @@ func (s *Server) handleInstanceCmd(p *Player, name string, data []byte) bool {
 		s.enterInstance(p, int32(binary.LittleEndian.Uint32(data[2:])))
 	case "leave_instance":
 		s.leaveInstance(p)
+	case "get_battle_info":
+		s.battleInfo(p)
 	default:
 		return false
 	}
@@ -406,6 +411,11 @@ func (t *instTempl) personalType() bool {
 // into an instance that is there already, the times and the item are then only
 // checked by the first enter (instFirstEnter).
 func (s *Server) instCheck(p *Player, t *instTempl, enter bool) int32 {
+	return s.instCheckBatch(p, t, enter, 0)
+}
+
+// instCheckBatch: batch is what a player of a battlefield registers for.
+func (s *Server) instCheckBatch(p *Player, t *instTempl, enter bool, batch int8) int32 {
 	if s.isDead(p) {
 		return errInstState
 	}
@@ -433,6 +443,9 @@ func (s *Server) instCheck(p *Player, t *instTempl, enter bool) int32 {
 		if used >= t.daily {
 			return errInstTimes
 		}
+	}
+	if t.typ == instTypeBattle && !enter {
+		return s.battleCheck(p, t, batch) // battle.go
 	}
 	if t.typ == instTypeTower && s.teamOf(p.RoleID) != 0 {
 		return errInstTowerTeam
@@ -554,7 +567,10 @@ func (s *Server) instMake(t *instTempl, team int64, n int, level int32, mob uint
 	sys.mu.Lock()
 	sys.insts[key] = &npcInstWorld{mapTid: t.mapTid, packs: t.packs, ctrl: t.ctrl, bornTid: t.bornTid, rebornTid: t.rebornTid,
 		ratio: t.mobRatio(n), level: level, difficulty: t.difficulty, mazeMob: mob,
-		commander: t.commander, members: int32(n)}
+		commander: t.commander, members: int32(n), battle: inst.battle != nil}
+	if inst.battle != nil {
+		sys.insts[key].ratio, sys.insts[key].difficulty = mobRatio{1, 1, 1, 1}, 1
+	}
 	w := sys.world(key) // InitWorld: spawn now, the born place comes from the markers
 	entry := w.inst != nil && w.inst.hasEntry
 	sys.mu.Unlock()
@@ -584,7 +600,9 @@ func (n *npcSystem) instMarker(w *npcWorld, sa *spawnArea) bool {
 	}
 	switch n.tmpl(tid, a.Gens[0].NPCType == 2).roleInWar {
 	case roleBornPlace:
-		if int32(tid) == w.inst.bornTid {
+		if w.inst.battle && int32(tid) == w.inst.rebornTid {
+			w.inst.foe, w.inst.foeDir, w.inst.hasFoe = a.Pos, sa.dir, true
+		} else if int32(tid) == w.inst.bornTid {
 			w.inst.entry, w.inst.entryDir, w.inst.hasEntry = a.Pos, sa.dir, true
 		}
 		return true
@@ -660,7 +678,7 @@ func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.byID[instID]
-	if inst == nil || inst.status >= instStatusClosing || (inst.ladder != nil && inst.ladder.attacker != p.RoleID) || (resume && !inst.mayResume(p.RoleID, team)) {
+	if inst == nil || inst.status >= instStatusClosing || (inst.ladder != nil && inst.ladder.attacker != p.RoleID) || (inst.battle != nil && (loginType != loginBattle || inst.battle.players[p.RoleID] == nil)) || (resume && !inst.mayResume(p.RoleID, team)) {
 		st.mu.Unlock()
 		return false
 	}
@@ -691,6 +709,10 @@ func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64
 	}
 	if inst.ladder != nil { // ladder.go: none of what follows, full HP
 		p.info.Detail.Hp, p.info.Detail.Mp = 0, 0
+		return true
+	}
+	if inst.battle != nil {
+		s.battleLogin(p, inst)
 		return true
 	}
 	if pl.first {
@@ -807,6 +829,10 @@ func (s *Server) instEnter(p *Player) {
 	if !tell {
 		return
 	}
+	if inst.battle != nil && code == 0 {
+		s.instPlayerEvent(inst.key, p.RoleID, 1, 0)
+		return
+	}
 	if code != 0 {
 		s.invSend(p, newPkt(s2cInstEnterResult).i32(code).u32(uint32(inst.t.id)))
 		return
@@ -842,7 +868,11 @@ func (s *Server) instWorldStatus(p *Player, key int32) (map[string]any, bool) {
 		}
 	}
 	left := 0
-	if inst.status == instStatusOpen {
+	if f := inst.battle; f != nil {
+		if typ = battleWorldType; f.status == battleOpen {
+			left = f.timeout
+		}
+	} else if inst.status == instStatusOpen {
 		left = inst.timeout
 	}
 	return map[string]any{"worldType": typ, "param1": inst.t.id, "param2": left,
@@ -861,6 +891,8 @@ func (s *Server) instRun(inst *instWorld) {
 		case <-tk.C:
 			if inst.ladder != nil {
 				s.ladderTick(inst) // ladder.go
+			} else if inst.battle != nil {
+				s.battleTick(inst)
 			} else {
 				s.instTick(inst)
 			}
@@ -1128,7 +1160,7 @@ func (s *Server) instNPCDied(world int32, tid uint32) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	inst := st.byKey[world]
-	if inst == nil || inst.status != instStatusOpen || inst.t.winTid == 0 || uint32(inst.t.winTid) != tid {
+	if inst == nil || inst.battle != nil || inst.status != instStatusOpen || inst.t.winTid == 0 || uint32(inst.t.winTid) != tid {
 		return
 	}
 	inst.result = instResultWin
@@ -1256,12 +1288,14 @@ func (s *Server) instLimitOf(p *Player) *instLimit {
 		today := dailyBegin(time.Now())
 		if dailyBegin(time.Unix(int64(d.LastTimeDailyUpdate), 0)).Equal(today) || st.cleared[p.RoleID] == today.Unix() {
 			l = parseInstLimit(d.InstanceLimitData)
-		} else {
+		} else if !p.left() {
 			st.cleared[p.RoleID] = today.Unix()
 			l.mod = len(d.InstanceLimitData) > 0 // cleared as OnDailyUpdate does
 		}
 	}
-	st.limits[p.RoleID] = l
+	if !p.left() {
+		st.limits[p.RoleID] = l
+	}
 	return l
 }
 

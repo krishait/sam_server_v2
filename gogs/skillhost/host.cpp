@@ -17,6 +17,7 @@
 #include "learn.h"
 #include "reward.h"
 #include "pvp.h"
+#include "side.h"
 #include "duel.h"
 #include "subobj.h"
 #include "tasks.h"
@@ -524,13 +525,16 @@ bool strangers(ActiveImpl* a, ActiveImpl* b) {
 bool monster_foe(const ActiveImpl* mon, const ActiveImpl* t) {
   bool player = playerSide(t);
   if (!mon || !mon->sided) return player && !t->unhittable;
-  if (player) return !t->unhittable && (mon->enemies & 1);
+  if (player) return !t->unhittable && (mon->enemies & side_faction(playerOf(const_cast<ActiveImpl*>(t))));
   return t->monster && t->mobHit && (mon->enemies & t->faction);
 }
-static bool isEnemy(ActiveImpl* att, ActiveImpl* t) {
+bool isEnemy(ActiveImpl* att, ActiveImpl* t) {
   if (t->subobj || t == att || strangers(att, t)) return false;
   if (att->subobj && t->id.id == att->subOwner.id) return false;
   if (!playerSide(att) && (att->subobj || att->monster)) return monster_foe(att->subobj ? findID(att->subOwner.id) : att, t);
+  if (playerSide(att) && t->npc && !t->master) {  // side.cpp: a player of a side has other enemies
+    if (ActiveImpl* a = playerOf(att); side_on(a)) return side_enemy_npc(a, t);
+  }
   if (t->unhittable) return false;
   if (playerSide(att)) {
     if (t->npc && !t->master) return t->monster;
@@ -539,8 +543,15 @@ static bool isEnemy(ActiveImpl* att, ActiveImpl* t) {
   }
   return !t->npc;  // other NPCs: players only
 }
-static bool isFriend(ActiveImpl* att, ActiveImpl* t) {
+// the faction of an actor on a battlefield (side.cpp), 0: no side in it
+static unsigned sideOf(ActiveImpl* a) {
+  if (ActiveImpl* p = playerOf(a)) return p->side.faction;
+  if (a->subobj) a = findID(a->subOwner.id);
+  return a && a->monster ? a->faction : 0;
+}
+bool isFriend(ActiveImpl* att, ActiveImpl* t) {
   if (t->subobj || t == att) return false;
+  if (side_on(playerOf(att)) || side_on(playerOf(t))) return !strangers(att, t) && sideOf(att) == sideOf(t);
   return playerSide(att) == playerSide(t) && !strangers(att, t) && !isEnemy(att, t);
 }
 // teammates: players of the same team (gs PlayerImpl::IsMember)
@@ -1993,6 +2004,16 @@ static void handle(uint8_t op, In& in) {
       if (in.bad || !a || a->npc) break;
       pvp_set(a, force, value, league, invader);
       if (came) pvp_enter(a);
+      break;
+    }
+    case 0x29: {  // side.h: {i64 role, u32 faction (0: none), u32 its enemies, i32 attack, i32 defence, i32 HP, i32 hit, i32 miss of the standard level, u8 1: full HP}
+      ActiveImpl* a = findID(in.get<int64_t>());
+      unsigned faction = in.get<uint32_t>(), enemies = in.get<uint32_t>();
+      SideStd v;
+      v.attack = in.get<int32_t>(), v.defend = in.get<int32_t>(), v.hp = in.get<int32_t>();
+      v.hit = in.get<int32_t>(), v.miss = in.get<int32_t>();
+      bool heal = in.get<uint8_t>() != 0;
+      if (!in.bad && a && !a->npc) side_set(a, faction, enemies, v, heal);
       break;
     }
     case 0x21: {  // duel.h: {i64 role, i64 target, u8 what, i32 param, i32 level required, i32 seconds}

@@ -148,7 +148,9 @@ func (s *Server) mountOf(p *Player) *mountState {
 			m.id, m.level = m.data.current, lvl
 		}
 	}
-	t.m[p.RoleID] = m
+	if !p.left() {
+		t.m[p.RoleID] = m
+	}
 	return m
 }
 

@@ -37,9 +37,11 @@ import (
 // needs save_roles on both sides, or the role would travel without what changed
 // since its last save.
 //
-// Not here: the other platforms (arena, battlefield, chaos war, blood). Their
-// registration is refused with 0x186 (closed now), or ctrl would wait for the
-// answer and the client would see nothing.
+// Battlefields (type 2) are judged the same way; battle.go makes them.
+//
+// Not here: the other platforms (arena, chaos war, blood). Their registration
+// is refused with 0x186 (closed now), or ctrl would wait for the answer and the
+// client would see nothing.
 
 const (
 	platformTeam = 0
@@ -59,7 +61,10 @@ func instPlatformLogin(loginType uint8) bool {
 func (t *instTempl) teamDungeon() bool { return t != nil && t.typ == 1 && t.mapTid > 0 }
 
 // teamDungeons is every template of a team dungeon by its id.
-func (s *Server) teamDungeons() []*instTempl {
+func (s *Server) teamDungeons() []*instTempl { return s.instTempls((*instTempl).teamDungeon) }
+
+// instTempls is every instance template that is wanted, by its id.
+func (s *Server) instTempls(want func(*instTempl) bool) []*instTempl {
 	e := s.elements()
 	if e == nil {
 		return nil
@@ -68,7 +73,7 @@ func (s *Server) teamDungeons() []*instTempl {
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	var out []*instTempl
 	for _, id := range ids {
-		if t := s.instTemplOf(int32(id)); t.teamDungeon() {
+		if t := s.instTemplOf(int32(id)); t != nil && want(t) {
 			out = append(out, t)
 		}
 	}
@@ -84,15 +89,23 @@ func (s *Server) platformHosts() []uproto.InstanceOpenInfo {
 	for _, t := range s.teamDungeons() {
 		out = append(out, uproto.InstanceOpenInfo{TID: t.id, WorldTID: t.mapTid, InstanceType: t.typ, Mode: t.mode, ResumeOnRelogin: uint8(b2i(t.resume))})
 	}
+	for _, t := range s.battleTempls() { // battle.go: nobody comes back into one
+		out = append(out, uproto.InstanceOpenInfo{TID: t.id, WorldTID: t.mapTid, InstanceType: t.typ, Mode: t.mode})
+	}
 	return out
 }
 
+// platformHas: this line knows what tid of the platform is.
+func (s *Server) platformHas(platform, tid int32) bool {
+	return platform == platformTeam || platform == platformBattle && s.battleCfgOf(s.instTemplOf(tid)) != nil
+}
+
 // platformJudge is InstanceTemplateManager::PlatformRegisterJudge.
-func (s *Server) platformJudge(p *Player, t *instTempl) int32 {
+func (s *Server) platformJudge(p *Player, t *instTempl, batch int8) int32 {
 	if t == nil {
 		return errInstNoTemplate
 	}
-	if code := s.instCheck(p, t, false); code != 0 {
+	if code := s.instCheckBatch(p, t, false, batch); code != 0 {
 		return code
 	}
 	if s.instOfKey(s.world.snap(p).WorldTid) != nil {
@@ -107,11 +120,11 @@ func (s *Server) platformJudge(p *Player, t *instTempl) int32 {
 func (s *Server) onPlatformJudge(m *uproto.GPlatformRegisterJudge) {
 	re := &uproto.GPlatformRegisterJudgeRe{Retcode: -1, Roleid: m.Roleid, RegID: m.RegID, PlatformType: m.PlatformType, TID: m.TID}
 	if p := s.world.Get(m.Roleid); p != nil {
-		if re.Retcode = s.platformJudge(p, s.instTemplOf(m.TID)); re.Retcode == 0 {
+		if re.Retcode = s.platformJudge(p, s.instTemplOf(m.TID), m.RandomRegister); re.Retcode == 0 {
 			s.platformWait(p, m.TID)
 		}
 	}
-	log.Printf("gogs: role %d registers for the team dungeon %d: %#x", m.Roleid, m.TID, re.Retcode)
+	log.Printf("gogs: role %d registers for platform %d (tid %d): %#x", m.Roleid, m.PlatformType, m.TID, re.Retcode)
 	_ = s.ctrl.send(uproto.TypeGPlatformRegisterJudgeRe, re)
 }
 
@@ -123,7 +136,7 @@ func (s *Server) onPlatformRandJudge(m *uproto.GPlatformRandRegisterJudge) {
 			re.Retcode = errInstInside
 		} else {
 			for _, t := range s.teamDungeons() {
-				if (t.difficulty == 1 || t.difficulty == 2) && s.platformJudge(p, t) == 0 {
+				if (t.difficulty == 1 || t.difficulty == 2) && s.platformJudge(p, t, 0) == 0 {
 					re.TIDs = append(re.TIDs, t.id)
 				}
 			}
@@ -250,7 +263,7 @@ func (s *Server) onPlatformCtrl(typeID uint32, payload []byte) bool {
 			return true
 		}
 		s.count("ctrl.GPlatformRegisterJudge")
-		if m.PlatformType != platformTeam {
+		if !s.platformHas(m.PlatformType, m.TID) {
 			log.Printf("gogs: role %d registers for platform %d (tid %d): not made yet, refused", m.Roleid, m.PlatformType, m.TID)
 			_ = s.ctrl.send(uproto.TypeGPlatformRegisterJudgeRe, &uproto.GPlatformRegisterJudgeRe{Retcode: errInstClosedTime,
 				Roleid: m.Roleid, RegID: m.RegID, PlatformType: m.PlatformType, TID: m.TID})

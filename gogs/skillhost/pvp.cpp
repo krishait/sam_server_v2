@@ -6,6 +6,7 @@
 #include "pvp.h"
 #include "duel.h"
 #include "reward.h"
+#include "side.h"
 #include "tasks.h"
 #include "world_terrain.h"
 
@@ -107,6 +108,7 @@ void pvp_fill(ActiveImpl* a, AttackMSG& m) {
 
 bool pvp_enemy(ActiveImpl* att, ActiveImpl* t) {
   if (att == t || att->world != t->world) return false;
+  if (side_on(att) || side_on(t)) return side_enemy(att, t);
   if (duel_pair(att, t)) return true;
   if (att->team && att->team == t->team) return false;
   if (!enabled(att) || !enabled(t) || forbidden(att) || forbidden(t)) return false;
@@ -119,6 +121,10 @@ bool pvp_enemy(ActiveImpl* att, ActiveImpl* t) {
 bool pvp_recv(ActiveImpl* att, ActiveImpl* t, AttackMSG& m) {
   const bool curse = !(m.bitflag & BF_HELPFUL);
   if (!att || att == t) return true;
+  if (side_on(t)) {  // BattlePlayerImpl::AttackerEnterPVPIgnoreInvader
+    m.bitflag &= ~BF_INVADER;
+    return true;
+  }
   if (duel_pair(att, t)) {  // DuelBuff::TranslateRecvAttack
     m.attacker_mode |= 8;
     m.bitflag &= ~BF_INVADER;
@@ -147,7 +153,7 @@ void pvp_hit(ActiveImpl* att, ActiveImpl* t, bool flag) {
 }
 
 void pvp_death(ActiveImpl* t, ActiveImpl* killer, bool flag) {
-  if (!killer || killer == t) return;
+  if (!killer || killer == t || side_on(t)) return;
   if (clean(t)) {
     if (flag) {
       Out o;

@@ -19,6 +19,7 @@ import (
 	"log"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"samnet/internal/gnet"
@@ -122,6 +123,7 @@ type Server struct {
 	shop       *shopData // shop.go
 	shopOnce   sync.Once
 	inst       *instState // instance.go
+	battles    sync.Map   // battle.go: instance tid -> *battleCfg
 	instOnce   sync.Once
 	maze       *mazeSys // maze.go
 	mazeOnce   sync.Once
@@ -381,8 +383,9 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 		_ = s.ctrl.send(uproto.TypePlayerLoginRe, re)
 		return
 	}
+	s.npcs.setSide(m.Roleid, 0) // battle.go
 	d := &info.Detail
-	p := &Player{RoleID: m.Roleid, GateID: m.GateID, UclientSid: m.UclientSid, Name: info.Rolename,
+	p := &Player{gone: new(atomic.Bool), RoleID: m.Roleid, GateID: m.GateID, UclientSid: m.UclientSid, Name: info.Rolename,
 		Gender: info.Gender, Prof: d.Prof, Level: d.Level, Exp: d.Exp, info: info, login: *m,
 		WorldTid: d.WorldTid, X: d.Posx, Y: d.Posy, Z: d.Posz, Dir: d.Dir}
 	var from string // changeline.go: DB place for login type 0, ctrl's otherwise
@@ -390,7 +393,7 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	if m.LoginType == 0 {
 		s.platformForget(m.Roleid) // platform.go: a new login is in no queue
 	}
-	if m.LoginType == instLoginType || m.LoginType == loginLadder || instResumeLogin(m.LoginType) || instPlatformLogin(m.LoginType) { // instance.go: the world is an instance id
+	if m.LoginType == instLoginType || m.LoginType == loginLadder || instResumeLogin(m.LoginType) || instPlatformLogin(m.LoginType) || m.LoginType == loginBattle { // instance.go: the world is an instance id
 		if s.instLogin(p, uint32(m.WorldTid), m.LoginType, m.TeamID) {
 			from = "instance"
 		} else {
@@ -436,6 +439,9 @@ func (s *Server) leave(roleID int64) {
 		if err := s.putRole(p); err != nil {
 			log.Printf("gogs: save role=%d: %v", roleID, err)
 		}
+	}
+	if p.gone != nil { // world.go: from here on nobody makes the role's state again
+		p.gone.Store(true)
 	}
 	s.mountLeave(roleID)
 	s.invLeave(roleID)
@@ -596,8 +602,8 @@ func (s *Server) playerInfo(pp *Player) map[string]any {
 		"dir":        p.Dir,
 		"profession": p.Prof,
 		"level":      p.Level,
-		"faction":    playerFaction,
-		"infoState":  s.otherState(pp), // mount.go / appear.go
+		"faction":    s.npcs.factionOf(p.RoleID), // battle.go
+		"infoState":  s.otherState(pp),           // mount.go / appear.go
 	}
 	s.applyAppearFields(pp, m)
 	if pp.info != nil {
@@ -618,7 +624,7 @@ func (s *Server) sendSelf(pp *Player) {
 		"dir":       p.Dir,
 		"prof":      p.Prof,
 		"level":     p.Level,
-		"faction":   playerFaction,
+		"faction":   s.npcs.factionOf(p.RoleID), // battle.go
 		"infoState": s.selfState(pp),
 	}
 	s.applyAppearFields(pp, m)
