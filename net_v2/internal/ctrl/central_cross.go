@@ -736,6 +736,9 @@ func (m *CrossManager) HandleSendDataAndIdentity(p *PeerConn, body []byte) {
 			m.activeRemoteCluster[msg.Roleid] = replyCluster
 		}
 		m.mu.Unlock()
+		if msg.Flag == 2 && msg.PlatformType == PlatformTypeArena {
+			m.srv.arenaOnReturn(msg.Roleid, msg.Data.Detail.ArenaData) // arena_award.go
+		}
 	}
 
 	log.Printf("ctrl[cross] SendDataAndIdentity recv role=%d flag=%d src=%d rc=%d",
@@ -1010,6 +1013,7 @@ func (m *CrossManager) OnCrossDisconnect(roleID int64, aid []byte) {
 }
 
 func (m *CrossManager) sendBackNoIdentity(roleID int64, aid []byte, srcClusterID int32) {
+	platform := m.srv.centralPlatformOf(roleID) // the own server gives the award of an arena by it
 	resBytes, err := m.srv.db.CallRPCSync(uproto.TypeDBFetchPlayerDataNoIden, &uproto.DBFetchPlayerDataNoIdenReq{
 		Accountid: aid,
 		Roleid:    roleID,
@@ -1022,6 +1026,7 @@ func (m *CrossManager) sendBackNoIdentity(roleID int64, aid []byte, srcClusterID
 				Accountid:     aid,
 				Roleid:        roleID,
 				Flag:          2,
+				PlatformType:  platform,
 				SrcClusterID:  srcClusterID,
 				Data:          fetchRes.Data,
 				DataTimestamp: fetchRes.Data.Base.DataTimestamp,
@@ -1060,6 +1065,9 @@ func (m *CrossManager) HandleSendDataNoIdentity(p *PeerConn, body []byte) {
 	}
 	if rc == uproto.ErrSuccess {
 		m.srv.acct.SetRemoteState(msg.Accountid, 0)
+		if msg.PlatformType == PlatformTypeArena {
+			m.srv.arenaOnReturn(msg.Roleid, msg.Data.Detail.ArenaData) // arena_award.go
+		}
 	}
 	if p != nil {
 		_ = p.SendProto(uproto.TypeSendDataNoIdentityRe, &uproto.SendDataNoIdentityRe{

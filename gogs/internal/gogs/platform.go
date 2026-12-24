@@ -37,9 +37,10 @@ import (
 // needs save_roles on both sides, or the role would travel without what changed
 // since its last save.
 //
-// Battlefields (type 2) are judged the same way; battle.go makes them.
+// Battlefields (type 2) and the arena (type 1) are judged the same way;
+// battle.go and arena.go make them.
 //
-// Not here: the other platforms (arena, chaos war, blood). Their registration
+// Not here: the other platforms (chaos war, blood). Their registration
 // is refused with 0x186 (closed now), or ctrl would wait for the answer and the
 // client would see nothing.
 
@@ -89,7 +90,7 @@ func (s *Server) platformHosts() []uproto.InstanceOpenInfo {
 	for _, t := range s.teamDungeons() {
 		out = append(out, uproto.InstanceOpenInfo{TID: t.id, WorldTID: t.mapTid, InstanceType: t.typ, Mode: t.mode, ResumeOnRelogin: uint8(b2i(t.resume))})
 	}
-	for _, t := range s.battleTempls() { // battle.go: nobody comes back into one
+	for _, t := range append(s.battleTempls(), s.arenaTempls()...) { // battle.go, arena.go: nobody comes back into one
 		out = append(out, uproto.InstanceOpenInfo{TID: t.id, WorldTID: t.mapTid, InstanceType: t.typ, Mode: t.mode})
 	}
 	return out
@@ -97,7 +98,8 @@ func (s *Server) platformHosts() []uproto.InstanceOpenInfo {
 
 // platformHas: this line knows what tid of the platform is.
 func (s *Server) platformHas(platform, tid int32) bool {
-	return platform == platformTeam || platform == platformBattle && s.battleCfgOf(s.instTemplOf(tid)) != nil
+	t := s.instTemplOf(tid)
+	return platform == platformTeam || platform == platformBattle && s.battleCfgOf(t) != nil || platform == platformArena && t.isArena()
 }
 
 // platformJudge is InstanceTemplateManager::PlatformRegisterJudge.

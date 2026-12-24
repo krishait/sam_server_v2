@@ -355,7 +355,7 @@ func judgeTimeDate(start, end baseDataTm, now time.Time, openType int32) bool {
 
 func (m *PlatformManager) checkCentralRegisterTemplate(platformType, tid int32) int32 {
 	if platformType == PlatformTypeArena {
-		if templ, err := m.arenaTemplate(); err == nil && !templ.arenaOpen(m.srv.centralInstMgr().now()) {
+		if templ, err := m.arenaTemplate(); err == nil && !m.srv.cfg.ArenaAlwaysOpen && !templ.arenaOpen(m.srv.centralInstMgr().now()) {
 			return errArenaNotOpen
 		}
 		return 0
@@ -401,6 +401,10 @@ func toInstanceRoles(members []uproto.PlatformMemberInfo) []uproto.InstanceRoleI
 func splitCentralTeams(platformType int32, teams []*crossRegTeam, members []uproto.PlatformMemberInfo) (side1, side2 []uproto.PlatformMemberInfo) {
 	if platformType == PlatformTypeChaosWar || len(members) <= 1 {
 		return members, nil
+	}
+	if platformType == PlatformTypeArena {
+		s := arenaSides(teams) // central_arena_match.go
+		return s[0], s[1]
 	}
 	half := len(members) / 2
 	for i, t := range teams {
@@ -675,6 +679,16 @@ func (s *Server) centralHandleInstanceLeave(roleID int64, instID uint32) bool {
 		s.teams.leaveForPlatform(roleID, 0)
 	}
 	return true
+}
+
+// centralPlatformOf is the platform type of the match the role is in, 0: none.
+func (s *Server) centralPlatformOf(roleID int64) int32 {
+	if s.centralInst == nil {
+		return 0
+	}
+	s.centralInst.mu.RLock()
+	defer s.centralInst.mu.RUnlock()
+	return s.centralInst.byRole[roleID].PlatformType
 }
 
 func (s *Server) centralOnInstanceClosed(instID uint32) {

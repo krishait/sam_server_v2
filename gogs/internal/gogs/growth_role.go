@@ -39,8 +39,9 @@ type growRole struct {
 	timer  *time.Timer
 	equip  bool // changed, and skillhost does not know yet
 	skills bool
-	exp    int64 // gained since the last run, for today's exp in CompensateExpData (grown.mu)
-	spent  int32 // crystals spent in gogs the activities do not know of (grown.mu)
+	exp    int64  // gained since the last run, for today's exp in CompensateExpData (grown.mu)
+	spent  int32  // crystals spent in gogs the activities do not know of (grown.mu)
+	arena  string // ArenaData as ctrl knows it (arena.go)
 }
 
 // growFact is a value of a TaskInterface function the quests in skillhost use.
@@ -168,6 +169,21 @@ func (s *Server) growTake(p *Player, r *growRole, sent, before, got *uproto.Role
 	return changed
 }
 
+// growEdit changes a part of the role the progression systems keep (a field of
+// growFields) from outside of growthhost.
+func (s *Server) growEdit(p *Player, field string, fn func(*uproto.RoleDetail)) {
+	r := s.growOf(p)
+	r.mu.Lock() // not while growthhost works on it
+	defer r.mu.Unlock()
+	d := *s.detailOf(p)
+	fn(&d)
+	i, _ := reflect.TypeOf(d).FieldByName(field)
+	s.grown.mu.Lock()
+	r.detail = &d
+	r.mod[i.Index[0]] = true
+	s.grown.mu.Unlock()
+}
+
 // growRun runs steps on the role and takes the result over. nil: growthhost
 // is off or did not answer (the client gets an error message).
 func (s *Server) growRun(p *Player, what string, flags uint32, steps ...growStep) *growAns {
@@ -202,6 +218,7 @@ func (s *Server) growRunLocked(p *Player, r *growRole, what string, flags uint32
 	if pkOf(s.detailOf(p)) != pk {
 		s.pkSend(p, false) // pvp.go
 	}
+	s.arenaSync(p, r) // arena.go
 	s.growOwnParts(p, a)
 	for _, l := range a.logs {
 		s.growLogLine(l)

@@ -678,7 +678,7 @@ func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.byID[instID]
-	if inst == nil || inst.status >= instStatusClosing || (inst.ladder != nil && inst.ladder.attacker != p.RoleID) || (inst.battle != nil && (loginType != loginBattle || inst.battle.players[p.RoleID] == nil)) || (resume && !inst.mayResume(p.RoleID, team)) {
+	if inst == nil || inst.status >= instStatusClosing || (inst.ladder != nil && inst.ladder.attacker != p.RoleID) || (inst.battle != nil && (loginType != inst.battle.loginType() || inst.battle.players[p.RoleID] == nil)) || (resume && !inst.mayResume(p.RoleID, team)) {
 		st.mu.Unlock()
 		return false
 	}
@@ -869,7 +869,9 @@ func (s *Server) instWorldStatus(p *Player, key int32) (map[string]any, bool) {
 	}
 	left := 0
 	if f := inst.battle; f != nil {
-		if typ = battleWorldType; f.status == battleOpen {
+		if typ = battleWorldType; f.arena {
+			typ, left = arenaWorldType, f.arenaLeft(inst.t)
+		} else if f.status == battleOpen {
 			left = f.timeout
 		}
 	} else if inst.status == instStatusOpen {
@@ -1064,7 +1066,7 @@ func (s *Server) leaveInstance(p *Player) {
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.in[p.RoleID]
-	if inst != nil && inst.ladder != nil { // pvpladder_leave
+	if inst != nil && (inst.ladder != nil || inst.battle != nil && inst.battle.arena) { // pvpladder_leave; arena.go: to the end
 		inst = nil
 	}
 	var reason int32

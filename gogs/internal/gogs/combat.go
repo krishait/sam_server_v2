@@ -484,6 +484,11 @@ func (s *Server) resurrect(p *Player, free bool) {
 	deaths := a.deaths
 	c.mu.Unlock()
 	ratio := float32(1)
+	if _, f := s.arenaOf(p.RoleID); f != nil { // IsNoResurrectWorld
+		s.count("combat.revive_refused")
+		s.errMsg(p, 3)
+		return
+	}
 	if !free {
 		hp, ok := s.resurrectPay(p, deaths)
 		if !ok {
@@ -732,7 +737,8 @@ func (s *Server) onHP(id int64) {
 func (s *Server) playerDie(id, killer int64) {
 	c := s.combat
 	p := s.world.Get(id)
-	inTower := s.instNoRevive(id) // a tower or the maze: no count, no wait, the client offers no revive
+	_, arena := s.arenaOf(id)
+	inTower := arena != nil || s.instNoRevive(id) // a tower, the maze or an arena: no count, no wait, the client offers no revive
 	c.mu.Lock()
 	a := c.actors[id]
 	if a == nil || p == nil {

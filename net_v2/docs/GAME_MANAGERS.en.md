@@ -43,10 +43,21 @@ DB fixes (`handler`): `tower` table key = `difficulty<<16 + floor` (matching `ga
 ```
 [TeamPlatform]
 battle_member_count = 10
+arena_member_count = 3
 chaos_war_member_count = 10
 ```
 
-Defaults to `10` and `10` if omitted. Production battle server remains C++.
+Defaults to `10`, `3` and `10` if omitted. `arena_member_count` is the number of players per arena side; the original has no such key (always 3), a smaller number is only for a test with few players. Production battle server remains C++.
+
+**Arena 3v3 matching** (`ctrl/central_arena_match.go`, 2026-12-24, as `ArenaInstance`). A player's score depends on the level and the wins and losses of the week (97..384); every score has a queue of its own. Who waits gets into wider and wider queues and stays in the narrow ones:
+
+| Waiting, s | 0 | 20 | 50 | 90 | 150 | 240 | 420 |
+|---|---|---|---|---|---|---|---|
+| Scores in a queue | 1 | 2 | 6 | 18 | 36 | 72 | all |
+
+Both sides must have reached the wider queue. Before, only players with the same score could meet. A match has at most two ready-made teams, one per side, single players fill the rest; the sides are made so that the sums of the scores are as near as possible.
+
+**Arena awards** (`ctrl/arena_award.go`, 2026-12-24, as `ArenaManager::OnSavePlayerData`, `SendAwardMail`; own server only). When a player is back from the arena and saved: with 5 wins or 3 losses of the day the mail goes out at once, else at `award_time` (23:00 in the data) for the wins so far. Mail 4594 with the number of wins as the title; items from `ARENA_CONFIG` for 0..5 wins, separate tables for the gold and the crystal ticket. The mails waiting for 23:00 are kept in memory, as in the original: a restart of ctrl before that loses them. There is no weekly mail to the best: the original takes it from the "best result" fields, which gs never fills, so nobody gets it there either.
 
 ## Home system, part 1 (2026-12-07): house economy
 

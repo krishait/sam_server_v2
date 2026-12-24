@@ -34,8 +34,10 @@ import (
 // The score is told by battle_brief_info when it changed, battle_kill_info for
 // a kill; get_battle_info gives the table.
 //
+// The arena three against three is the same with other rules, see arena.go.
+//
 // Not here: battles started by the scripts of a scene, the special battle
-// (type 13), arena and chaos war (platforms 1 and 3).
+// (type 13) and the chaos war (platform 3).
 
 const (
 	platformBattle  = 2
@@ -211,6 +213,9 @@ type battleField struct {
 	players  map[int64]*battlePlayer
 	order    []int64 // as ctrl listed them
 	rankings []int64 // after the end
+
+	arena bool     // arena.go
+	teams [2]int64 // the platform teams of its sides
 }
 
 type battlePlayer struct {
@@ -444,6 +449,18 @@ func (s *Server) battleCreate(m *uproto.InstanceCreateReq) uint32 {
 		return 0
 	}
 	f := newBattleField(cfg, int(t.maxTeam), [2][]uproto.InstanceRoleInfo{m.RoleList, m.RoleList2})
+	id := s.battleMake(t, f)
+	if id == 0 {
+		return 0
+	}
+	s.count("battle.created")
+	log.Printf("gogs: battle %d: instance %d (tid %d, map %d), %d against %d, standard level %d", m.CreatorID, id, t.id,
+		t.mapTid, len(m.RoleList), len(m.RoleList2), f.level)
+	return id
+}
+
+// battleMake makes the instance of a battle; 0 = no room.
+func (s *Server) battleMake(t *instTempl, f *battleField) uint32 {
 	inst := s.instMake(t, 0, len(f.order), 0, 0, nil, func(inst *instWorld) {
 		inst.battle = f
 		for _, role := range f.order {
@@ -457,9 +474,7 @@ func (s *Server) battleCreate(m *uproto.InstanceCreateReq) uint32 {
 	if inst == nil {
 		return 0
 	}
-	s.count("battle.created")
-	log.Printf("gogs: battle %d: instance %d (tid %d, map %d, key %d), %d against %d, standard level %d", m.CreatorID, inst.id, t.id,
-		t.mapTid, inst.key, len(m.RoleList), len(m.RoleList2), f.level)
+	s.instTeamInfo(inst, teamInstOpen) // the teams of an arena
 	return inst.id
 }
 
@@ -505,7 +520,16 @@ func (s *Server) battleLogin(p *Player, inst *instWorld) {
 	}
 	p.info.Detail.Hp, p.info.Detail.Mp = 0, 0
 	s.npcs.setSide(p.RoleID, battleFactions[b.side])
+	s.instTeamEnter(inst, p.RoleID)
 	if !pay {
+		return
+	}
+	if inst.battle.arena {
+		p.info.Detail.ArenaData = arenaAdd(p.info.Detail.ArenaData, arenaDayAll, arenaWeekAll)
+		if inst.t.firstTask != 0 {
+			go s.instGiveTasks(p, inst.t.firstTask)
+		}
+		s.count("arena.entered")
 		return
 	}
 	if code := s.battlePay(p, inst.battle.cfg, coef); code != 0 {
@@ -616,6 +640,14 @@ func (s *Server) battleState(role int64) uint64 {
 // battleTick is BattleWorldImpl::RunTick and BattlePlayerImpl::OnHeartbeat.
 func (s *Server) battleTick(inst *instWorld) {
 	f := inst.battle
+	var over bool
+	var alive [2]int
+	var teams map[int64]int64
+	more, emptySecs := battleFinishMore, battleEmptySecs
+	if f.arena {
+		over, alive, teams = s.arenaTick(inst)
+		more, emptySecs = arenaFinishMore, arenaEmptySecs
+	}
 	st := s.instSt()
 	st.mu.Lock()
 	was := f.status
@@ -640,13 +672,17 @@ func (s *Server) battleTick(inst *instWorld) {
 			inst.opened = time.Now()
 		}
 	case battleOpen:
-		if f.timeout <= 0 || max(f.scores[0], f.scores[1]) >= f.cfg.win {
-			f.decide()
-			f.changes++
-			f.status, f.timeout = battleDone, 5
-			if inst.t.finishSecs > 0 {
-				f.timeout = int(inst.t.finishSecs) + 5
+		if !f.arena {
+			over = max(f.scores[0], f.scores[1]) >= f.cfg.win
+		}
+		if f.timeout <= 0 || over {
+			if f.arena {
+				f.arenaDecide(alive)
+			} else {
+				f.decide()
 			}
+			f.changes++
+			f.status, f.timeout = battleDone, more+int(max(inst.t.finishSecs, 0))
 			inst.status = instStatusFinish
 		}
 	case battleDone:
@@ -657,7 +693,7 @@ func (s *Server) battleTick(inst *instWorld) {
 	if len(inst.players) > 0 {
 		f.empty = 0
 	} else if f.status == battleOpen || f.status == battleDone {
-		if f.empty++; f.empty >= battleEmptySecs {
+		if f.empty++; f.empty >= emptySecs {
 			f.close(inst)
 		}
 	}
@@ -667,6 +703,7 @@ func (s *Server) battleTick(inst *instWorld) {
 		b := f.players[role]
 		o := instOut{reason: pl.reason}
 		switch {
+		case f.arena && pl.leaving == 0 && pl.teamBeat(teams[role] == f.teams[b.side], &o): // instance_team.go
 		case pl.leaving > 0:
 			if pl.leaving++; pl.leaving > instLeaveRetry {
 				pl.leaving, o.kick = 0, true
@@ -677,7 +714,7 @@ func (s *Server) battleTick(inst *instWorld) {
 				pl.reason = battleWon
 			}
 			if pl.kick = int(inst.t.finishSecs); pl.kick >= f.timeout {
-				pl.kick = f.timeout - 5
+				pl.kick = f.timeout - more
 			}
 			if pl.kick > 0 {
 				o.notify, o.count = true, int32(pl.kick)
@@ -700,7 +737,7 @@ func (s *Server) battleTick(inst *instWorld) {
 		if o.kick {
 			pl.leaving = 1
 		}
-		if b.told != f.changes && pl.told {
+		if b.told != f.changes && pl.told && !f.arena {
 			b.told = f.changes
 			briefs[role] = f.briefMsg(b)
 		}
@@ -711,26 +748,41 @@ func (s *Server) battleTick(inst *instWorld) {
 	closeNow := f.status == battleClosing && (f.timeout <= 0 && len(inst.players) == 0 || f.timeout <= -instLeaveRetry)
 	now := f.status
 	var msg map[string]any
+	start, result := "battle_start", "battle_result"
 	switch {
 	case now == was:
 	case now == battleStart:
 		msg = f.startMsg()
+	case now == battleDone && f.arena:
+		msg = f.arenaResultMsg()
 	case now == battleDone:
 		msg = f.resultMsg()
 	}
+	if f.arena {
+		start, result = "arena_start", "arena_result"
+	}
+	closing := now == battleClosing && !inst.closeTold
+	inst.closeTold = inst.closeTold || closing
 	st.mu.Unlock()
+	if closing {
+		s.instTeamInfo(inst, teamInstClosed)
+	}
 	for _, o := range out {
 		role := o.p.RoleID
 		if now != was {
 			switch now {
 			case battleStart:
-				s.sendCmd(o.p, "battle_start", msg)
+				s.sendCmd(o.p, start, msg)
 			case battleOpen:
 				s.skillBuff(role, ladderSealBuff, 1)
 			case battleDone:
 				s.skillBuff(role, ladderSealBuff, 0)
-				s.sendCmd(o.p, "battle_result", msg)
-				s.battleAward(o.p, f)
+				s.sendCmd(o.p, result, msg)
+				if !f.arena {
+					s.battleAward(o.p, f)
+				} else if f.players[role].side == f.win {
+					s.arenaWon(o.p)
+				}
 			}
 		}
 		if m := briefs[role]; m != nil {
@@ -745,7 +797,8 @@ func (s *Server) battleTick(inst *instWorld) {
 	}
 	if now != was && now == battleDone {
 		s.count("battle.finished")
-		log.Printf("gogs: battle instance %d (tid %d) finished: side %d won, %d : %d", inst.id, inst.t.id, f.win, f.scores[0], f.scores[1])
+		log.Printf("gogs: battle instance %d (tid %d) finished: side %d won, points %d : %d, alive %v", inst.id, inst.t.id, f.win,
+			f.scores[0], f.scores[1], alive)
 	}
 	if closeNow {
 		s.instClose(inst)
@@ -788,7 +841,7 @@ func (s *Server) instTidOf(p *Player) int32 {
 // battleInfo is C2S get_battle_info.
 func (s *Server) battleInfo(p *Player) {
 	_, f := s.battleOf(p.RoleID)
-	if f == nil {
+	if f == nil || f.arena {
 		return
 	}
 	st := s.instSt()
@@ -869,9 +922,13 @@ func (s *Server) battleKilled(p *Player, killer int64) bool {
 	st.mu.Unlock()
 	if msg != nil {
 		s.count("battle.kills")
+		name := "battle_kill_info"
+		if f.arena {
+			name = "arena_kill_info"
+		}
 		for _, r := range to {
 			if o := s.world.Get(r); o != nil {
-				s.sendCmd(o, "battle_kill_info", msg)
+				s.sendCmd(o, name, msg)
 			}
 		}
 	}

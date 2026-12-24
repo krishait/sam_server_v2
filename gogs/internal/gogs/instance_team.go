@@ -211,31 +211,53 @@ func (s *Server) createTeamInstance(p *Player, t *instTempl) {
 // instTeamInfo is GMSV::SendInstanceTeamInfo of OnCreate / OnReadyClose. The
 // line keeps it at once too, ctrl's TeamInstanceInfo says the same later.
 func (s *Server) instTeamInfo(inst *instWorld, oper uint8) {
-	if inst.team == 0 || s.ctrl == nil {
-		return
+	for _, team := range inst.teamIDs() {
+		if team == 0 || s.ctrl == nil {
+			continue
+		}
+		m := &uproto.GInstanceTeamInfo{TeamID: team, InstanceID: inst.id, Oper: oper}
+		if oper == teamInstOpen {
+			m.TemplID = inst.t.id
+		}
+		s.onTeamInstanceInfo(&uproto.TeamInstanceInfo{TeamID: team, LineID: s.cfg.LineID, InstanceID: inst.id, Oper: oper})
+		if err := s.ctrl.send(uproto.TypeGInstanceTeamInfo, m); err != nil {
+			log.Printf("gogs: instance %d: GInstanceTeamInfo: %v", inst.id, err)
+		}
 	}
-	m := &uproto.GInstanceTeamInfo{TeamID: inst.team, InstanceID: inst.id, Oper: oper}
-	if oper == teamInstOpen {
-		m.TemplID = inst.t.id
+}
+
+// teamIDs are the teams an instance was made for: one, or two in an arena.
+func (inst *instWorld) teamIDs() []int64 {
+	if inst.battle != nil {
+		return inst.battle.teams[:]
 	}
-	s.onTeamInstanceInfo(&uproto.TeamInstanceInfo{TeamID: inst.team, LineID: s.cfg.LineID, InstanceID: inst.id, Oper: oper})
-	if err := s.ctrl.send(uproto.TypeGInstanceTeamInfo, m); err != nil {
-		log.Printf("gogs: instance %d: GInstanceTeamInfo: %v", inst.id, err)
+	return []int64{inst.team}
+}
+
+// teamFor is the one of them the role belongs to.
+func (inst *instWorld) teamFor(role int64) int64 {
+	if inst.battle != nil {
+		if b := inst.battle.players[role]; b != nil {
+			return inst.battle.teams[b.side]
+		}
 	}
+	return inst.team
 }
 
 func (s *Server) instTeamEnter(inst *instWorld, role int64) {
-	if inst.team == 0 || s.ctrl == nil {
+	team := inst.teamFor(role)
+	if team == 0 || s.ctrl == nil {
 		return
 	}
-	_ = s.ctrl.send(uproto.TypeTeamInstanceEnter, &uproto.TeamInstanceEnter{Roleid: role, TeamID: inst.team, InstanceID: inst.id})
+	_ = s.ctrl.send(uproto.TypeTeamInstanceEnter, &uproto.TeamInstanceEnter{Roleid: role, TeamID: team, InstanceID: inst.id})
 }
 
 func (s *Server) instTeamLeave(inst *instWorld, role int64) {
-	if inst.team == 0 || s.ctrl == nil {
+	team := inst.teamFor(role)
+	if team == 0 || s.ctrl == nil {
 		return
 	}
-	_ = s.ctrl.send(uproto.TypeTeamInstanceLeave, &uproto.TeamInstanceLeave{Roleid: role, TeamID: inst.team, InstanceID: inst.id})
+	_ = s.ctrl.send(uproto.TypeTeamInstanceLeave, &uproto.TeamInstanceLeave{Roleid: role, TeamID: team, InstanceID: inst.id})
 }
 
 // onTeamInstanceReset is InstanceWorldImpl's answer to GTeamInstanceReset.

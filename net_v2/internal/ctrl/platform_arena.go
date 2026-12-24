@@ -289,7 +289,7 @@ func (m *PlatformManager) arenaHandleRegister(p *PeerConn, msg *uproto.PlatformR
 	if m.arena.now != nil {
 		now = m.arena.now()
 	}
-	if !templ.arenaOpen(now) {
+	if !m.srv.cfg.ArenaAlwaysOpen && !templ.arenaOpen(now) {
 		return fail(errArenaNotOpen, "not open")
 	}
 	m.arena.mu.Lock()

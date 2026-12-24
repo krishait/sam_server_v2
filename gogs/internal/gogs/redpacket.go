@@ -165,6 +165,9 @@ func (s *Server) growToCtrlProto(b []byte) {
 		return
 	}
 	typ := le32(b, 0)
+	if typ == uproto.TypeSyncArenaData {
+		return // arena.go sends it when the role was taken over
+	}
 	what, ok := growProtos[typ]
 	if !ok {
 		log.Printf("gogs: protocol %d of growthhost is not sent", typ)

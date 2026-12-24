@@ -187,6 +187,10 @@ func (s *Server) onInstanceCreateRPC(payload []byte) {
 		if id := s.battleCreate(&m); id != 0 { // battle.go
 			res.Retcode, res.InstanceID = 0, id
 		}
+	} else if err == nil && m.From == 1 && m.PlatformType == platformArena {
+		if id := s.arenaCreate(&m); id != 0 { // arena.go
+			res.Retcode, res.InstanceID = 0, id
+		}
 	} else if err == nil && m.TID == ladderInstTid {
 		if id, err := s.ladderCreate(&m); err != nil {
 			log.Printf("gogs: pvp ladder: role %d: %v", m.CreatorID, err)

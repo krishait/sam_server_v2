@@ -38,6 +38,8 @@ type ArenaManager struct {
 	topTable      uproto.TopTable
 	snapshotTable uproto.TopTable
 	loaded        bool
+
+	awards arenaAwards // arena_award.go
 }
 
 func newArenaManager(srv *Server) *ArenaManager {

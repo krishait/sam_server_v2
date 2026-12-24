@@ -23,6 +23,7 @@ type battleBot struct {
 	s     *gsbot.State
 	regs  chan uproto.PlatformRegisterRe
 	moves chan uproto.ChangeCSRe
+	asks  chan uproto.PlatformTeamInvite // the arena asks before the match, nil: not wanted
 }
 
 func (x *battleBot) frame(typ uint32, body []byte) {
@@ -37,6 +38,11 @@ func (x *battleBot) frame(typ uint32, body []byte) {
 		var m uproto.ChangeCSRe
 		if m.Decode(r) == nil {
 			x.moves <- m
+		}
+	case uproto.TypePlatformTeamInvite:
+		var m uproto.PlatformTeamInvite
+		if x.asks != nil && m.Decode(r) == nil {
+			x.asks <- m
 		}
 	}
 }
