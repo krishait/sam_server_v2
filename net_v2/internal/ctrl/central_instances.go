@@ -13,24 +13,27 @@ import (
 
 // central_instances.go implements centralcs=1 (`cross`) server-side instance
 // management for Arena 3v3 (platform 1, world type 4), Battlefield (platform 2,
-// world type 5), and Chaos War (platform 3, world type 6), matching the original
-// C++ ctrl (`ArenaInstance`/`BattleInstance`/`ChaosWarInstance` +
-// `InstanceManager::OnBattle/ChaosWarInstanceCreate` + `PlayerLogin::DoLogin`).
+// world type 5), Chaos War (platform 3, world type 6) and the transformation
+// battle (platform 5, world type 10), matching the original C++ ctrl
+// (`ArenaInstance`/`BattleInstance`/`ChaosWarInstance`/`EachBirthInstance` +
+// `InstanceManager::OnBattle/ChaosWar/EachBirthInstanceCreate` + `PlayerLogin::DoLogin`).
 
 const (
 	errPlatformQueueFull int32 = 0x77 // 119
 	defaultCentralMaxQ         = 131072
 
-	instWorldTypeTeam     int32 = 2
-	instWorldTypeArena    int32 = 4
-	instWorldTypeBattle   int32 = 5
-	instWorldTypeChaosWar int32 = 6
+	instWorldTypeTeam      int32 = 2
+	instWorldTypeArena     int32 = 4
+	instWorldTypeBattle    int32 = 5
+	instWorldTypeChaosWar  int32 = 6
+	instWorldTypeEachBirth int32 = 10
 
-	loginTypeTeam     uint8 = 6
-	loginTypeArena    uint8 = 6
-	loginTypeBattle   uint8 = 12
-	loginTypeChaosWar uint8 = 23
-	loginTypeCamp     uint8 = 28
+	loginTypeTeam      uint8 = 6
+	loginTypeArena     uint8 = 6
+	loginTypeBattle    uint8 = 12
+	loginTypeChaosWar  uint8 = 23
+	loginTypeCamp      uint8 = 28
+	loginTypeEachBirth uint8 = 29
 
 	defaultTeamWaitMinMember = 1
 	defaultTeamWaitMaxMember = 4
@@ -56,8 +59,9 @@ type dynamicOpenSlot struct {
 
 type centralInstTemplate struct {
 	TID       int32
-	InstType  int32 // DYNAMIC_INSTANCE_CONFIG type (7=battle, 8=chaos war, 13=special battle)
+	InstType  int32 // DYNAMIC_INSTANCE_CONFIG type (7=battle, 8=chaos war, 13=transformation battle)
 	OpenSlots []dynamicOpenSlot
+	Max       int // max_team_members, type 13 only
 }
 
 type teamInstTemplate struct {
@@ -81,6 +85,7 @@ type centralPlatformTemplates struct {
 	loaded   bool
 	battle   map[int32]centralInstTemplate
 	chaos    map[int32]centralInstTemplate
+	birth    map[int32]centralInstTemplate // type 13
 	team     map[int32]teamInstTemplate
 	teamWait teamWaitConfig
 }
@@ -110,6 +115,7 @@ type centralInstManager struct {
 
 	nextBattleID atomic.Int64
 	nextChaosID  atomic.Int64
+	nextBirthID  atomic.Int64
 	nowFn        func() time.Time
 	maxQueue     atomic.Int32
 
@@ -162,20 +168,43 @@ func (cm *centralInstManager) templates() (loaded bool, battle, chaos map[int32]
 		if err != nil {
 			return
 		}
-		bMap, cMap, tMap, wCfg := loadCentralPlatformTemplates(el)
+		bMap, cMap, eMap, tMap, wCfg := loadCentralPlatformTemplates(el)
 		cm.templs.mu.Lock()
 		cm.templs.loaded = true
 		cm.templs.battle = bMap
 		cm.templs.chaos = cMap
+		cm.templs.birth = eMap
 		cm.templs.team = tMap
 		cm.templs.teamWait = wCfg
 		cm.templs.mu.Unlock()
-		log.Printf("ctrl[central-platform] loaded templates battle=%d chaos=%d team=%d wait=%ds",
-			len(bMap), len(cMap), len(tMap), int(wCfg.MaxWait/time.Second))
+		log.Printf("ctrl[central-platform] loaded templates battle=%d chaos=%d transformation=%d team=%d wait=%ds",
+			len(bMap), len(cMap), len(eMap), len(tMap), int(wCfg.MaxWait/time.Second))
 	})
 	cm.templs.mu.RLock()
 	defer cm.templs.mu.RUnlock()
 	return cm.templs.loaded, cm.templs.battle, cm.templs.chaos
+}
+
+// eachBirthTemplates are the transformation battles.
+func (cm *centralInstManager) eachBirthTemplates() (loaded bool, birth map[int32]centralInstTemplate) {
+	cm.templates()
+	cm.templs.mu.RLock()
+	defer cm.templs.mu.RUnlock()
+	return cm.templs.loaded, cm.templs.birth
+}
+
+// eachBirthMax is max_team_members of the transformation battle.
+func (cm *centralInstManager) eachBirthMax() int {
+	most := 0
+	if _, birth := cm.eachBirthTemplates(); birth != nil {
+		for _, t := range birth {
+			most = max(most, t.Max)
+		}
+	}
+	if most <= 0 {
+		return crossRegDefaultBirthSize
+	}
+	return most
 }
 
 func (cm *centralInstManager) teamTemplates() (loaded bool, team map[int32]teamInstTemplate, wcfg teamWaitConfig) {
@@ -221,12 +250,13 @@ func readBaseDataTm(raw []byte) baseDataTm {
 
 // loadCentralPlatformTemplates parses DYNAMIC_INSTANCE_CONFIG open_time slots
 // (4 slots at raw offset 444, stride 52 bytes: +0 open_time_type, +4 start
-// BaseDataTm, +28 end BaseDataTm) for Battlefield (type 7 / tid 13807) and
-// Chaos War (type 8), plus Team Dungeon templates (type 1) and SPECIAL_ID_CONFIG
+// BaseDataTm, +28 end BaseDataTm) for Battlefield (type 7), Chaos War (type 8)
+// and the transformation battle (type 13), plus Team Dungeon templates (type 1) and SPECIAL_ID_CONFIG
 // partial-team wait settings.
-func loadCentralPlatformTemplates(el *gamedata.Elements) (battle, chaos map[int32]centralInstTemplate, team map[int32]teamInstTemplate, wcfg teamWaitConfig) {
+func loadCentralPlatformTemplates(el *gamedata.Elements) (battle, chaos, birth map[int32]centralInstTemplate, team map[int32]teamInstTemplate, wcfg teamWaitConfig) {
 	battle = make(map[int32]centralInstTemplate)
 	chaos = make(map[int32]centralInstTemplate)
+	birth = make(map[int32]centralInstTemplate)
 	team = make(map[int32]teamInstTemplate)
 	wcfg = teamWaitConfig{
 		MinMember: defaultTeamWaitMinMember,
@@ -253,7 +283,7 @@ func loadCentralPlatformTemplates(el *gamedata.Elements) (battle, chaos map[int3
 			}
 			return
 		}
-		if typ != 7 && typ != 8 && tid != 13807 {
+		if typ != 7 && typ != 8 && typ != 13 {
 			return
 		}
 		t := centralInstTemplate{TID: tid, InstType: typ}
@@ -274,9 +304,13 @@ func loadCentralPlatformTemplates(el *gamedata.Elements) (battle, chaos map[int3
 				End:          readBaseDataTm(r.Raw[off+28:]),
 			})
 		}
-		if typ == 8 {
+		switch typ {
+		case 8:
 			chaos[tid] = t
-		} else {
+		case 13:
+			t.Max = int(recInt(r, "max_team_members"))
+			birth[tid] = t
+		default:
 			battle[tid] = t
 		}
 	})
@@ -294,7 +328,7 @@ func loadCentralPlatformTemplates(el *gamedata.Elements) (battle, chaos map[int3
 			wcfg.CrossDelay = time.Duration(v) * time.Second
 		}
 	})
-	return battle, chaos, team, wcfg
+	return battle, chaos, birth, team, wcfg
 }
 
 func (t centralInstTemplate) isOpen(now time.Time) bool {
@@ -367,15 +401,19 @@ func (m *PlatformManager) checkCentralRegisterTemplate(platformType, tid int32) 
 	}
 	var tmpl centralInstTemplate
 	var ok bool
-	if platformType == PlatformTypeChaosWar {
+	switch platformType {
+	case PlatformTypeChaosWar:
 		tmpl, ok = cMap[tid]
-	} else {
+	case PlatformTypeEachBirth:
+		_, eMap := cm.eachBirthTemplates()
+		tmpl, ok = eMap[tid]
+	default:
 		tmpl, ok = bMap[tid]
 	}
 	if !ok {
 		return errPlatformNoInstance
 	}
-	if !tmpl.isOpen(cm.now()) {
+	if !m.srv.cfg.ArenaAlwaysOpen && !tmpl.isOpen(cm.now()) {
 		return errArenaNotOpen
 	}
 	return 0
@@ -399,7 +437,7 @@ func toInstanceRoles(members []uproto.PlatformMemberInfo) []uproto.InstanceRoleI
 }
 
 func splitCentralTeams(platformType int32, teams []*crossRegTeam, members []uproto.PlatformMemberInfo) (side1, side2 []uproto.PlatformMemberInfo) {
-	if platformType == PlatformTypeChaosWar || len(members) <= 1 {
+	if platformType == PlatformTypeChaosWar || platformType == PlatformTypeEachBirth || len(members) <= 1 {
 		return members, nil
 	}
 	if platformType == PlatformTypeArena {
@@ -476,6 +514,16 @@ func (s *Server) centralCreateMatchInstance(key crossRegKey, teams []*crossRegTe
 			WorldType:    instWorldTypeChaosWar,
 			TID:          key.TID,
 			CreatorID:    cid,
+			RoleList:     toInstanceRoles(side1),
+		}
+	case PlatformTypeEachBirth:
+		loginType = loginTypeEachBirth
+		req = uproto.InstanceCreateReq{
+			From:         1,
+			PlatformType: PlatformTypeEachBirth,
+			WorldType:    instWorldTypeEachBirth,
+			TID:          key.TID,
+			CreatorID:    cm.nextBirthID.Add(1),
 			RoleList:     toInstanceRoles(side1),
 		}
 	default:
@@ -722,7 +770,7 @@ func (s *Server) centralOnInstanceClosed(instID uint32) {
 			s.teams.SetTeamType(match.TeamID2, 0)
 		}
 	}
-	if (match.PlatformType == PlatformTypeTeam || match.PlatformType == PlatformTypeBattle || match.PlatformType == PlatformTypeChaosWar) && s.cross != nil {
+	if match.PlatformType != PlatformTypeArena && s.cross != nil {
 		for rid, rt := range match.Roles {
 			if _, ok := s.roles.GetOnline(rid); ok {
 				s.cross.InitiateChangeCS(rid, 2, match.PlatformType, rt.SrcClusterID)

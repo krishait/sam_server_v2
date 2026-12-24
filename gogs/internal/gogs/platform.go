@@ -91,7 +91,7 @@ func (s *Server) platformHosts() []uproto.InstanceOpenInfo {
 	for _, t := range s.teamDungeons() {
 		out = append(out, uproto.InstanceOpenInfo{TID: t.id, WorldTID: t.mapTid, InstanceType: t.typ, Mode: t.mode, ResumeOnRelogin: uint8(b2i(t.resume))})
 	}
-	for _, t := range slices.Concat(s.battleTempls(), s.arenaTempls(), s.chaosTempls()) { // battle.go, arena.go, chaos.go: nobody comes back into one
+	for _, t := range slices.Concat(s.battleTempls(), s.arenaTempls(), s.chaosTempls(), s.birthTempls()) { // battle.go, arena.go, chaos.go, birth.go: no way back after a new login
 		out = append(out, uproto.InstanceOpenInfo{TID: t.id, WorldTID: t.mapTid, InstanceType: t.typ, Mode: t.mode})
 	}
 	return out
@@ -101,7 +101,7 @@ func (s *Server) platformHosts() []uproto.InstanceOpenInfo {
 func (s *Server) platformHas(platform, tid int32) bool {
 	t := s.instTemplOf(tid)
 	return platform == platformTeam || platform == platformBattle && s.battleCfgOf(t) != nil || platform == platformArena && t.isArena() ||
-		platform == platformChaos && s.chaosCfgOf(t) != nil
+		platform == platformChaos && s.chaosCfgOf(t) != nil || platform == platformBirth && s.birthCfgOf(t) != nil
 }
 
 // platformJudge is InstanceTemplateManager::PlatformRegisterJudge.

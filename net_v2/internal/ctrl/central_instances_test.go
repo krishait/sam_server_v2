@@ -3,6 +3,7 @@ package ctrl
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -288,6 +289,64 @@ func TestCentralArenaAndChaosWarFlows(t *testing.T) {
 	_ = completeCrossLoginReturnsError(t, home, cross, []byte("ch2"), c2, 9702, 7702, PlatformTypeChaosWar, 28)
 }
 
+// TestCentralTransformBattleFlow: registration on the home cluster, the copy
+// for all in one list (world type 10), the login (type 29) and the way home.
+func TestCentralTransformBattleFlow(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	cross.ctrl.cfg.EachBirthMemberCount = 2
+	home := startDualClusterStack(t, 2, false, cross.ctrl.centralHub.Addr().String())
+	waitUntil(t, "connected", func() bool {
+		return home.ctrl.CanCross() && len(cross.ctrl.centralHub.ConnectedClusterIDs()) == 1
+	})
+	roles := []int64{730001, 730002}
+	for i, r := range roles {
+		acc := []byte(fmt.Sprintf("tb%d", i+1))
+		seedCrossTestPlayer(t, home.st, acc, r, fmt.Sprintf("Birth%d", i+1), 2)
+		loginTestPlayer(t, home, acc, r, uint32(9801+i), nil, nil)
+	}
+	done := make(chan uproto.InstanceCreateReq, 1)
+	go func() { done <- waitInstanceCreateRPC(t, cross.line, 7801) }()
+	for i, r := range roles {
+		_ = home.gate.pc.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{
+			Roleid: r, PlatformType: PlatformTypeEachBirth, TID: 13807, UclientSid: uint32(9801 + i),
+		})
+		judge := waitProtoMatching(t, home.line, uproto.TypeGPlatformRegisterJudge, func(b []byte) bool {
+			var j uproto.GPlatformRegisterJudge
+			return decodeProto(b, &j) == nil && j.Roleid == r && j.PlatformType == PlatformTypeEachBirth
+		})
+		var j uproto.GPlatformRegisterJudge
+		_ = decodeProto(judge.payload, &j)
+		_ = home.line.pc.SendProto(uproto.TypeGPlatformRegisterJudgeRe, &uproto.GPlatformRegisterJudgeRe{
+			Roleid: r, RegID: j.RegID, PlatformType: j.PlatformType, TID: j.TID,
+		})
+		_ = waitProtoMatching(t, home.gate, uproto.TypePlatformRegisterRe, func(b []byte) bool {
+			var re uproto.PlatformRegisterRe
+			return decodeProto(b, &re) == nil && re.Roleid == r && re.PlatformType == PlatformTypeEachBirth && re.Retcode == 0 && re.PoolID == 1
+		})
+	}
+	req := <-done
+	if req.From != 1 || req.PlatformType != PlatformTypeEachBirth || req.WorldType != instWorldTypeEachBirth || req.TID != 13807 ||
+		len(req.RoleList) != 2 || len(req.RoleList2) != 0 || req.TeamID != 0 {
+		t.Fatalf("InstanceCreateReq = %+v", req)
+	}
+	for _, r := range roles {
+		_ = waitProtoMatching(t, home.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+			var c uproto.PlayerChangeCS
+			return decodeProto(b, &c) == nil && c.Roleid == r && c.PlatformType == PlatformTypeEachBirth
+		})
+	}
+	login := completeCrossLogin(t, home, cross, []byte("tb1"), roles[0], 9801, 7801, PlatformTypeEachBirth)
+	if login.LoginType != loginTypeEachBirth || login.WorldTid != 7801 {
+		t.Fatalf("PlayerLogin = %+v", login)
+	}
+	_ = cross.line.pc.SendProto(uproto.TypeInstanceDestroy, &uproto.InstanceDestroy{InstanceID: 7801})
+	_ = waitProtoMatching(t, cross.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+		var c uproto.PlayerChangeCS
+		return decodeProto(b, &c) == nil && c.Roleid == roles[0] && c.Flag == 2 && c.PlatformType == PlatformTypeEachBirth
+	})
+	_ = completeCrossLoginReturnsError(t, home, cross, []byte("tb2"), roles[1], 9802, 7802, PlatformTypeEachBirth, 28)
+}
+
 func completeCrossLoginReturnsError(t *testing.T, home, cross *dualStack, aid []byte, roleID int64, homeUSID, crossUSID uint32, platformType, wantResult int32) uproto.PlayerLoginRe {
 	t.Helper()
 	_ = home.line.pc.SendProto(uproto.TypePlayerChangeCSRe, &uproto.PlayerChangeCSRe{
@@ -545,8 +604,22 @@ func TestCentralTemplatesRealData(t *testing.T) {
 	if _, ok := bMap[6779]; !ok {
 		t.Fatalf("expected battle tid 6779 in %v", bMap)
 	}
-	if s, ok := bMap[13807]; !ok || len(s.OpenSlots) == 0 {
-		t.Fatalf("expected battle 13807 open slots, got %+v ok=%v", s, ok)
+	if _, ok := bMap[13807]; ok {
+		t.Fatal("13807 is no battlefield") // BattleManager takes type 7 only
+	}
+	_, birth := cm.eachBirthTemplates()
+	if s, ok := birth[13807]; !ok || len(s.OpenSlots) != 1 || s.Max != 10 || cm.eachBirthMax() != 10 {
+		t.Fatalf("transformation battle 13807: %+v ok=%v", s, ok)
+	}
+	m := &PlatformManager{srv: srv}
+	for _, c := range []struct {
+		typ, hour, want int32
+	}{{PlatformTypeEachBirth, 19, 0}, {PlatformTypeEachBirth, 18, errArenaNotOpen}, {PlatformTypeEachBirth, 20, errArenaNotOpen},
+		{PlatformTypeBattle, 19, errPlatformNoInstance}} {
+		cm.nowFn = func() time.Time { return time.Date(2026, 12, 24, int(c.hour), 30, 0, 0, time.Local) }
+		if got := m.checkCentralRegisterTemplate(c.typ, 13807); got != c.want {
+			t.Fatalf("register type %d at %d:30 = %d, want %d", c.typ, c.hour, got, c.want)
+		}
 	}
 	if _, ok := cMap[7250]; !ok {
 		t.Fatalf("expected chaos tid 7250 in %v", cMap)

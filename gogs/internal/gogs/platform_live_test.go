@@ -250,7 +250,7 @@ func TestPlatformCross(t *testing.T) {
 	waitFor(t, "self_info", func() bool { return s.Snapshot().Self.Known })
 	time.Sleep(time.Second)
 
-	// the special battle is not there: refused, not left without an answer
+	// the transformation battle is no battlefield: refused, not left without an answer
 	register := func(typ, tid, want int32) {
 		t.Helper()
 		if err := b.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{Roleid: role, PlatformType: typ, TID: tid}); err != nil {

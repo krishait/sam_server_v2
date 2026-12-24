@@ -79,6 +79,9 @@ func (f *battleField) loginType() uint8 {
 	if f.chaos != nil {
 		return loginChaos
 	}
+	if f.birth != nil {
+		return loginBirth
+	}
 	return loginBattle
 }
 

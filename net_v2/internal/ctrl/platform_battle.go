@@ -8,14 +8,16 @@ import (
 )
 
 // platform_battle.go (2026-12-07): battlefield (platform type 2,
-// BattleManager) and chaos war (type 3, ChaosWarManager : BattleManager) on a
-// source cluster, ported from the original ctrl.
+// BattleManager), chaos war (type 3, ChaosWarManager : BattleManager) and the
+// transformation battle (type 5, EachBirthManager : BattleManager) on a source
+// cluster, ported from the original ctrl.
 //
 // The match itself runs on the central server (the original C++ cross
 // ctrl). A source ctrl only judges and forwards:
 //   PlatformRegister (client) -> CanCross, else PlatformRegister_Re 0x98;
 //     ChooseInstance: pool = level bracket 1..6 (level < 25,40,50,60,70,200),
-//     battle tids 9103 / 13807 always pool 1. The random flag is ignored:
+//     battle tids 9103 / 13807 and every tid of type 5 always pool 1. The
+//     random flag is ignored:
 //     BattleManager::OnRandRegisterGSJudgeRe is empty, PlayerRegister always
 //     sends GPlatformRegisterJudge for the tid.
 //   GPlatformRegisterJudge_Re ok -> PlatformRegister{roleid, type, tid, pool,
@@ -36,12 +38,17 @@ var battleLevelBrackets = [7]uint8{20, 25, 40, 50, 60, 70, 200} // 0x994060 / 0x
 const errPlatformCannotCross = 0x98
 
 func isCrossRegisterPlatform(t int32) bool {
-	return t == PlatformTypeArena || t == PlatformTypeBattle || t == PlatformTypeChaosWar // arena: platform_arena.go
+	switch t {
+	case PlatformTypeArena, PlatformTypeBattle, PlatformTypeChaosWar, PlatformTypeEachBirth: // arena: platform_arena.go
+		return true
+	}
+	return false
 }
 
-// battlePool is BattleManager::ChooseInstance / ChaosWarManager::ChooseInstance.
+// battlePool is ChooseInstance of BattleManager, ChaosWarManager and
+// EachBirthManager.
 func battlePool(platformType, tid int32, level uint8) int32 {
-	if platformType == PlatformTypeBattle && (tid == 9103 || tid == 13807) {
+	if platformType == PlatformTypeEachBirth || platformType == PlatformTypeBattle && (tid == 9103 || tid == 13807) {
 		return 1
 	}
 	for i := 1; i <= 6; i++ {

@@ -878,6 +878,8 @@ func (s *Server) instWorldStatus(p *Player, key int32) (map[string]any, bool) {
 			typ, left = arenaWorldType, f.arenaLeft(inst.t)
 		} else if f.chaos != nil {
 			typ, left = chaosWorldType, f.arenaLeft(inst.t)
+		} else if f.birth != nil {
+			typ, left = birthWorldType, f.arenaLeft(inst.t)
 		} else if f.status == battleOpen {
 			left = f.timeout
 		}

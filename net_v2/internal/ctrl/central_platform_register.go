@@ -8,8 +8,9 @@ import (
 )
 
 // central_platform_register.go (2026-12-08): the central branch of
-// ArenaManager / BattleManager / ChaosWarManager::PlayerRegister (platform
-// types 1 arena 3v3, 2 battlefield, 3 chaos war) for a Go ctrl running as the
+// ArenaManager / BattleManager / ChaosWarManager / EachBirthManager::PlayerRegister
+// (platform types 1 arena 3v3, 2 battlefield, 3 chaos war, 5 transformation
+// battle) for a Go ctrl running as the
 // central server (centralcs = 1). Before this the Go central dropped the
 // PlatformRegister that source ctrls send for these types (only the C++
 // central handled them).
@@ -44,6 +45,7 @@ const (
 	crossRegArenaSide         = 3
 	crossRegDefaultBattleSide = 10
 	crossRegDefaultChaosSize  = 10
+	crossRegDefaultBirthSize  = 10 // max_team_members of 13807
 )
 
 type crossRegKey struct {
@@ -116,6 +118,12 @@ func (m *PlatformManager) crossRegMatchSize(platformType int32) int {
 			n = crossRegDefaultBattleSide
 		}
 		return 2 * n
+	case PlatformTypeEachBirth: // EachBirthManager::Init
+		most := m.srv.centralInstMgr().eachBirthMax()
+		if n := m.srv.cfg.EachBirthMemberCount; n > 0 && n <= most {
+			return n
+		}
+		return most
 	default:
 		n := m.srv.cfg.ChaosWarMemberCount
 		if n <= 0 {
@@ -261,9 +269,9 @@ func (m *PlatformManager) crossRegTryMatch(key crossRegKey) {
 		delete(m.creg.roles, mem.Roleid)
 	}
 
-	// Original BattleInstance / ChaosWarInstance do NOT use PlatformTeamInvite:
+	// Original BattleInstance / ChaosWarInstance / EachBirthInstance do NOT use PlatformTeamInvite:
 	// they call WaitTeamSuccess(NULL) immediately -> DeQueueNotify + InstanceCreate -> ChangeCS.
-	if key.PlatformType == PlatformTypeBattle || key.PlatformType == PlatformTypeChaosWar {
+	if key.PlatformType != PlatformTypeArena {
 		m.mu.Unlock()
 		log.Printf("ctrl[central-platform] match direct type=%d tid=%d pool=%d teams=%d members=%d",
 			key.PlatformType, key.TID, key.PoolID, len(picked), len(all))

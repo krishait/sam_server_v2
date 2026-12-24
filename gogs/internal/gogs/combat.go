@@ -434,7 +434,7 @@ func (s *Server) resurrectPay(p *Player, deaths int32) (float32, bool) {
 	if s.instNoRevive(p.RoleID) { // tower and maze: the run is over
 		return refuse(3)
 	}
-	if _, f := s.battleOf(p.RoleID); f != nil { // IsPVPWorld
+	if _, f := s.battleOf(p.RoleID); f != nil && f.birth == nil { // IsPVPWorld
 		return refuse(3)
 	}
 	l := s.combat.revives

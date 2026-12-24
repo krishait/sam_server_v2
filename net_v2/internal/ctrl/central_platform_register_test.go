@@ -311,8 +311,16 @@ func TestCentralRegisterChecks(t *testing.T) {
 	if m.crossRegMatchSize(PlatformTypeArena) != 6 || m.crossRegMatchSize(PlatformTypeBattle) != 20 || m.crossRegMatchSize(PlatformTypeChaosWar) != 10 {
 		t.Fatal("default match sizes")
 	}
-	m.srv.cfg.BattleMemberCount, m.srv.cfg.ChaosWarMemberCount = 15, 30
-	if m.crossRegMatchSize(PlatformTypeBattle) != 30 || m.crossRegMatchSize(PlatformTypeChaosWar) != 30 {
+	if n := m.crossRegMatchSize(PlatformTypeEachBirth); n != 10 {
+		t.Fatalf("default size of the transformation battle %d", n)
+	}
+	m.srv.cfg.BattleMemberCount, m.srv.cfg.ChaosWarMemberCount, m.srv.cfg.EachBirthMemberCount = 15, 30, 2
+	if m.crossRegMatchSize(PlatformTypeBattle) != 30 || m.crossRegMatchSize(PlatformTypeChaosWar) != 30 ||
+		m.crossRegMatchSize(PlatformTypeEachBirth) != 2 {
 		t.Fatal("configured match sizes")
+	}
+	m.srv.cfg.EachBirthMemberCount = 11 // more than max_team_members: not used
+	if n := m.crossRegMatchSize(PlatformTypeEachBirth); n != 10 {
+		t.Fatalf("too large size of the transformation battle: %d", n)
 	}
 }

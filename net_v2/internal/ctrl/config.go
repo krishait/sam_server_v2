@@ -23,10 +23,10 @@ type Config struct {
 	DebugMode    bool
 	FuncMask     int64
 
-	CtrlListen        string
-	LineListen        string
-	DBAddr            string
-	QueryAddr         string
+	CtrlListen               string
+	LineListen               string
+	DBAddr                   string
+	QueryAddr                string
 	BillingAddr              string
 	HestiaAddr               string
 	CentralCtrlListen        string
@@ -61,15 +61,17 @@ type Config struct {
 	FakeMaxPlayerNum int32
 
 	// [TeamPlatform] battle_member_count (players per battlefield side),
-	// chaos_war_member_count and arena_member_count (per side, not in the
-	// original: there always 3), used by a central ctrl to match
+	// chaos_war_member_count, each_birth_member_count (the transformation
+	// battle) and arena_member_count (per side, not in the original: there
+	// always 3), used by a central ctrl to match
 	// (central_platform_register.go).
-	BattleMemberCount   int
-	ChaosWarMemberCount int
-	ArenaMemberCount    int
-	// ArenaAlwaysOpen: the arena takes registrations outside of its hours. Only
-	// for automatic tests, there is no key for it (gs sells the ticket in the
-	// hours only).
+	BattleMemberCount    int
+	ChaosWarMemberCount  int
+	EachBirthMemberCount int
+	ArenaMemberCount     int
+	// ArenaAlwaysOpen: the arena and the battles take registrations outside of
+	// their hours. Only for automatic tests, there is no key for it (gs sells the
+	// ticket of the arena in the hours only).
 	ArenaAlwaysOpen bool
 
 	// [AntiCheat] automatic same-IP account trade ban (forbid_trade_auto.go),
@@ -175,6 +177,7 @@ func LoadConfig(path string) (Config, error) {
 	if tp, ok := sections["TeamPlatform"]; ok { // central_platform_register.go
 		cfg.BattleMemberCount = parseIntDef(tp["battle_member_count"], 0)
 		cfg.ChaosWarMemberCount = parseIntDef(tp["chaos_war_member_count"], 0)
+		cfg.EachBirthMemberCount = parseIntDef(tp["each_birth_member_count"], 0)
 		cfg.ArenaMemberCount = parseIntDef(tp["arena_member_count"], 0)
 	}
 	if ac, ok := sections["AntiCheat"]; ok { // forbid_trade_auto.go

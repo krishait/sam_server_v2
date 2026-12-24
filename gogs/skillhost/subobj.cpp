@@ -69,7 +69,7 @@ struct SubobjTmpl {
   bool circle_ccw = false;     // raw +0x44 != 0 means counter-clockwise in gs Init()
 
   float collide_radius = 0.f;
-  int collide_trigger_type = 0;     // bitmask: 1=friend, 2=enemy, 8=owner, 16=cur_target
+  int collide_trigger_type = 0;     // bitmask: 1=enemy, 2=friend, 8=owner, 16=cur_target
   int collide_interval_ticks = 0;
 
   uint64_t timer_init_delay_ticks = 0;
@@ -209,13 +209,15 @@ static bool isTargetEnemy(const SubObj* s, ActiveImpl* t) {
 
 static bool isTargetFriend(const SubObj* s, ActiveImpl* t) {
   if (!t || t->subobj || t->dead) return false;
-  return t->id.id != s->act.subOwner.id && isFriend(const_cast<ActiveImpl*>(&s->act), t);
+  if (t->id.id == s->act.subOwner.id) return !t->sided || t->mobHit;  // the owner is his own friend
+  return isFriend(const_cast<ActiveImpl*>(&s->act), t);
 }
 
+// SubObjectImpl::CheckCanTrigger
 static bool checkCanTrigger(const SubObj* s, ActiveImpl* t) {
   int mask = s->tmpl->collide_trigger_type;
-  if ((mask & 2) && isTargetEnemy(s, t)) return true;
-  if ((mask & 1) && t->id.id != s->act.subOwner.id && isTargetFriend(s, t)) return true;
+  if ((mask & 2) && isTargetFriend(s, t)) return true;
+  if ((mask & 1) && t->id.id != s->act.subOwner.id && isTargetEnemy(s, t)) return true;
   if ((mask & 8) && t->id.id == s->act.subOwner.id) return true;
   if ((mask & 16) && t->id.id == s->atkMsg.target.id) return true;
   return false;
@@ -317,7 +319,7 @@ static void triggerSubObj(SubObj* s, int trigType, const XID& target, const Vect
   } else {
     s->atkMsg.subobj_pid = (uint16_t)pid;
     if (s->returning) s->atkMsg.attack_stage = 1;
-    else if (s->moveType == 2) s->atkMsg.attack_stage = 2;
+    else if (s->moveType == 1) s->atkMsg.attack_stage = 2;
     else s->atkMsg.attack_stage = 0;
     std::vector<XID> hits = s->act.skill.TriggerSubobj(oi, s->atkMsg, target, pos, s->hitExclude);
     updateHitMap(s, hits);

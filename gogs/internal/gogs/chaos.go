@@ -287,6 +287,10 @@ func (s *Server) chaosFell(p *Player, inst *instWorld, killer int64, lost bool) 
 // (ChaosWarPlayerImpl::OnDisconnect). Before the role is saved.
 func (s *Server) chaosLost(p *Player) {
 	inst, f := s.battleOf(p.RoleID)
+	if f != nil && f.birth != nil {
+		s.birthLost(p, inst) // birth.go
+		return
+	}
 	if f == nil || f.chaos == nil {
 		return
 	}

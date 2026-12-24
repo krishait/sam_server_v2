@@ -551,9 +551,14 @@ static unsigned sideOf(ActiveImpl* a) {
 }
 bool isFriend(ActiveImpl* att, ActiveImpl* t) {
   if (t->subobj || t == att) return false;
-  if (side_on(playerOf(att)) || side_on(playerOf(t)))
-    return !strangers(att, t) && sideOf(att) == sideOf(t) && !isEnemy(att, t);  // in the chaos war all have one side and are enemies
-  return playerSide(att) == playerSide(t) && !strangers(att, t) && !isEnemy(att, t);
+  if (t->sided && !t->mobHit) return false;  // NPCImpl::GetAttackRule bits 0, 1: nobody's friend
+  if (strangers(att, t) || isEnemy(att, t)) return false;  // in the chaos war all have one side and are enemies
+  if (!playerSide(att) && playerSide(t)) {  // a monster that has nothing against the players: its balls and flags are for them
+    ActiveImpl* mon = att->subobj ? findID(att->subOwner.id) : att;
+    return mon && mon->sided && !t->unhittable && !(mon->enemies & side_faction(playerOf(t)));
+  }
+  if (side_on(playerOf(att)) || side_on(playerOf(t))) return sideOf(att) == sideOf(t);
+  return playerSide(att) == playerSide(t);
 }
 // teammates: players of the same team (gs PlayerImpl::IsMember)
 static inline bool isTeammate(const ActiveImpl* a, const ActiveImpl* t) {
@@ -2081,6 +2086,11 @@ static void handle(uint8_t op, In& in) {
       ActiveImpl* ta = t == id ? a : findID(t);
       Out o;
       o.i64(id).i32(skill);
+      // SkillTask2::Execute, NPCSkillSession::StartSession: a skill that needs no
+      // target is cast where the monster stands, whatever the target was (some
+      // scripts pass their own template there).
+      bool anywhere = skill > 0 && skill <= 0xffff && UESKILL::SkillInterface::GetSkillSelectType((uint16_t)skill) == 4;
+      if (anywhere && (!ta || ta->dead)) ta = a;
       if (a->dead || !ta || ta->dead || skill <= 0 || skill > 0xffff) {
         o.i32(-3).f32(0);
         sendFrame(0x8A, o);
@@ -2090,7 +2100,7 @@ static void handle(uint8_t op, In& in) {
       ObjectInterface oi(a);
       // ActiveImpl::NPCSkillRange: NpcCastRange + both bodies (SkillTask2 chases until then)
       float range = a->skill.NpcCastRange((uint16_t)skill, oi, level) + a->body + (ta != a ? ta->body : 0);
-      if (ta != a) {
+      if (ta != a && !anywhere) {
         float dx = ta->pos.x - a->pos.x, dy = ta->pos.y - a->pos.y, dz = ta->pos.z - a->pos.z;
         if (dx * dx + dy * dy + dz * dz > range * range) {
           o.i32(-2).f32(range);

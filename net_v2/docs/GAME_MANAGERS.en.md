@@ -31,13 +31,13 @@ DB fixes (`handler`): `tower` table key = `difficulty<<16 + floor` (matching `ga
 | Homes: config | `ctrl/home_instance.go` | `HOME_CONFIG` by `house_id` (houses `> 19` use entry `-1`): in `GHouseInfoGet_Re`, `Tid` = config entry ID, `HouseType` = `landmark_type`; missing config → `485`. Without `data_base.bytes`, keeps legacy behavior |
 | Homes: entry/exit | `ctrl/home_instance.go` | `CommonCommand` 7 (`EnterHome`: access for owner / spouse / friends / guild / team / everyone via `access` bits, denial → `CC 7` back; instance `tid 9608` `from 3`, world type `7` on the opening line; entry `PlayerChangeLine` reason `25`), 8 (pre-close), 9 (close → `CC 6` with flag `1/0`), `InstanceDestroy` cleans up instance |
 
-## Central server: 3v3 arena, battlefield, chaos war, and camp instances (2026-12-13)
+## Central server: 3v3 arena, battlefield, chaos war, transformation battle, and camp instances (2026-12-13)
 
 `ctrl/central_platform_register.go`, `ctrl/central_instances.go`, `ctrl/central_camp_instance.go`. Go `ctrl` in `centralcs` mode now supports the full central queue and instance lifecycle (matching original `ArenaManager` / `BattleManager` / `ChaosWarManager` / `CampInstanceManager`):
 
-- registration & templates (`DYNAMIC_INSTANCE_CONFIG` types `7`/`8` and `tid 13807`, `BaseDataTm::JudgeTimeDate` modes `0..4`): checks opening hours (`390`), pool bounds (`116`), duplicate registration (`118`), weekdays (`125`), and queue capacity (`119`); falls back cleanly in tests when `data_base.bytes` or `ARENA_CONFIG` is absent;
-- matching & instance creation: once all players accept, central creates the instance on a local `gs` via `InstanceCreate` RPC (`From=1`, `WorldType` `4` arena 3v3 / `5` battlefield / `6` chaos war) before issuing `ChangeCS(flag=1)` and assigning platform teams; returns players home (`ChangeCS(flag=2)`) on `InstanceDestroy` / `InstanceStatusSync(0)` or line disconnect;
-- central login routing (`PlayerLogin` for `Flag 1/3`): sets `LoginType` (`6` arena with auto team join via `CentralTeamID`, `12` battlefield, `23` chaos war, `28` camp), `WorldTid = instID`, `LineID = instLine`, or `Result = 28` if the assigned instance already closed;
+- registration & templates (`DYNAMIC_INSTANCE_CONFIG` types `7`/`8`/`13`, `BaseDataTm::JudgeTimeDate` modes `0..4`): checks opening hours (`390`), pool bounds (`116`), duplicate registration (`118`), weekdays (`125`), and queue capacity (`119`); falls back cleanly in tests when `data_base.bytes` or `ARENA_CONFIG` is absent;
+- matching & instance creation: once all players accept, central creates the instance on a local `gs` via `InstanceCreate` RPC (`From=1`, `WorldType` `4` arena 3v3 / `5` battlefield / `6` chaos war / `10` transformation battle) before issuing `ChangeCS(flag=1)` and assigning platform teams; returns players home (`ChangeCS(flag=2)`) on `InstanceDestroy` / `InstanceStatusSync(0)` or line disconnect;
+- central login routing (`PlayerLogin` for `Flag 1/3`): sets `LoginType` (`6` arena with auto team join via `CentralTeamID`, `12` battlefield, `23` chaos war, `29` transformation battle, `28` camp), `WorldTid = instID`, `LineID = instLine`, or `Result = 28` if the assigned instance already closed;
 - cross-server camp (`CampInstanceManager` in `ctrl/central_camp_instance.go`): `CAMP_BATTLE_CONFIG`, `IsOpenTime` (`538`), duplicate enter (`541`), layer split at `level > 69`, fight-value ratio & player cap (`IsLimit`), `InstanceCreate` (`From=4, PlatformType=10, WorldType=9, TID=10604` with `DataWrapper` `Param`), fixed double-`ChangeCS` in `HandlePlayerEnterCamp`, return home on `NotifyCampStatus(2)`, and load-balance cleanup (`DecLoadBalanceInfo`) on logout / `InstanceLeave` / line disconnect.
 
 ```
@@ -45,9 +45,10 @@ DB fixes (`handler`): `tower` table key = `difficulty<<16 + floor` (matching `ga
 battle_member_count = 10
 arena_member_count = 3
 chaos_war_member_count = 10
+each_birth_member_count = 10
 ```
 
-Defaults to `10`, `3` and `10` if omitted. `arena_member_count` is the number of players per arena side; the original has no such key (always 3), a smaller number is only for a test with few players. Production battle server remains C++.
+Defaults to `10`, `3`, `10` and `10` if omitted. `each_birth_member_count` is the transformation battle (platform 5, template 13807, 2026-12-24), at most `max_team_members` of the template. `arena_member_count` is the number of players per arena side; the original has no such key (always 3), a smaller number is only for a test with few players. Production battle server remains C++.
 
 **Arena 3v3 matching** (`ctrl/central_arena_match.go`, 2026-12-24, as `ArenaInstance`). A player's score depends on the level and the wins and losses of the week (97..384); every score has a queue of its own. Who waits gets into wider and wider queues and stays in the narrow ones:
 

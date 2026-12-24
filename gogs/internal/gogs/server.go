@@ -393,7 +393,7 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	if m.LoginType == 0 {
 		s.platformForget(m.Roleid) // platform.go: a new login is in no queue
 	}
-	if m.LoginType == instLoginType || m.LoginType == loginLadder || instResumeLogin(m.LoginType) || instPlatformLogin(m.LoginType) || m.LoginType == loginBattle || m.LoginType == loginChaos { // instance.go: the world is an instance id
+	if m.LoginType == instLoginType || m.LoginType == loginLadder || instResumeLogin(m.LoginType) || instPlatformLogin(m.LoginType) || m.LoginType == loginBattle || m.LoginType == loginChaos || m.LoginType == loginBirth { // instance.go: the world is an instance id
 		if s.instLogin(p, uint32(m.WorldTid), m.LoginType, m.TeamID) {
 			from = "instance"
 		} else {
@@ -433,7 +433,7 @@ func (s *Server) leave(roleID int64) {
 	}
 	s.npcs.forget(roleID)
 	s.ladderOut(p) // ladder.go: before the role is saved
-	s.chaosLost(p) // chaos.go
+	s.chaosLost(p) // chaos.go, birth.go
 	s.mazeOut(p)   // maze.go: needs the HP
 	s.combatLeave(roleID)
 	if s.cfg.SaveRoles {
