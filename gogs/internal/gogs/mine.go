@@ -191,6 +191,8 @@ type mineState struct {
 	tmpls   map[uint32]mineTmpl
 	gathers map[int64]*gathering
 	chaos   map[int64]map[uint32]int32 // chaosElement: taken by a player
+
+	chaosMines map[uint32]uint32 // chaos.go: element -> its mine
 }
 
 func (s *Server) mineSt() *mineState {
@@ -767,7 +769,7 @@ func (s *Server) mineUsed(m *matter, more bool) {
 }
 
 // chaosElement: a CHAOS_ELEMENT_CONFIG {.., @8 skill, @16 how often} of the
-// chaos maze gives its skill to who takes it.
+// chaos war or the chaos maze gives its skill to who takes it.
 func (s *Server) chaosElement(p *Player, id uint32) {
 	if id == 0 || s.npcs == nil || s.npcs.elems == nil {
 		return

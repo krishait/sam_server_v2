@@ -2,7 +2,8 @@
 // (2026-12-24): BattlePlayerImpl::PlayerEnterWorld gives the player the faction
 // of its side (0x10 / 0x20) and GetFactionEnemy of it instead of the PK rules
 // (IsScenePVPEnable, AttackerEnterPVPIgnoreInvader): no invader mark, no PK
-// value. The world and the score are in gogs (battle.go).
+// value. The world and the score are in gogs (battle.go). In the chaos war all
+// players have one side that is its own enemy (chaos.go).
 #include "side.h"
 
 namespace {

@@ -76,6 +76,9 @@ func (f *battleField) loginType() uint8 {
 	if f.arena {
 		return loginPlatformCross
 	}
+	if f.chaos != nil {
+		return loginChaos
+	}
 	return loginBattle
 }
 

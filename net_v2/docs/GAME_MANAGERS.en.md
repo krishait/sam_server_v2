@@ -59,6 +59,8 @@ Both sides must have reached the wider queue. Before, only players with the same
 
 **Arena awards** (`ctrl/arena_award.go`, 2026-12-24, as `ArenaManager::OnSavePlayerData`, `SendAwardMail`; own server only). When a player is back from the arena and saved: with 5 wins or 3 losses of the day the mail goes out at once, else at `award_time` (23:00 in the data) for the wins so far. Mail 4594 with the number of wins as the title; items from `ARENA_CONFIG` for 0..5 wins, separate tables for the gold and the crystal ticket. The mails waiting for 23:00 are kept in memory, as in the original: a restart of ctrl before that loses them. There is no weekly mail to the best: the original takes it from the "best result" fields, which gs never fills, so nobody gets it there either.
 
+**Lost connection on the cross server** (`ctrl/central_cross.go`, 2026-12-24). The data of the player goes home only after the cross line has saved it (`PlayerOfflineRe`, waits 20 s at most); `KickoutRemoteAccountRe` comes after that too. Before, ctrl took the data at once, and everything won since the last save was lost. This is for all that goes through the cross server: dungeons with group search, battlefields, the arena, the chaos war.
+
 ## Home system, part 1 (2026-12-07): house economy
 
 DB (`handler/home_rpc.go`, `handler/home.go`) + `ctrl` (`ctrl/home_manager.go`, `ctrl/home_templ.go`).

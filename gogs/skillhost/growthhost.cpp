@@ -725,6 +725,10 @@ void beat(void* imp) {
 //      ranked arena (PlayerPVPLadder::AcceptChallengeAward)
 //   17 {}: a try of it used, 18 {}: may the player go there (0 or the error),
 //   19 {}: pvpladder_challenge_data
+//   20 {i32 chaos war, i32 instance, i32 item, i32 n, i32 item 2, i32 n 2}: the
+//      award of the chaos war (ChaosWarPlayerImpl::DoChaosWarAward); the result
+//      is how many of the first item the limit of the day let through
+//   21 {i32 chaos war}: how many are left for today
 void lookAt(Gamer& g, bool all) {
   struct Buf {
     alignas(16) char w[256] = {};
@@ -807,6 +811,25 @@ int32_t runCall(Gamer& g, In in) {
       for (Packet& p : g_out)
         if (p.data.size() == 19 && at<uint16_t>(p.data.data(), 0) == kChallengeAward) memset(&p.data[11], 0, 4);
     return 0;
+  }
+  if (which == 20 || which == 21) {
+    void* sacrifice = sym<void* (*)(void*)>("_ZN10PlayerImpl9SacrificeEv")(g.imp);
+    int war = in.get<int32_t>();
+    if (which == 21) return in.bad ? -1 : sym<int (*)(void*, int)>("_ZN15PlayerSacrifice24GetRemainChaosWarItemNumEi")(sacrifice, war);
+    int inst = in.get<int32_t>(), item = in.get<int32_t>(), n = in.get<int32_t>(), item2 = in.get<int32_t>(), n2 = in.get<int32_t>();
+    if (in.bad) return -1;
+    struct { int type; long param, x; } why{0x17, inst, 0};  // change_reason
+    auto give = [&](int tid, int num) {
+      sym<int (*)(void*, int, int, bool, int, int, const void*, int, int*, int*)>("_ZN10PlayerImpl11DeliverItemEiibiiRK13change_reasoniPiS3_")(
+          g.imp, tid, num, true, 0, 0x1b, &why, 0, nullptr, nullptr);
+    };
+    int got = 0;
+    if (item > 0 && n > 0) {
+      got = sym<int (*)(void*, void*, int, int)>("_ZN15PlayerSacrifice15IncChaosWarItemEP10PlayerImplii")(sacrifice, g.imp, war, n);
+      if (got > 0) give(item, got);
+    }
+    if (item2 > 0 && n2 > 0) give(item2, n2);
+    return got;
   }
   if (which == 1) {
     int secs = in.get<int32_t>();

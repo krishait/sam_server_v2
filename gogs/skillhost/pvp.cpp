@@ -96,7 +96,7 @@ void pvp_fill(ActiveImpl* a, AttackMSG& m) {
   WorldPK w = worldOf(a);
   m.force_attack = a->pk.force;
   if (!enabled(a)) m.force_attack = 0;
-  else m.attacker_mode |= 1;
+  if (enabled(a) || side_on(a)) m.attacker_mode |= 1;  // IsScenePVPEnable
   if (w.force) m.force_attack = w.force;
   if (noPunish(a)) m.attacker_mode |= 0x20;
   if (w.arena) m.attacker_mode |= 2;

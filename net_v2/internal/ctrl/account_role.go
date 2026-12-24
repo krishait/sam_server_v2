@@ -1554,7 +1554,7 @@ func (s *Server) finalizeRoleOfflineCore(online *OnlineRole, reason int32, markP
 	if s.cfg.CentralCS {
 		s.campInstDecRole(online.RoleID)
 		if s.cross != nil {
-			s.cross.OnCrossDisconnect(online.RoleID, aid)
+			s.cross.OnCrossDisconnect(online.RoleID, aid, true)
 		}
 	}
 	s.lines.AddPlayer(online.LineID, -1)
@@ -1566,6 +1566,9 @@ func (s *Server) finalizeRoleOfflineCore(online *OnlineRole, reason int32, markP
 			GateID:     online.GateID,
 			UclientSid: online.UclientSid,
 		})
+	}
+	if !sent && s.cross != nil {
+		s.cross.onLineSaved(online.RoleID)
 	}
 	if markPending && sent && len(aid) > 0 {
 		s.acct.MarkOfflinePending(aid, online.RoleID, online.LineID, defaultOfflineWaitTTL)
@@ -1709,7 +1712,7 @@ func (s *Server) handlePlayerLogoutFromLine(p *PeerConn, body []byte) {
 		if s.cfg.CentralCS {
 			s.campInstDecRole(msg.Roleid)
 			if s.cross != nil {
-				s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID)
+				s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID, false)
 			}
 		}
 		s.lines.AddPlayer(online.LineID, -1)
@@ -1783,7 +1786,7 @@ func (s *Server) handleDisconnectPlayerFromLine(p *PeerConn, body []byte) {
 		if s.cfg.CentralCS {
 			s.campInstDecRole(msg.Roleid)
 			if s.cross != nil {
-				s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID)
+				s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID, false)
 			}
 		}
 		s.lines.AddPlayer(online.LineID, -1)
@@ -1853,7 +1856,7 @@ func (s *Server) handlePlayerStatusSyncFromLine(p *PeerConn, body []byte) {
 				s.platform.OnPlayerLogout(msg.Roleid, online.AccountID)
 			}
 			if s.cfg.CentralCS && s.cross != nil {
-				s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID)
+				s.cross.OnCrossDisconnect(msg.Roleid, online.AccountID, false)
 			}
 			s.lines.AddPlayer(online.LineID, -1)
 			if len(online.AccountID) > 0 {
@@ -1883,6 +1886,9 @@ func (s *Server) handlePlayerOfflineRe(p *PeerConn, body []byte) {
 		fromLine = s.lines.LineIDForPeer(p)
 	}
 	cleared := s.acct.ClearOfflinePendingByRole(msg.Roleid, fromLine)
+	if s.cross != nil {
+		s.cross.onLineSaved(msg.Roleid)
+	}
 	log.Printf("ctrl[login] PlayerOfflineRe role=%d result=%d reason=%d line=%d cleared_pending=%v",
 		msg.Roleid, msg.Result, msg.Reason, fromLine, cleared)
 }

@@ -551,7 +551,8 @@ static unsigned sideOf(ActiveImpl* a) {
 }
 bool isFriend(ActiveImpl* att, ActiveImpl* t) {
   if (t->subobj || t == att) return false;
-  if (side_on(playerOf(att)) || side_on(playerOf(t))) return !strangers(att, t) && sideOf(att) == sideOf(t);
+  if (side_on(playerOf(att)) || side_on(playerOf(t)))
+    return !strangers(att, t) && sideOf(att) == sideOf(t) && !isEnemy(att, t);  // in the chaos war all have one side and are enemies
   return playerSide(att) == playerSide(t) && !strangers(att, t) && !isEnemy(att, t);
 }
 // teammates: players of the same team (gs PlayerImpl::IsMember)

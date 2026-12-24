@@ -140,6 +140,7 @@ type npcInstWorld struct {
 	entry     [3]float32
 	entryDir  uint8
 	hasEntry  bool
+	entries   []place // chaos.go: every born place
 	reborn    []rebornPos
 	ratio     mobRatio // damage, defense, HP, BP of its monsters (instance.go)
 

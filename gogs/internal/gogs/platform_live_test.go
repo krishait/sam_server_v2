@@ -250,7 +250,7 @@ func TestPlatformCross(t *testing.T) {
 	waitFor(t, "self_info", func() bool { return s.Snapshot().Self.Known })
 	time.Sleep(time.Second)
 
-	// the chaos war (type 3) is not there: refused, not left without an answer
+	// the special battle is not there: refused, not left without an answer
 	register := func(typ, tid, want int32) {
 		t.Helper()
 		if err := b.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{Roleid: role, PlatformType: typ, TID: tid}); err != nil {
@@ -260,7 +260,8 @@ func TestPlatformCross(t *testing.T) {
 			t.Fatalf("registration %d/%d: %+v", typ, tid, re)
 		}
 	}
-	register(3, 7250, errInstClosedTime)
+	register(platformBattle, 13807, errInstClosedTime)
+	register(platformChaos, 7250, errInstItem)
 	register(platformTeam, platformTestTid, 0)
 	inv := platformWaitFor(t, "the question", invites)
 	if err := b.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{Roleid: role, PlatformType: inv.PlatformType, TID: inv.TID,

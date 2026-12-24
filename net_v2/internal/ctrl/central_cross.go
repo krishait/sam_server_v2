@@ -412,6 +412,15 @@ type CrossManager struct {
 	pendingTransfers    map[int64]*PendingCrossTransfer
 	pendingIdentities   map[string]*RemoteIdentity
 	activeRemoteCluster map[int64]int32 // Cross-side: roleID -> home SrcClusterID
+	goingBack           map[int64]*crossGoingBack
+}
+
+// crossGoingBack is a role that lost its connection on the cross server: its
+// data goes home when the line has saved it.
+type crossGoingBack struct {
+	saved chan struct{} // the line answered PlayerOffline (or there is no line)
+	once  sync.Once
+	done  chan struct{} // the data went home
 }
 
 func newCrossManager(srv *Server) *CrossManager {
@@ -420,6 +429,7 @@ func newCrossManager(srv *Server) *CrossManager {
 		pendingTransfers:    make(map[int64]*PendingCrossTransfer),
 		pendingIdentities:   make(map[string]*RemoteIdentity),
 		activeRemoteCluster: make(map[int64]int32),
+		goingBack:           make(map[int64]*crossGoingBack),
 	}
 }
 
@@ -976,15 +986,28 @@ func (m *CrossManager) HandleKickoutRemoteAccount(p *PeerConn, body []byte) {
 			m.srv.finalizeRoleOffline(rem, kickCauseOtherDevice, true)
 		}
 	}
+	re := func() {
+		if p != nil {
+			_ = p.SendProto(uproto.TypeKickoutRemoteAccountRe, &uproto.KickoutRemoteAccountRe{
+				Retcode:   uproto.ErrSuccess,
+				Accountid: msg.Accountid,
+			})
+		}
+	}
+	m.mu.Lock()
+	back := m.goingBack[roleID]
+	m.mu.Unlock()
+	if back != nil { // the own server lets the account in only with the new data
+		go func() {
+			<-back.done
+			re()
+		}()
+		return
+	}
 	if roleID > 0 && srcCluster > 0 {
 		m.sendBackNoIdentity(roleID, msg.Accountid, srcCluster)
 	}
-	if p != nil {
-		_ = p.SendProto(uproto.TypeKickoutRemoteAccountRe, &uproto.KickoutRemoteAccountRe{
-			Retcode:   uproto.ErrSuccess,
-			Accountid: msg.Accountid,
-		})
-	}
+	re()
 }
 
 func (m *CrossManager) HandleKickoutRemoteAccountRe(body []byte) {
@@ -995,7 +1018,11 @@ func (m *CrossManager) HandleKickoutRemoteAccountRe(body []byte) {
 	m.srv.acct.SetRemoteState(msg.Accountid, 0)
 }
 
-func (m *CrossManager) OnCrossDisconnect(roleID int64, aid []byte) {
+// OnCrossDisconnect sends the data of a role that is gone from the cross server
+// home. lineSaves: the line has the role still and saves it when it gets
+// PlayerOffline; the data waits for its answer (onLineSaved), or what the player
+// got since the last save would be lost.
+func (m *CrossManager) OnCrossDisconnect(roleID int64, aid []byte, lineSaves bool) {
 	if !m.srv.cfg.CentralCS || roleID <= 0 {
 		return
 	}
@@ -1009,7 +1036,39 @@ func (m *CrossManager) OnCrossDisconnect(roleID int64, aid []byte) {
 	if inTransfer || srcCluster <= 0 {
 		return
 	}
-	go m.sendBackNoIdentity(roleID, aid, srcCluster)
+	b := &crossGoingBack{saved: make(chan struct{}), done: make(chan struct{})}
+	m.mu.Lock()
+	m.goingBack[roleID] = b
+	m.mu.Unlock()
+	if !lineSaves {
+		m.onLineSaved(roleID)
+	}
+	go func() {
+		t := time.NewTimer(defaultOfflineWaitTTL)
+		defer t.Stop()
+		select {
+		case <-b.saved:
+		case <-t.C:
+			log.Printf("ctrl[cross] role=%d goes home without an answer of its line", roleID)
+		}
+		m.sendBackNoIdentity(roleID, aid, srcCluster)
+		m.mu.Lock()
+		if m.goingBack[roleID] == b {
+			delete(m.goingBack, roleID)
+		}
+		m.mu.Unlock()
+		close(b.done)
+	}()
+}
+
+// onLineSaved: the line has let the role go, its data is in the database.
+func (m *CrossManager) onLineSaved(roleID int64) {
+	m.mu.Lock()
+	b := m.goingBack[roleID]
+	m.mu.Unlock()
+	if b != nil {
+		b.once.Do(func() { close(b.saved) })
+	}
 }
 
 func (m *CrossManager) sendBackNoIdentity(roleID int64, aid []byte, srcClusterID int32) {

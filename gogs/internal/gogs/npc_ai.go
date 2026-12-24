@@ -628,7 +628,9 @@ func (n *npcSystem) thinks(o *NPC, near [][2]int32, now time.Time) bool {
 	at := aiSlice(o.X, o.Z)
 	for _, p := range near {
 		if dx, dz := at[0]-p[0], at[1]-p[1]; max(dx, -dx, dz, -dz) <= aiSliceNear {
-			o.awake = now.Add(aiAwakeTime)
+			if a := now.Add(aiAwakeTime); a.After(o.awake) {
+				o.awake = a
+			}
 			break
 		}
 	}

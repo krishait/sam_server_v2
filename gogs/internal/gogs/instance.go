@@ -103,6 +103,7 @@ const (
 
 	roleBornPlace   = 9 // role_in_war of the markers
 	roleRebornPlace = 6
+	roleCommander   = 12
 )
 
 type instTempl struct {
@@ -356,6 +357,9 @@ func (s *Server) instLeave(roleID int64) {
 	delete(st.notes, roleID)
 	inst := st.in[roleID]
 	if inst != nil {
+		if inst.battle != nil {
+			inst.battle.chaosGone(roleID) // chaos.go
+		}
 		delete(inst.players, roleID)
 		delete(st.in, roleID)
 	}
@@ -604,6 +608,7 @@ func (n *npcSystem) instMarker(w *npcWorld, sa *spawnArea) bool {
 			w.inst.foe, w.inst.foeDir, w.inst.hasFoe = a.Pos, sa.dir, true
 		} else if int32(tid) == w.inst.bornTid {
 			w.inst.entry, w.inst.entryDir, w.inst.hasEntry = a.Pos, sa.dir, true
+			w.inst.entries = append(w.inst.entries, place{0, a.Pos[0], a.Pos[1], a.Pos[2], sa.dir})
 		}
 		return true
 	case roleRebornPlace:
@@ -871,6 +876,8 @@ func (s *Server) instWorldStatus(p *Player, key int32) (map[string]any, bool) {
 	if f := inst.battle; f != nil {
 		if typ = battleWorldType; f.arena {
 			typ, left = arenaWorldType, f.arenaLeft(inst.t)
+		} else if f.chaos != nil {
+			typ, left = chaosWorldType, f.arenaLeft(inst.t)
 		} else if f.status == battleOpen {
 			left = f.timeout
 		}
@@ -1066,7 +1073,7 @@ func (s *Server) leaveInstance(p *Player) {
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.in[p.RoleID]
-	if inst != nil && (inst.ladder != nil || inst.battle != nil && inst.battle.arena) { // pvpladder_leave; arena.go: to the end
+	if inst != nil && (inst.ladder != nil || inst.battle != nil && (inst.battle.arena || inst.battle.chaos != nil)) { // pvpladder_leave; arena.go, chaos.go: to the end
 		inst = nil
 	}
 	var reason int32
