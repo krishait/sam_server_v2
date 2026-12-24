@@ -109,7 +109,7 @@ func TestInstanceQuestWaves(t *testing.T) {
 		s.world.add(p)
 		s.world.markReady(p)
 		s.combatEnter(p)
-		s.instAllData(p)
+		s.instEnter(p)
 		r.p = p
 		s.npcs.mu.Lock()
 		r.w = s.npcs.worlds[r.inst.key]

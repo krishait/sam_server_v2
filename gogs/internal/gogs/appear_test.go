@@ -157,6 +157,9 @@ func TestGetOthersEquipAndQueryPlayerInfo(t *testing.T) {
 	s.equipSt().crc[target.RoleID] = 777
 	s.equipSt().mu.Unlock()
 
+	s.enterPlayer(viewer) // with the visits of the day and the grades (instEnter)
+	sent = nil
+
 	// Test truncated / empty payload safety.
 	s.handleGetOthersEquip(viewer, []byte{30, 0})
 	if len(sent) != 0 {

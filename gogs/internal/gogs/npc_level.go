@@ -88,6 +88,10 @@ func (s *Server) instLevel(t *instTempl, members []*Player) int32 {
 	for _, m := range members {
 		levels = append(levels, int32(s.world.snap(m).Level))
 	}
+	return s.instMobLevel(t, levels)
+}
+
+func (s *Server) instMobLevel(t *instTempl, levels []int32) int32 {
 	var weights []byte
 	if t.levelMode == 1 {
 		weights = levelTable(s.elements(), "LEVEL_ADAPT_WEIGHT_CONFIG")

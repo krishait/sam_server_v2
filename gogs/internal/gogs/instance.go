@@ -129,6 +129,7 @@ type instTempl struct {
 	vital                      int32             // vitality for the first enter (growth_role.go)
 	levelMode, level           int32             // npc_level.go
 	packs                      map[uint32]uint32 // the tower: monster package -> monster of this floor
+	mode                       uint8             // ctrl: 0 = the members of a team go in without being asked
 	resume                     bool              // back into it after a lost connection (instance_resume.go)
 }
 
@@ -185,6 +186,7 @@ func (s *Server) instTemplOf(tid int32) *instTempl {
 	}
 	t.openType, t.open = instOpenTimes(len(r.Raw), g)
 	t.difficulty, t.levelMode, t.level = g(0xc), g(0x10), g(0x1c)
+	t.mode = uint8(g(0x68))
 	t.resume = len(r.Raw) >= 0x16c && g(0x168) != 0
 	for i := 0; i < 2; i++ {
 		t.premise[i] = [2]int32{g(0x94 + 8*i), g(0x98 + 8*i)}
@@ -279,8 +281,9 @@ type instState struct {
 	serial  uint32
 	handoff map[int64]instHandoff
 	limits  map[int64]*instLimit
-	notes   map[int64]instNote // instances_via_gs: role -> instance of a team member's creation
-	cleared map[int64]int64    // role -> daily begin when gogs cleared its limits (LastTimeDailyUpdate stays)
+	notes   map[int64]instNote       // instances_via_gs: role -> instance of a team member's creation
+	waits   map[int64]map[int32]bool // platform.go: role -> dungeons it registered for
+	cleared map[int64]int64          // role -> daily begin when gogs cleared its limits (LastTimeDailyUpdate stays)
 	grades  map[int64]*instGrades
 }
 
@@ -293,7 +296,7 @@ type instNote struct {
 func (s *Server) instSt() *instState {
 	s.instOnce.Do(func() {
 		s.inst = &instState{byID: map[uint32]*instWorld{}, byKey: map[int32]*instWorld{}, in: map[int64]*instWorld{},
-			handoff: map[int64]instHandoff{}, limits: map[int64]*instLimit{}, notes: map[int64]instNote{}, cleared: map[int64]int64{},
+			handoff: map[int64]instHandoff{}, limits: map[int64]*instLimit{}, notes: map[int64]instNote{}, waits: map[int64]map[int32]bool{}, cleared: map[int64]int64{},
 			grades: map[int64]*instGrades{}}
 	})
 	return s.inst
@@ -501,42 +504,18 @@ func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Pl
 			return
 		}
 	}
-	st := s.instSt()
-	st.mu.Lock()
-	key := st.freeKey()
-	if key == 0 {
-		st.mu.Unlock()
+	inst := s.instMake(t, team, len(members), s.instLevel(t, members), mob, drops, func(inst *instWorld) {
+		for _, m := range members {
+			v := s.world.snap(m)
+			inst.pending[m.RoleID] = place{v.WorldTid, v.X, v.Y, v.Z, v.Dir}
+			inst.orig[m.RoleID] = true
+		}
+	})
+	if inst == nil {
 		s.instCreateResult(p, -1, t.id)
 		return
 	}
-	st.serial++
-	inst := &instWorld{id: instIDBase + st.serial, key: key, t: t, status: instStatusOpen,
-		timeout: int(t.lastSecs), opened: time.Now(),
-		entered: map[int64]bool{}, pending: map[int64]place{}, players: map[int64]*instPlayer{},
-		dying: map[int64]int{}, damage: map[int64]int64{}, stop: make(chan struct{}),
-		team: team, orig: map[int64]bool{}, left: map[int64]bool{}, last: map[int64]place{}, mobDrops: drops}
-	for _, m := range members {
-		v := s.world.snap(m)
-		inst.pending[m.RoleID] = place{v.WorldTid, v.X, v.Y, v.Z, v.Dir}
-		inst.orig[m.RoleID] = true
-	}
-	st.byID[inst.id], st.byKey[key] = inst, inst
-	st.mu.Unlock()
-
-	n := s.npcs
-	n.mu.Lock()
-	n.insts[key] = &npcInstWorld{mapTid: t.mapTid, packs: t.packs, ctrl: t.ctrl, bornTid: t.bornTid, rebornTid: t.rebornTid,
-		ratio: t.mobRatio(len(members)), level: s.instLevel(t, members), difficulty: t.difficulty, mazeMob: mob,
-		commander: t.commander, members: int32(len(members))}
-	w := n.world(key) // InitWorld: spawn now, the born place comes from the markers
-	entry := w.inst != nil && w.inst.hasEntry
-	n.mu.Unlock()
-	if !entry {
-		log.Printf("gogs: instance %d (map %d): no born place marker %d", t.id, t.mapTid, t.bornTid)
-	}
-	go s.instRun(inst)
-	log.Printf("gogs: role %d created instance %d (tid %d, map %d, key %d)", p.RoleID, inst.id, t.id, t.mapTid, key)
-	s.count("instance.created")
+	log.Printf("gogs: role %d created instance %d (tid %d, map %d, key %d)", p.RoleID, inst.id, t.id, t.mapTid, inst.key)
 	s.instTeamInfo(inst, teamInstOpen) // instance_team.go: OnCreate, before the members move
 	s.instCreateResult(p, 0, t.id)
 	for i, m := range members {
@@ -549,6 +528,42 @@ func (s *Server) hostInstance(p *Player, t *instTempl, team int64, members []*Pl
 			}
 		}
 	}
+}
+
+// instMake makes the copy of an instance for n players; fill sets who they are.
+// nil: no room for another one.
+func (s *Server) instMake(t *instTempl, team int64, n int, level int32, mob uint32, drops []uint32, fill func(*instWorld)) *instWorld {
+	st := s.instSt()
+	st.mu.Lock()
+	key := st.freeKey()
+	if key == 0 {
+		st.mu.Unlock()
+		return nil
+	}
+	st.serial++
+	inst := &instWorld{id: instIDBase + st.serial, key: key, t: t, status: instStatusOpen,
+		timeout: int(t.lastSecs), opened: time.Now(),
+		entered: map[int64]bool{}, pending: map[int64]place{}, players: map[int64]*instPlayer{},
+		dying: map[int64]int{}, damage: map[int64]int64{}, stop: make(chan struct{}),
+		team: team, orig: map[int64]bool{}, left: map[int64]bool{}, last: map[int64]place{}, mobDrops: drops}
+	fill(inst)
+	st.byID[inst.id], st.byKey[key] = inst, inst
+	st.mu.Unlock()
+
+	sys := s.npcs
+	sys.mu.Lock()
+	sys.insts[key] = &npcInstWorld{mapTid: t.mapTid, packs: t.packs, ctrl: t.ctrl, bornTid: t.bornTid, rebornTid: t.rebornTid,
+		ratio: t.mobRatio(n), level: level, difficulty: t.difficulty, mazeMob: mob,
+		commander: t.commander, members: int32(n)}
+	w := sys.world(key) // InitWorld: spawn now, the born place comes from the markers
+	entry := w.inst != nil && w.inst.hasEntry
+	sys.mu.Unlock()
+	if !entry {
+		log.Printf("gogs: instance %d (map %d): no born place marker %d", t.id, t.mapTid, t.bornTid)
+	}
+	go s.instRun(inst)
+	s.count("instance.created")
+	return inst
 }
 
 // instMarker is InstanceWorldImpl::RecordBattleNPC for a spawn of an
@@ -756,10 +771,18 @@ func (s *Server) instGiveTasks(p *Player, tasks ...int32) {
 	}
 }
 
-// instAllData: with get_all_data, the instance packets of PlayerEnterWorld.
+// instAllData is the data of the instances for get_all_data.
 func (s *Server) instAllData(p *Player) {
 	s.instSendTimes(p, nil)
 	s.instSendGrades(p, nil) // instance_grade.go
+}
+
+// instEnter is the part of PlayerImpl::PlayerEnterWorld about instances: the
+// visits of the day and the grades, then the first enter. The client asks for
+// get_all_data once after the login, not in every world, so a visit it has
+// just made can only come from here.
+func (s *Server) instEnter(p *Player) {
+	s.instAllData(p)
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.in[p.RoleID]

@@ -472,7 +472,7 @@ func TestInstanceLocal(t *testing.T) {
 	if ws, ok := s.instWorldStatus(p, p.WorldTid); !ok || ws["param1"] != int32(63) {
 		t.Fatalf("world status %v", ws)
 	}
-	s.instAllData(p)
+	s.instEnter(p)
 	if all := pkt(s2cInstGradesAll, time.Second); binary.LittleEndian.Uint32(all[2:]) != 1 || binary.LittleEndian.Uint32(all[6:]) != 805 {
 		t.Fatalf("grades % x", all)
 	}

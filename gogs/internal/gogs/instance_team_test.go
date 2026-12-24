@@ -199,7 +199,7 @@ func TestTeamInstanceLocal(t *testing.T) {
 			t.Fatalf("player in %+v", p)
 		}
 		s.world.markReady(p)
-		s.instAllData(p)
+		s.instEnter(p)
 	}
 	enter(a)
 	enter(b)

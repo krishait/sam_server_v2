@@ -362,6 +362,7 @@ func (s *Server) growOwnParts(p *Player, a *growAns) {
 	}
 	if !reflect.DeepEqual(x.InstanceLimitData, y.InstanceLimitData) {
 		s.instTake(p, x.InstanceLimitData, y.InstanceLimitData)
+		go s.platformRecheck(p)
 	}
 }
 
@@ -800,6 +801,7 @@ func (s *Server) vitalEnough(p *Player, need int32) bool {
 func (s *Server) vitalSpend(p *Player, n int32) {
 	if n > 0 {
 		s.growCall(p, "vitality", growStep{kind: 1, data: (&skillW{}).u8(2).i32(n).i32(3).b})
+		go s.platformRecheck(p) // platform.go
 	}
 }
 

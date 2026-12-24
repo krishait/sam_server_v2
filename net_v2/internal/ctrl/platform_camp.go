@@ -75,6 +75,7 @@ type PlatformManager struct {
 	roleWaitTeam  map[int64]int64
 	waitTimeout   time.Duration
 	nowFn         func() time.Time
+	homeRegs      map[homeRegKey]homeReg // platform_home.go
 
 	battle battleRegs // battlefield / chaos war registered on the central server (platform_battle.go)
 	arena  arenaState // 3v3 arena register requests (platform_arena.go)
@@ -98,8 +99,12 @@ func newPlatformManager(srv *Server) *PlatformManager {
 		roleWaitTeam:  make(map[int64]int64),
 		waitTimeout:   30 * time.Second,
 		nowFn:         time.Now,
+		homeRegs:      make(map[homeRegKey]homeReg),
 	}
 	pm.nextTeamID.Store(100000)
+	if !srv.cfg.CentralCS {
+		pm.nextTeamID.Store(homeWaitTeamBase) // platform_home.go
+	}
 	return pm
 }
 
@@ -172,6 +177,7 @@ func (m *PlatformManager) ClearAll() {
 	clear(m.memberTeam)
 	clear(m.waitTeams)
 	clear(m.roleWaitTeam)
+	clear(m.homeRegs)
 	m.creg = crossRegState{} // central_platform_register.go
 	m.mu.Unlock()
 }
@@ -224,6 +230,7 @@ func (m *PlatformManager) QueueCount() int {
 }
 
 func (m *PlatformManager) removeRoleRegLocked(roleID int64, qk queueKey) {
+	delete(m.homeRegs, homeRegKey{roleID, qk})
 	cur := m.roleRegs[roleID]
 	out := cur[:0]
 	for _, k := range cur {
@@ -267,6 +274,9 @@ func (m *PlatformManager) addQueueLocked(qk queueKey, members []uproto.PlatformM
 		}
 	}
 	m.queues[qk] = list
+	if len(members) > 0 && m.homePlatform(qk.PlatformType) {
+		m.homeJoinedLocked(qk, members) // platform_home.go
+	}
 }
 
 func (m *PlatformManager) removeRoleLocked(roleID int64, platformType, tid int32) []queueKey {
@@ -361,6 +371,21 @@ func (m *PlatformManager) HandleRegister(p *PeerConn, body []byte) {
 		}
 	}
 
+	if code := m.homeRegisterCheck(&msg); code != 0 { // platform_home.go
+		_ = p.SendProto(uproto.TypePlatformRegisterRe, &uproto.PlatformRegisterRe{
+			Retcode:        code,
+			Roleid:         msg.Roleid,
+			PlatformType:   msg.PlatformType,
+			TID:            msg.TID,
+			PoolID:         msg.PoolID,
+			TeamID:         msg.TeamID,
+			ClusterID:      m.srv.cfg.ClusterID,
+			RandomRegister: msg.RandomRegister,
+			UclientSid:     online.UclientSid,
+		})
+		return
+	}
+
 	regID := m.nextRegID.Add(1)
 	if msg.ClusterID == 0 {
 		msg.ClusterID = m.srv.cfg.ClusterID
@@ -431,7 +456,9 @@ func (m *PlatformManager) HandleRegister(p *PeerConn, body []byte) {
 			ClusterID:    m.srv.cfg.ClusterID,
 			UclientSid:   msg.UclientSid,
 		})
+		return
 	}
+	m.homeJudgeWait(regID) // platform_home.go
 }
 
 func (m *PlatformManager) HandleGSJudgeRe(body []byte) {
@@ -454,6 +481,9 @@ func (m *PlatformManager) HandleGSRandJudgeRe(body []byte) {
 		return
 	}
 	tids := msg.TIDs
+	if len(tids) == 0 && msg.Retcode == 0 && m.homePlatform(msg.PlatformType) {
+		msg.Retcode = errPlatformNoRandom // platform_home.go
+	}
 	if len(tids) == 0 {
 		tids = []int32{0}
 	}
@@ -506,7 +536,18 @@ func (m *PlatformManager) finishJudge(regID, retcode int32, roleID int64, platfo
 		return
 	}
 
+	home := m.homePlatform(platformType)
+	if home {
+		if tids = m.homeRandomPick(tids); len(tids) == 1 && tids[0] == 0 {
+			tids = []int32{req.TID}
+		}
+	}
 	members := m.enrichMembers(req, pj.GateSID)
+	if home {
+		m.mu.Lock()
+		m.homePartyLocked(&req, members)
+		m.mu.Unlock()
+	}
 	for _, tid := range tids {
 		if tid == 0 {
 			tid = req.TID
@@ -517,18 +558,32 @@ func (m *PlatformManager) finishJudge(regID, retcode int32, roleID int64, platfo
 		m.mu.Unlock()
 	}
 
-	m.broadcastRegisterRe(pj.GateSID, uproto.PlatformRegisterRe{
-		Retcode:        0,
-		Roleid:         req.Roleid,
-		PlatformType:   req.PlatformType,
-		TID:            tids[0],
-		PoolID:         req.PoolID,
-		TeamID:         req.TeamID,
-		ClusterID:      m.srv.cfg.ClusterID,
-		RandomRegister: req.RandomRegister,
-		UclientSid:     req.UclientSid,
-		MemberList:     members,
-	}, members)
+	reTids := tids[:1]
+	if home { // the client knows each dungeon it waits for
+		reTids = tids
+	}
+	for _, tid := range reTids {
+		m.broadcastRegisterRe(pj.GateSID, uproto.PlatformRegisterRe{
+			Retcode:        0,
+			Roleid:         req.Roleid,
+			PlatformType:   req.PlatformType,
+			TID:            tid,
+			PoolID:         req.PoolID,
+			TeamID:         req.TeamID,
+			ClusterID:      m.srv.cfg.ClusterID,
+			RandomRegister: req.RandomRegister,
+			UclientSid:     req.UclientSid,
+			MemberList:     members,
+		}, members)
+	}
+	if home {
+		log.Printf("ctrl[platform] judge ok role=%d type=%d tids=%v members=%d, cross=%v",
+			req.Roleid, platformType, tids, len(members), m.srv.CanCross())
+		for _, tid := range tids {
+			m.tryMatch(queueKey{PlatformType: platformType, TID: tid})
+		}
+		return
+	}
 
 	if !m.srv.cfg.CentralCS {
 		canCross := m.srv.CanCross()
@@ -769,19 +824,29 @@ func (m *PlatformManager) pickQueueUnitsLocked(list []uproto.PlatformMemberInfo,
 }
 
 func (m *PlatformManager) tryMatch(qk queueKey) {
-	if !m.srv.cfg.CentralCS {
+	home := m.homePlatform(qk.PlatformType) // platform_home.go
+	if !m.srv.cfg.CentralCS && !home {
 		return
 	}
+	canCross := home && m.srv.CanCross()
 	var teamLoaded bool
 	var teamTmpls map[int32]teamInstTemplate
 	var wcfg teamWaitConfig
 	if qk.PlatformType == PlatformTypeTeam {
 		teamLoaded, teamTmpls, wcfg = m.srv.centralInstMgr().teamTemplates()
 	}
+	if home {
+		if _, ok := teamTmpls[qk.TID]; (teamLoaded && !ok) || (!teamLoaded && canCross) {
+			return
+		}
+	}
 
 	now := m.now()
 	m.mu.Lock()
 	list := m.queues[qk]
+	if home {
+		list = m.homeWaitingLocked(qk)
+	}
 	if len(list) == 0 {
 		m.mu.Unlock()
 		return
@@ -793,7 +858,7 @@ func (m *PlatformManager) tryMatch(qk queueKey) {
 	} else if !m.matchSizeSet && qk.PlatformType == PlatformTypeTeam && teamLoaded {
 		if tmpl, ok := teamTmpls[qk.TID]; ok {
 			need = tmpl.MaxMembers
-			if tmpl.NotFullEnter && len(list) >= wcfg.MinMember && len(list) <= wcfg.MaxMember && len(list) < need {
+			if tmpl.NotFullEnter && !canCross && len(list) >= wcfg.MinMember && len(list) <= wcfg.MaxMember && len(list) < need {
 				waitStart := m.queueFirstAt[qk]
 				if lm := m.lastMatchAt[qk]; lm.After(waitStart) {
 					waitStart = lm
@@ -829,6 +894,9 @@ func (m *PlatformManager) tryMatch(qk queueKey) {
 	if len(picked) == 0 {
 		m.mu.Unlock()
 		return
+	}
+	if home {
+		rem = m.homeTakeLocked(qk, picked)
 	}
 	m.lastMatchAt[qk] = now
 	if len(rem) == 0 {
@@ -889,9 +957,6 @@ func (m *PlatformManager) sendDeQueueNotify(mem uproto.PlatformMemberInfo, platf
 }
 
 func (m *PlatformManager) onWaitTeamTimeout(waitTeamID int64) {
-	if !m.srv.cfg.CentralCS {
-		return
-	}
 	m.mu.Lock()
 	wt := m.waitTeams[waitTeamID]
 	if wt == nil {
@@ -947,6 +1012,7 @@ func (m *PlatformManager) onWaitTeamTimeout(waitTeamID int64) {
 		})
 	}
 	for _, mm := range dropped {
+		m.homeDropped(mm, qk)
 		m.sendDeQueueNotify(mm, wt.PlatformType, wt.TID)
 	}
 	if len(requeue) > 0 {
@@ -955,7 +1021,7 @@ func (m *PlatformManager) onWaitTeamTimeout(waitTeamID int64) {
 }
 
 func (m *PlatformManager) abortWaitTeamForRole(roleID int64) {
-	if !m.srv.cfg.CentralCS || roleID <= 0 {
+	if roleID <= 0 {
 		return
 	}
 	m.mu.Lock()
@@ -1010,6 +1076,7 @@ func (m *PlatformManager) abortWaitTeamForRole(roleID int64) {
 		})
 	}
 	for _, mm := range dropped {
+		m.homeDropped(mm, qk)
 		m.sendDeQueueNotify(mm, wt.PlatformType, wt.TID)
 	}
 	if len(requeue) > 0 {
@@ -1134,7 +1201,7 @@ func (m *PlatformManager) HandleTeamInviteRe(body []byte) {
 	if m.crossRegInviteReject(&msg) { // central_platform_register.go
 		return
 	}
-	if !m.srv.cfg.CentralCS {
+	if !m.srv.cfg.CentralCS && !m.homeWaitTeam(msg.WaitTeamID, msg.Roleid) {
 		log.Printf("ctrl[platform] invite_re -> cross role=%d ret=%d tid=%d wait_team=%d can_cross=%v",
 			msg.Roleid, msg.Retcode, msg.TID, msg.WaitTeamID, m.srv.CanCross())
 		if m.srv.CanCross() {
@@ -1192,6 +1259,7 @@ func (m *PlatformManager) HandleTeamInviteRe(body []byte) {
 			})
 		}
 		for _, mm := range dropped {
+			m.homeDropped(mm, qk)
 			m.sendDeQueueNotify(mm, wt.PlatformType, wt.TID)
 		}
 		if len(requeue) > 0 {
@@ -1243,6 +1311,10 @@ func (m *PlatformManager) HandleTeamInviteRe(body []byte) {
 		if m.crossRegHandleAllAccepted(wt.WaitTeamID, members) {
 			return
 		}
+		if m.homePlatform(wt.PlatformType) { // platform_home.go
+			m.homeTeamReady(queueKey{PlatformType: wt.PlatformType, TID: wt.TID}, members, wt.TeamOf)
+			return
+		}
 		for _, mm := range members {
 			m.sendDeQueueNotify(mm, wt.PlatformType, wt.TID)
 		}
@@ -1284,8 +1356,10 @@ func (m *PlatformManager) HandleCancel(p *PeerConn, body []byte) {
 	}
 	m.mu.Lock()
 	var actuallyCancelled []int64
+	left := map[int64][]queueKey{}
 	for i, id := range cancelIDs {
 		removed := m.removeRoleLocked(id, msg.PlatformType, msg.TID)
+		left[id] = append([]queueKey(nil), removed...)
 		if i == 0 || len(removed) > 0 {
 			actuallyCancelled = append(actuallyCancelled, id)
 		}
@@ -1301,6 +1375,16 @@ func (m *PlatformManager) HandleCancel(p *PeerConn, body []byte) {
 				Roleid:       id,
 				Flag:         0,
 			})
+		}
+	}
+	if m.homePlatform(msg.PlatformType) { // platform_home.go
+		for _, id := range cancelIDs {
+			m.abortWaitTeamForRole(id)
+			if msg.TID == 0 { // a random registration: one answer for each dungeon
+				for _, qk := range left[id] {
+					m.homeLeft(uproto.PlatformMemberInfo{Roleid: id}, qk, 0, false)
+				}
+			}
 		}
 	}
 	for i, id := range actuallyCancelled {
@@ -1398,7 +1482,7 @@ func (m *PlatformManager) OnPlayerLogout(roleID int64, _ []byte) {
 	delete(m.roleWaitTeam, roleID)
 	m.mu.Unlock()
 
-	if wtID != 0 && m.srv.cfg.CentralCS {
+	if wtID != 0 {
 		m.HandleTeamInviteRe(func() []byte {
 			return encodeMsgLocal(&uproto.PlatformTeamInviteRe{
 				Retcode:    -1,
@@ -1420,6 +1504,11 @@ func (m *PlatformManager) OnTeamDismissedOrLeft(roleID, teamID int64) {
 	m.mu.Lock()
 	removed := m.removeRoleLocked(roleID, -1, 0)
 	m.mu.Unlock()
+	for _, qk := range removed {
+		if m.homePlatform(qk.PlatformType) { // platform_home.go
+			m.homeLeft(uproto.PlatformMemberInfo{Roleid: roleID}, qk, 0, false)
+		}
+	}
 	if len(removed) > 0 && !m.srv.cfg.CentralCS && m.srv.CanCross() {
 		for _, qk := range removed {
 			_ = m.srv.central.SendProto(uproto.TypePlatformPlayerLeave, &uproto.PlatformPlayerLeave{

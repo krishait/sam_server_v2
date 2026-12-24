@@ -272,7 +272,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 	case uproto.TypeLineRegister:
 		log.Printf("gogs: line %d registered in ctrl", s.cfg.LineID)
 		s.count("ctrl.LineRegister")
-		go s.ladderRegister(l) // ladder.go
+		go s.ladderRegister(l) // ladder.go, platform.go
 		go s.leagueMinesUp()   // leaguemine.go
 		if s.cfg.RegisterWorlds {
 			for _, w := range s.cfg.Worlds {
@@ -324,6 +324,12 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 			s.count("ctrl.PlayerChangeLine")
 			go s.handleChangeLine(&m)
 		}
+	case uproto.TypePlayerChangeCS: // platform.go
+		var m uproto.PlayerChangeCS
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.count("ctrl.PlayerChangeCS")
+			go s.handleChangeCS(&m)
+		}
 	case uproto.TypePayActivityNotify: // growth_role.go
 		var m uproto.PayActivityNotify
 		if m.Decode(gnet.NewReader(payload)) == nil {
@@ -347,7 +353,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		}
 	case uproto.TypeKeepAlive:
 	default:
-		if !s.onInstanceCtrl(typeID, payload) && !s.onTeamCtrl(typeID, payload) && !s.onMailCtrl(typeID, payload) && !s.onSocialCtrl(typeID, payload) && !s.onLeagueCtrl(typeID, payload) && !s.onRedPacketCtrl(typeID, payload) { // instance.go, team.go, mail.go, social.go, league.go, redpacket.go
+		if !s.onInstanceCtrl(typeID, payload) && !s.onPlatformCtrl(typeID, payload) && !s.onTeamCtrl(typeID, payload) && !s.onMailCtrl(typeID, payload) && !s.onSocialCtrl(typeID, payload) && !s.onLeagueCtrl(typeID, payload) && !s.onRedPacketCtrl(typeID, payload) { // instance.go, team.go, mail.go, social.go, league.go, redpacket.go
 			s.count(fmt.Sprintf("ctrl.%d", typeID))
 		}
 	}
@@ -381,7 +387,10 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 		WorldTid: d.WorldTid, X: d.Posx, Y: d.Posy, Z: d.Posz, Dir: d.Dir}
 	var from string // changeline.go: DB place for login type 0, ctrl's otherwise
 	p.WorldTid, p.X, p.Y, p.Z, from = loginPlace(d, m)
-	if m.LoginType == instLoginType || m.LoginType == loginLadder || instResumeLogin(m.LoginType) { // instance.go: the world is an instance id
+	if m.LoginType == 0 {
+		s.platformForget(m.Roleid) // platform.go: a new login is in no queue
+	}
+	if m.LoginType == instLoginType || m.LoginType == loginLadder || instResumeLogin(m.LoginType) || instPlatformLogin(m.LoginType) { // instance.go: the world is an instance id
 		if s.instLogin(p, uint32(m.WorldTid), m.LoginType, m.TeamID) {
 			from = "instance"
 		} else {
@@ -667,6 +676,7 @@ func (s *Server) enterPlayer(p *Player) {
 	s.towerEnter(p)    // tower.go
 	s.teamEnter(p)     // team.go
 	s.makeAllStored(p) // mail.go
+	s.instEnter(p)     // instance.go
 }
 
 func (s *Server) handleC2S(m *uproto.C2SLineData) {
@@ -705,7 +715,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.taskAllData(p, m.Data) // task.go: task_data
 		s.shopAllData(p)         // shop.go: VIP, random stores, midas
 		s.exchAllData(p)         // exchange.go: long_cooldown_data
-		s.instAllData(p)         // instance.go: instance times, first enter
+		s.instAllData(p)         // instance.go: instance times and grades
 		s.mazeAllData(p)         // maze.go
 		s.growAllData(p)         // growth_role.go
 		s.sendSkins(p)           // entry.go: last, the client takes it as "all data is here"

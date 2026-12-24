@@ -634,6 +634,11 @@ func (s *Server) handleInstanceCreateRequest(p *PeerConn, body []byte) {
 	}
 
 	targetLine, worldTid := s.insts.PickHostLine(msg.TID, s.lines)
+	if msg.From == 1 && msg.PlatformType == PlatformTypeTeam && !s.cfg.CentralCS && len(msg.RoleList) > 0 { // platform_home.go
+		if o, ok := s.roles.GetOnline(msg.RoleList[0].Roleid); ok && s.insts.Hosts(msg.TID, o.LineID) {
+			targetLine = o.LineID
+		}
+	}
 	if msg.WorldType == pvpLadderInstanceWorldType && s.insts.Hosts(msg.TID, creatorLineID) {
 		targetLine = creatorLineID // the player stays on his line
 	}

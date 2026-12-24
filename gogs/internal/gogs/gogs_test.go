@@ -83,14 +83,24 @@ var testCtrlData string
 // testOnS2C sees the messages of the clients of startTestLine that enter after it is set.
 var testOnS2C func(*gsproto.Msg)
 
+type testEnter = func(uid string, roleID int64, onFrame ...func(uint32, []byte)) (*gsbot.Bot, *gsbot.State)
+
 // startTestLine runs db + ctrl + gate (all Go) with the Go gs as line 6;
 // enter logs a gsbot client in on it.
-func startTestLine(t *testing.T, st *store.Store, edit func(*Config)) (*Server, func(uid string, roleID int64, onFrame ...func(uint32, []byte)) (*gsbot.Bot, *gsbot.State)) {
+func startTestLine(t *testing.T, st *store.Store, edit func(*Config)) (*Server, testEnter) {
+	t.Helper()
+	line, enter, _ := startTestCluster(t, st, 2, nil, edit)
+	return line, enter
+}
+
+// startTestCluster is startTestLine for a server with this cluster id; it also
+// returns the address of its gate.
+func startTestCluster(t *testing.T, st *store.Store, cluster int32, editCtrl func(*ctrl.Config), edit func(*Config)) (*Server, testEnter, string) {
 	t.Helper()
 	dbAddr := freeAddr(t)
 	dbCfg := config.Default()
 	dbCfg.Listen = dbAddr
-	dbCfg.ClusterID = 2
+	dbCfg.ClusterID = cluster
 	dbSrv := &gnetsrv.Server{Disp: handler.New(dbCfg, st), MaxFrame: dbCfg.MaxFrameBytes}
 	if err := dbSrv.Listen(dbAddr); err != nil {
 		t.Fatal(err)
@@ -99,12 +109,15 @@ func startTestLine(t *testing.T, st *store.Store, edit func(*Config)) (*Server, 
 
 	ctrlGate, ctrlLine := freeAddr(t), freeAddr(t)
 	cc := ctrl.DefaultConfig()
-	cc.ClusterID = 2
+	cc.ClusterID = cluster
 	cc.CtrlListen, cc.LineListen, cc.DBAddr = ctrlGate, ctrlLine, dbAddr
 	cc.QueryAddr, cc.BillingAddr, cc.HestiaAddr, cc.CentralCtrlAddr, cc.CentralCtrlListen = "", "", "", "", ""
 	cc.GateVersion = 17859
 	cc.BaseDataPath = testCtrlData
 	cc.DataDataVersion, cc.DataStructVersion, cc.TaskDataVersion, cc.TaskStructVersion = 229089, 1, 231332, 101
+	if editCtrl != nil {
+		editCtrl(&cc)
+	}
 	cs := ctrl.NewServer(cc, ctrl.NewPermissiveAuthChecker())
 	if err := cs.Start(); err != nil {
 		t.Fatal(err)
@@ -167,7 +180,7 @@ func startTestLine(t *testing.T, st *store.Store, edit func(*Config)) (*Server, 
 		go func() { _ = b.Run(ctx) }()
 		_ = b.Send("get_all_data", nil)
 		return b, stt
-	}
+	}, gs.ClientAddr().String()
 }
 
 // TestGoLineEndToEnd runs db + ctrl + gate (all Go) with the Go gs as line 6

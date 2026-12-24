@@ -125,6 +125,19 @@ Difference: original's `DBLandmarkActive` writes a brand new empty `HouseInfo` t
 
 Differences: unaffiliated role level is read from the role cache (original stores it in camp state); after clearing, `AllCampScoreSync` is also broadcast; one-off server-open-date reset (`OpenServerClearCamp`) and debug commands are not ported.
 
+## Matching of team dungeons on the own server (2026-12-24)
+
+`ctrl/platform_home.go`, `ctrl/platform_camp.go`. The queue of platform 0 on a usual (non-central) ctrl, as in the original:
+
+- A full team is made at once on the own server. With a link to the cross server the members are handed over after `cross_base_time` (5 s); without one they wait here.
+- A dungeon with `not_full_enter` starts with a team that is not full after the waiting time (5 s), on the cross server or, without one, here. So even one player gets in.
+- When everybody agreed: platform team, RPC `InstanceCreate` (the line of the first member is preferred), `PlayerChangeLine` with reason 5. When the instance is closed the team becomes a usual one.
+- Codes: 0x71 already in a platform team, 0x74 not the leader, 0x76 already queued, 0x18a no dungeon for a random search. A line that gives no answer for 10 s means a refusal (-1).
+
+Not done: `min_fight_value` (0x5f).
+
+Tests: `TestHomeTeamDungeon`, `TestHomeRandomRegister`, `TestHomeThenCross`; with gogs lines `TestPlatformDungeon`, `TestPlatformCross`.
+
 ## Not implemented yet
 
 - Blood: template opening-hours restrictions are not ported.

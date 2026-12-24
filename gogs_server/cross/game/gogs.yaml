@@ -20,7 +20,7 @@ task_data_version: 231332
 task_struct_version: 101
 default_world: 1
 view_radius: 60
-save_roles: false
+save_roles: true  # a matched team comes here with its data and goes back with it (platform.go)
 register_worlds: false
 # NPCs, monsters and maps:
 gs_conf: gs.conf

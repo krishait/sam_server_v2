@@ -60,6 +60,9 @@ type Bot struct {
 	OnFrame func(typeID uint32, payload []byte)
 
 	state *State // game.go Track
+
+	icKey, ocKey []byte // of the login, ChangeServer
+	flag         uint8  // of ChangeCS: 1 into the cross server, 2 back
 }
 
 // Frame is one gate protocol frame.
@@ -260,11 +263,12 @@ func (b *Bot) Login() error {
 	}
 	nonce := make([]byte, 16)
 	_, _ = rand.Read(nonce)
-	ic, err := gate.NewARCFour(gate.HMACMD5(nil, kx.Nonce))
+	b.icKey, b.ocKey = gate.HMACMD5(nil, kx.Nonce), gate.HMACMD5(nil, nonce)
+	ic, err := gate.NewARCFour(b.icKey)
 	if err != nil {
 		return err
 	}
-	oc, err := gate.NewARCFour(gate.HMACMD5(nil, nonce))
+	oc, err := gate.NewARCFour(b.ocKey)
 	if err != nil {
 		return err
 	}
@@ -319,6 +323,49 @@ func (b *Bot) Login() error {
 	return nil
 }
 
+// ChangeServer follows ChangeCS_Re to a gate of the other server: the way of a
+// matched team into the cross server (flag 1) and back (2). The keys of the
+// login stay, KeyReestablish takes the place of the handshake. The caller
+// closes the old connection.
+func (b *Bot) ChangeServer(addr string, re *uproto.ChangeCSRe, srcCluster int32) (*Bot, error) {
+	cfg := b.cfg
+	cfg.Addr = addr
+	n, err := Dial(cfg)
+	if err != nil {
+		return nil, err
+	}
+	fail := func(err error) (*Bot, error) {
+		n.Close()
+		return nil, err
+	}
+	n.icKey, n.ocKey = b.icKey, b.ocKey
+	if _, err := n.expect(uproto.TypeChallenge); err != nil {
+		return fail(err)
+	}
+	if err := n.SendProto(uproto.TypeKeyReestablish, &uproto.KeyReestablish{Accountid: re.Accountid, Roleid: re.Roleid, Flag: re.Flag,
+		PlatformType: re.PlatformType, SrcClusterID: srcCluster, Random: re.Random}); err != nil {
+		return fail(err)
+	}
+	ic, err := gate.NewARCFour(n.icKey)
+	if err != nil {
+		return fail(err)
+	}
+	oc, err := gate.NewARCFour(n.ocKey)
+	if err != nil {
+		return fail(err)
+	}
+	n.wmu.Lock()
+	n.icrypt = ic
+	n.wmu.Unlock()
+	n.orc4 = oc
+	n.plain = false
+	if _, err := n.expect(uproto.TypeOnlineAnnounce); err != nil {
+		return fail(err)
+	}
+	n.flag = re.Flag
+	return n, n.EnterWorld(re.Roleid, 0)
+}
+
 // EnterWorld selects a role (0 = first) on a line (0 = first) and enters the world.
 func (b *Bot) EnterWorld(roleID int64, lineID int32) error {
 	if roleID == 0 {
@@ -330,7 +377,7 @@ func (b *Bot) EnterWorld(roleID int64, lineID int32) error {
 	if lineID == 0 && len(b.Lines) > 0 {
 		lineID = b.Lines[0].ID
 	}
-	if err := b.SendProto(uproto.TypeSelectRole, &uproto.SelectRole{Roleid: roleID, LineID: lineID}); err != nil {
+	if err := b.SendProto(uproto.TypeSelectRole, &uproto.SelectRole{Roleid: roleID, LineID: lineID, Flag: b.flag}); err != nil {
 		return err
 	}
 	f, err := b.expect(uproto.TypeSelectRoleRe)

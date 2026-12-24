@@ -64,12 +64,16 @@ type teamInstTemplate struct {
 	TID          int32
 	MaxMembers   int
 	NotFullEnter bool
+	Difficulty   int32
+	MinLevel     int32
 }
 
 type teamWaitConfig struct {
 	MinMember int
 	MaxMember int
 	MaxWait   time.Duration
+
+	CrossDelay time.Duration // platform_home.go
 }
 
 type centralPlatformTemplates struct {
@@ -244,6 +248,8 @@ func loadCentralPlatformTemplates(el *gamedata.Elements) (battle, chaos map[int3
 				TID:          tid,
 				MaxMembers:   maxMem,
 				NotFullEnter: recInt(r, "not_full_enter") != 0,
+				Difficulty:   int32(recInt(r, "difficulty")),
+				MinLevel:     int32(recInt(r, "min_player_level")),
 			}
 			return
 		}
@@ -283,6 +289,9 @@ func loadCentralPlatformTemplates(el *gamedata.Elements) (battle, chaos map[int3
 		}
 		if v := int(recInt(r, "instance_open_wait_max_time")); v > 0 {
 			wcfg.MaxWait = time.Duration(v) * time.Second
+		}
+		if v := int(recInt(r, "cross_base_time")); v > 0 {
+			wcfg.CrossDelay = time.Duration(v) * time.Second
 		}
 	})
 	return battle, chaos, team, wcfg
