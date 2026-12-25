@@ -237,7 +237,7 @@ void hook(const char* name, const void* target) { hook((uintptr_t)sym<void*>(nam
 
 // A stub per silenced function: logs its name (-v) and returns 0.
 extern "C" void growth_silent(const char* name) { if (g_verbose) fprintf(stderr, "growthhost: %s skipped\n", name); }
-extern "C" void growth_task(const char* name, uint32_t a, uint32_t b, uint32_t c);
+extern "C" int growth_task(const char* name, uint32_t a, uint32_t b, uint32_t c);
 void silence(uintptr_t fn, const char* name) {
   static unsigned char* page = nullptr;
   static size_t used = 4096;
@@ -359,9 +359,11 @@ void onLog(int level, const char* fmt, ...) {
 // ---- what the quests must hear: OnTaskXxx(TaskInterface*, a, b, c) of libtask
 struct TaskEvent { std::string name; uint32_t a, b, c; };
 std::vector<TaskEvent> g_tasks;
-extern "C" void growth_task(const char* name, uint32_t a, uint32_t b, uint32_t c) {
+// Always true: OnTaskForceAward tells whether the player has the quest, gogs asks before (wipeoutWeek).
+extern "C" int growth_task(const char* name, uint32_t a, uint32_t b, uint32_t c) {
   if (g_verbose) fprintf(stderr, "growthhost: %s %u %u %u\n", name, a, b, c);
   if (g_collect) g_tasks.push_back({name, a, b, c});
+  return 1;
 }
 // gs ASSERT_FAIL prints and returns 0, and the ASSERT macro then writes to that
 // address (a crash on purpose). Here a scratch int (below 2 GB: it returns int*
@@ -371,6 +373,20 @@ int* onAssert(const char* what, const char* file, int line) {
   fprintf(stderr, "growthhost: gs assert %s (%s:%d)\n", what ? what : "?", file ? file : "?", line);
   if (g_verbose) { void* bp = __builtin_frame_address(0); printStack((uintptr_t)__builtin_return_address(0), *(uintptr_t*)bp, 0); }
   return g_scratch;
+}
+
+// HomeWorldManager::CalcLivableLv: gs takes the table of its home world manager,
+// which is not here. HOME_LIVABLE_LEVEL_CONFIG: 10 x {name, from, ...}.
+int onLivableLv(float v) {
+  auto* c = sym<const char* (*)(void*, int)>("_ZN11itemdataman18get_first_data_ptrE9DATA_TYPE")(sym<void* (*)()>("_ZN4Game10GetDataManEv")(), 0x68);
+  int lvl = 0;
+  for (int k = 0; c && k < 10; k++) {
+    int from;
+    memcpy(&from, c + 20 * k + 0xc, 4);
+    if (from < 0) break;
+    if (v >= (float)from) lvl = k;
+  }
+  return lvl;
 }
 
 // The gs timer thread does not run: seconds are the system time, ticks 50 ms.
@@ -419,6 +435,7 @@ bool initGs() {
   for (uintptr_t* p = end - 1; p > ctors; p--)
     if (*p && *p != (uintptr_t)-1) ((void (*)())*p)();
   hook("ASSERT_FAIL", (void*)onAssert);
+  hook("_ZN16HomeWorldManager13CalcLivableLvEf", (void*)onLivableLv);
   hook("_ZN3Log3LogEiPKcz", (void*)onLog);
   // nothing leaves this process: GMSV (net, ctrl) and the database calls of GDB
   auto passed = [](const std::string& n) {  // these go to ctrl through onProtocol
@@ -657,7 +674,7 @@ const int kToPortrait = 12;  // Packet::to
 const int kChallengeAward = 241;  // S2C pvpladder_challenge_award
 const size_t kLastUpdateOff = 0x25ac;  // PlayerImpl: when the role was saved last
 const size_t kCombatOff = 264, kPropOff = 328, kPropSize = 4832;
-const size_t kVitalOff = 0x28b8, kFightOff = 0x2c18, kPKOff = 0x25bc, kTaskOff = 0x3348, kAwardOff = 0x3130, kLadderOff = 0x2da8;  // PlayerImpl: PlayerVital, PlayerFightValue, PlayerPK, TaskInterface, PlayerActivityAward
+const size_t kVitalOff = 0x28b8, kFightOff = 0x2c18, kPKOff = 0x25bc, kTaskOff = 0x3348, kAwardOff = 0x3130, kLadderOff = 0x2da8, kHomeVisitOff = 0x3380;  // PlayerImpl: PlayerVital, PlayerFightValue, PlayerPK, TaskInterface, PlayerActivityAward, PlayerPVPLadder, PlayerHomeVisit
 
 struct In {
   const unsigned char *p, *e;
@@ -738,6 +755,12 @@ void beat(void* imp) {
 //   22 {i32 instance, i32 section, u8 n, n x {i32 kind, i32 item, i32 n}}: a
 //      section of the blood arena passed (BloodPlayerImpl::DoBloodAward): what
 //      it gives the first time of the day, kind 0 items, 1 money; 1 when given
+//   23 {i32 status}: married or not (the title of a couple)
+//   24 {i32 vitality, i32 n}: a rest on a piece of furniture at home, once a day,
+//      with n of the item 2523 in the bags (PlayerImpl::InteractionAddVital)
+//   25 {i32 n, n x {i32 item, i32 n}}: what the visitors left for the owner of a
+//      home (HomeWorldManager::OwnerGetAllGift)
+//   26 {}: a gift gathered in a home (PlayerHomeVisit, counted for the day)
 void lookAt(Gamer& g, bool all) {
   struct Buf {
     alignas(16) char w[256] = {};
@@ -845,6 +868,27 @@ int32_t runCall(Gamer& g, In in) {
     if (in.bad) return -1;
     at<int8_t>(sym<void* (*)(void*)>("_ZNK10PlayerImpl9GetParentEv")(g.imp), 0x348) = (int8_t)status;
     sym<void (*)(void*)>("_ZN10PlayerImpl17UpdateCoupleTitleEv")(g.imp);
+    return 0;
+  }
+  if (which == 24) {
+    int add = in.get<int32_t>(), needs = in.get<int32_t>();
+    if (in.bad) return -1;
+    sym<void (*)(void*, int, int)>("_ZN10PlayerImpl19InteractionAddVitalEii")(g.imp, add, needs);
+    return 0;
+  }
+  if (which == 25) {
+    int n = in.get<int32_t>();
+    struct { int type; long param, x; } why{0x1e, 0, 0};  // change_reason
+    for (; n > 0 && !in.bad; n--) {
+      int tid = in.get<int32_t>(), num = in.get<int32_t>();
+      if (in.bad || tid <= 0 || num <= 0) continue;
+      sym<int (*)(void*, int, int, bool, int, int, const void*, int, int*, int*)>("_ZN10PlayerImpl11DeliverItemEiibiiRK13change_reasoniPiS3_")(
+          g.imp, tid, num, true, 0, 0x22, &why, 0, nullptr, nullptr);
+    }
+    return in.bad ? -1 : 0;
+  }
+  if (which == 26) {
+    sym<void (*)(void*)>("_ZN15PlayerHomeVisit24IncGatherIndoorMineCountEv")((char*)g.imp + kHomeVisitOff);
     return 0;
   }
   if (which == 22) {

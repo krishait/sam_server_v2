@@ -59,6 +59,9 @@ const (
 	commonCmdOpenWorlds    int32 = 13 // open world list
 	commonCmdLandmarkOwner int32 = 14 // new landmark owner announcement
 	commonCmdHomeLivable   int32 = 17 // SyncHomeLivable
+	commonCmdMaidStatu     int32 = 18 // the role has a maid now {role}
+	commonCmdIndoorNews    int32 = 19 // a new indoor style, for the chat {world, home tid, indoor tid, owner name}
+	commonCmdHomeOwnerName int32 = 20 // the owner's new name, to the line of the open home {owner, name}
 
 	homeMailOutbid        int64 = 9992
 	homeMailRevoke        int64 = 9993
@@ -428,7 +431,7 @@ func (m *HouseManager) updateHouse(world int32, ni uproto.HouseInfo) {
 	case old.Statu == homeStatuAuction && ni.Statu == homeStatuOwned:
 		if ni.Id <= homeConfigMaxSpecial {
 			s.lines.SendProtoToLine(homeLineID, uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdLandmarkOwner,
-				P1_64: int64(ni.Price), P1: world, P2: cfg.tid, Data: bytes.Clone(ni.OwnerName)})
+				P2_64: int64(ni.Price), P1: world, P2: cfg.tid, Data: bytes.Clone(ni.OwnerName)})
 		} else {
 			s.homeMail(homeMailNewNormalHome, ni.OwnerId, ni.OwnerName, 0, 0)
 		}
@@ -834,12 +837,50 @@ func (m *HouseManager) openWorldData() ([]int32, []byte) {
 }
 
 // homeBroadcastOpenWorlds: CommonCommand 13 to every line (NewWorldOpen
-// response). The original also broadcasts HomeOpenWorldListGet_Re to the
-// gates with uclient_sid 0, which the gate delivers to nobody; not sent.
+// response). p1 = 1 asks for the announcement in the chat; it goes to one
+// line only, the original asks every line and the chat gets it several times.
+// The original also broadcasts HomeOpenWorldListGet_Re to the gates with
+// uclient_sid 0, which the gate delivers to nobody; not sent.
 func (s *Server) homeBroadcastOpenWorlds() {
 	_, data := s.ext.house.openWorldData()
-	for _, line := range s.lines.LineIDs() {
-		s.lines.SendProtoToLine(line, uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdOpenWorlds, Data: data})
+	for i, line := range s.lines.LineIDs() {
+		say := int32(0)
+		if i == 0 {
+			say = 1
+		}
+		s.lines.SendProtoToLine(line, uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdOpenWorlds, P1: say, Data: data})
+	}
+}
+
+// homeOnRenameRole is HomeManager::OnRenameRole: the new name on the sign of
+// the house and in the open home.
+func (s *Server) homeOnRenameRole(roleID int64, name []byte) {
+	m := s.ext.house
+	m.mu.Lock()
+	k, ok := m.ownerIndex(roleID)
+	if !ok {
+		k, ok = m.auctionIndex(roleID)
+	}
+	if hi, there := m.houses[k]; ok && there && hi.OwnerId == roleID {
+		hi.OwnerName = bytes.Clone(name)
+		m.houses[k] = hi
+	} else {
+		ok = false
+	}
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	m.syncSingle(k)
+	h := s.home()
+	h.mu.Lock()
+	line := int32(0)
+	if hi := h.insts[roleID]; hi != nil && !hi.pending {
+		line = hi.line
+	}
+	h.mu.Unlock()
+	if line > 0 {
+		s.lines.SendProtoToLine(line, uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdHomeOwnerName, P1_64: roleID, Data: bytes.Clone(name)})
 	}
 }
 

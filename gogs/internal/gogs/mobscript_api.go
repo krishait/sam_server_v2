@@ -491,7 +491,13 @@ func (sc *mobScript) env() {
 	})
 	set("IsPurgatoryWarDay", ret(lua.LFalse))
 	set("IsCampWarDay", ret(lua.LFalse))
-	set("HomeInfo", ret(num(0), num(0), lua.LFalse))
+	set("HomeInfo", func(L *lua.LState) int { // home.go
+		statu, v, ok := int32(-1), int32(-1), false
+		if n.ext.homeInfo != nil {
+			statu, v, ok = n.ext.homeInfo(sc.w.tid, argInt(L, 2))
+		}
+		return push(L, num(float64(statu)), num(float64(v)), lua.LBool(ok))
+	})
 	for _, k := range []string{"GetLeagueReputation", "GetLeagueLevel", "GetLeagueRank", "GetLeagueIncReputation",
 		"GetAttackerReputation", "GetDefenderReputation"} {
 		set(k, ret(num(0)))

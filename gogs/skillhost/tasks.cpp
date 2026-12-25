@@ -1548,6 +1548,13 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
       c->facts[std::make_tuple(name, x, y)] = arg<int32_t>(a, n);
       break;
     }
+    case TEV_ACTIVE: {
+      uint32_t task = arg<uint32_t>(a, n);
+      static auto has = (int (*)(TaskInterface*, unsigned))gsimage_sym("_ZN13TaskInterface7HasTaskEj");
+      act(c, TACT_ACTIVE);
+      put<uint32_t>(c->out, task); put<uint8_t>(c->out, has && (has(t, task) & 0xff) != 0);
+      break;
+    }
     case TEV_VIP_UP:
       OnTaskVipLevelUp(t);
       break;

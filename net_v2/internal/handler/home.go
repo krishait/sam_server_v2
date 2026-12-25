@@ -66,6 +66,39 @@ type homeCalc struct {
 	storeMax  int32
 }
 
+// roleHomeState fills the home part of GetRole: the livable value (quests,
+// vitality of the furniture), whether there is a maid and whether the
+// upkeep of the home is not paid.
+func roleHomeState(tx *store.Tx, roleID int64, g *uproto.GameRoleInfo) {
+	hi, ok := getHomeInstance(tx, roleID)
+	if !ok {
+		return
+	}
+	if len(hi.MaidInfoMap) > 0 {
+		g.IsHaveMaid = 1
+	}
+	if house, ok := getHouse(tx, hi.WorldId, hi.HouseId); ok {
+		g.Livable = house.LivableValue
+		if house.MaintainStatu == 1 {
+			g.IsHomeFrozen = 1
+		}
+	}
+}
+
+// renameHouseOwner writes the new name of the role on its house.
+func renameHouseOwner(tx *store.Tx, roleID int64, name []byte) error {
+	hi, ok := getHomeInstance(tx, roleID)
+	if !ok {
+		return nil
+	}
+	house, ok := getHouse(tx, hi.WorldId, hi.HouseId)
+	if !ok || house.OwnerId != roleID {
+		return nil
+	}
+	house.OwnerName = name
+	return putHouse(tx, hi.WorldId, &house)
+}
+
 func (h *Handler) homeCalc() *homeCalc {
 	h.mu.RLock()
 	t := h.homeTempl

@@ -74,6 +74,7 @@ const (
 	tactGuildRepu = 22 // league.go
 	tactCampScore = 23 // camp.go
 	tactIntimacy  = 24 // couple.go
+	tactActive    = 25 // growth_role.go
 
 	s2cObtainItem   = 77
 	s2cSpendMoney   = 84
@@ -614,6 +615,10 @@ func (s *Server) onTaskActions(r *skillR) {
 			if p != nil && !r.bad {
 				s.intimacyAdd(p, num)
 			}
+		case tactActive:
+			if task, has := r.u32(), r.u8() != 0; p != nil && !r.bad {
+				go s.wipeoutWeek(p, task, has) // growth_role.go
+			}
 		case tactUseItem: // useitem.go
 			where, idx, tid, res := r.u8(), r.u16(), r.i32(), r.i32()
 			if p != nil && !r.bad {
@@ -777,6 +782,10 @@ func (s *Server) taskCash(p *Player, cash, bind int32, task uint32) {
 func (s *Server) taskTransport(p *Player, world int32, x, y, z float32, dir uint8) {
 	old := s.world.snap(p)
 	if inst := s.instOfKey(old.WorldTid); inst != nil { // instance.go
+		if s.homeJump(p, place{world, x, y, z, dir}) { // home_world.go
+			s.count("task.transport")
+			return
+		}
 		if inst.t.mapTid != world {
 			log.Printf("gogs: role %d quest teleport to world %d refused inside instance %d", p.RoleID, world, inst.id)
 			s.count("task.transport_refused")

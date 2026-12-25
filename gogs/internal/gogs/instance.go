@@ -247,6 +247,7 @@ type instWorld struct {
 	ladder    *ladderFight    // ladder.go
 	battle    *battleField    // battle.go
 	camp      *campFight      // camp.go
+	home      *homeWorld      // home_world.go
 	stop      chan struct{}
 }
 
@@ -260,9 +261,10 @@ type instPlayer struct {
 	first    bool  // first enter of the role (instance_first_enter)
 	enterErr int32 // CheckFirstEnterCondition failed: told at get_all_data, then out
 	told     bool
-	noTeam   int  // seconds out of the instance's team (instance_team.go)
-	teamKick int  // seconds to the kick for that (0 none)
-	resumed  bool // logged in into it: ctrl does not know the way back
+	noTeam   int    // seconds out of the instance's team (instance_team.go)
+	teamKick int    // seconds to the kick for that (0 none)
+	resumed  bool   // logged in into it: ctrl does not know the way back
+	to       *place // home_world.go: where he goes from a home
 }
 
 type instHandoff struct {
@@ -371,6 +373,9 @@ func (s *Server) instLeave(roleID int64) {
 	if inst != nil {
 		s.instPlayerEvent(inst.key, roleID, 0, 0) // commander.go
 		s.instTeamLeave(inst, roleID)             // instance_team.go
+		if inst.home != nil {
+			s.homeGone(inst, roleID)
+		}
 	}
 }
 
@@ -578,8 +583,8 @@ func (s *Server) instMake(t *instTempl, team int64, n int, level int32, mob uint
 		sys.insts[key].blood = inst.battle.blood != nil
 		sys.insts[key].ratio, sys.insts[key].difficulty = mobRatio{1, 1, 1, 1}, 1
 	}
-	if inst.camp != nil {
-		sys.insts[key].camp = true
+	if inst.camp != nil || inst.home != nil {
+		sys.insts[key].camp, sys.insts[key].home = inst.camp != nil, inst.home != nil
 		sys.insts[key].ratio, sys.insts[key].difficulty = mobRatio{1, 1, 1, 1}, 1
 	}
 	w := sys.world(key) // InitWorld: spawn now, the born place comes from the markers
@@ -613,7 +618,7 @@ func (n *npcSystem) instMarker(w *npcWorld, sa *spawnArea) bool {
 	case roleBornPlace:
 		if (w.inst.battle || w.inst.camp) && int32(tid) == w.inst.rebornTid {
 			w.inst.foe, w.inst.foeDir, w.inst.hasFoe = a.Pos, sa.dir, true
-		} else if int32(tid) == w.inst.bornTid {
+		} else if int32(tid) == w.inst.bornTid || w.inst.home {
 			w.inst.entry, w.inst.entryDir, w.inst.hasEntry = a.Pos, sa.dir, true
 			w.inst.entries = append(w.inst.entries, place{0, a.Pos[0], a.Pos[1], a.Pos[2], sa.dir})
 		}
@@ -695,7 +700,7 @@ func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.byID[instID]
-	if inst == nil || inst.status >= instStatusClosing || (inst.ladder != nil && inst.ladder.attacker != p.RoleID) || (inst.battle != nil && (loginType != inst.battle.loginType() && !(resume && inst.battle.blood != nil) || inst.battle.players[p.RoleID] == nil)) || (resume && !inst.mayResume(p.RoleID, team)) || (inst.camp != nil) != (loginType == loginCamp) {
+	if inst == nil || inst.status >= instStatusClosing || (inst.ladder != nil && inst.ladder.attacker != p.RoleID) || (inst.battle != nil && (loginType != inst.battle.loginType() && !(resume && inst.battle.blood != nil) || inst.battle.players[p.RoleID] == nil)) || (resume && !inst.mayResume(p.RoleID, team)) || (inst.camp != nil) != (loginType == loginCamp) || (inst.home != nil) != (loginType == loginHome) || (inst.home != nil && inst.home.status >= homeAsked) {
 		st.mu.Unlock()
 		return false
 	}
@@ -734,6 +739,10 @@ func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64
 	}
 	if inst.camp != nil {
 		s.campLogin(p, inst)
+		return true
+	}
+	if inst.home != nil {
+		s.homeLogin(p, inst)
 		return true
 	}
 	if pl.first {
@@ -829,6 +838,11 @@ func (s *Server) instEnter(p *Player) {
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.in[p.RoleID]
+	if inst != nil && inst.home != nil {
+		st.mu.Unlock()
+		s.homeEnter(p, inst) // home_world.go
+		return
+	}
 	if inst != nil && (inst.ladder != nil || inst.camp != nil) {
 		inst = nil
 	}
@@ -882,6 +896,9 @@ func (s *Server) instWorldStatus(p *Player, key int32) (map[string]any, bool) {
 	if inst.ladder != nil {
 		return map[string]any{"worldType": ladderWorldType, "param1": ladderInstTid, "param2": 0, "param3": 0, "param4": 0}, true
 	}
+	if inst.home != nil {
+		return map[string]any{"worldType": homeWorldType, "param1": inst.t.id, "param2": 0, "param3": 0, "param4": 0}, true
+	}
 	typ := worldTypeGeneral
 	if s.trans != nil {
 		if t := s.trans.types[inst.t.mapTid]; t != 0 {
@@ -928,6 +945,8 @@ func (s *Server) instRun(inst *instWorld) {
 				s.battleTick(inst)
 			} else if inst.camp != nil {
 				s.campTick(inst)
+			} else if inst.home != nil {
+				s.homeTick(inst)
 			} else {
 				s.instTick(inst)
 			}
@@ -1101,6 +1120,11 @@ func (s *Server) leaveInstance(p *Player) {
 	inst := st.in[p.RoleID]
 	if inst != nil && (inst.ladder != nil || inst.battle != nil && (inst.battle.arena || inst.battle.chaos != nil)) { // pvpladder_leave; arena.go, chaos.go: to the end
 		inst = nil
+	}
+	if inst != nil && inst.home != nil {
+		st.mu.Unlock()
+		s.homeOut(p, inst, nil, false)
+		return
 	}
 	var reason int32
 	if inst != nil {

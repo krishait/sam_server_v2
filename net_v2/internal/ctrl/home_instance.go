@@ -333,6 +333,12 @@ func (s *Server) homeEnter(owner, visitor int64) int32 {
 // home instance (CreateInstance -> SelectInstanceServer).
 func (s *Server) homeCreateInstance(owner, visitor int64, ri uproto.InstanceRoleInfo) (int32, int32, uint32) {
 	line, worldTid := s.insts.PickHostLine(homeInstanceTID, s.lines)
+	for _, id := range []int64{owner, visitor} { // ChooseOptimizeServer: the line of the creator, when it can
+		if o, ok := s.roles.GetOnline(id); ok && s.insts.Hosts(homeInstanceTID, o.LineID) {
+			line = o.LineID
+			break
+		}
+	}
 	peer := s.lines.PeerForLine(line)
 	if line <= 0 || peer == nil {
 		log.Printf("ctrl[home] no line for home instance tid=%d owner=%d", homeInstanceTID, owner)

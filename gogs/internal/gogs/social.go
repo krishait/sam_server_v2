@@ -290,6 +290,10 @@ func (s *Server) quickGoto(p *Player, world, line int32, x, y, z float32) {
 		refuse(errQuickGotoSoon)
 		return
 	}
+	if !s.homeOpen(world) { // home.go
+		refuse(errHomeWorld)
+		return
+	}
 	if s.fighting(p) {
 		refuse(errQuickGotoFight)
 		return
@@ -297,7 +301,7 @@ func (s *Server) quickGoto(p *Player, world, line int32, x, y, z float32) {
 	switch {
 	case world == 9 || world == 0x34 || world == 0x35: // IsPurgatoryIsland
 		line = purgatoryLine
-	case world >= homeWorldFirst && world <= homeWorldLast:
+	case homeMap(world):
 		line = homeLine
 	}
 	if line > 0 && line != s.cfg.LineID {

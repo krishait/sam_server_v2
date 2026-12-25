@@ -221,6 +221,9 @@ type npcExt struct {
 	people    map[int64]npcAIPlayer  // the players of the line, the dead too
 	sceneVars map[int32][]int32      // commander.go
 	aggroEv   atomic.Bool            // skillhost sends AddAggro events (0x87)
+
+	// homeInfo is HomeInfo of the scripts (home.go; nil = no homes).
+	homeInfo func(world, house int32) (statu, value int32, ok bool)
 }
 
 type npcCastReq struct {

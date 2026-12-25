@@ -11,6 +11,7 @@ import (
 
 	"samnet/internal/gamedata"
 	"samnet/internal/gsproto"
+	"samnet/internal/uproto"
 )
 
 // transport.go: moving between locations (worlds) on this line, like the
@@ -133,8 +134,26 @@ func (s *Server) handleTransport(p *Player, f gsproto.Obj) {
 	world, _ := f.Int("target_world_tid")
 	id, _ := f.Int("transpoint_id")
 	x, y, z, ok := s.trans.target(int32(world), int32(id))
-	if s.instOfKey(s.world.snap(p).WorldTid) != nil { // instance.go: InstancePlayerImpl::LongJump
+	home, _ := s.homeOf(p.RoleID)                                    // home_world.go: HomePlayerImpl::LongJump
+	if s.instOfKey(s.world.snap(p).WorldTid) != nil && home == nil { // instance.go: InstancePlayerImpl::LongJump
 		ok = false
+	}
+	if ok && !s.homeOpen(int32(world)) { // home.go
+		s.count("transport.refused")
+		s.errMsg(p, errHomeWorld)
+		return
+	}
+	if ok && s.homeJump(p, place{int32(world), x, y, z, 0}) {
+		s.count("transport.ok")
+		s.sendCmd(p, "transport_re", map[string]any{"ret": 0})
+		return
+	}
+	if ok && homeMap(int32(world)) && s.cfg.LineID != homeLine {
+		s.count("transport.ok")
+		s.sendCmd(p, "transport_re", map[string]any{"ret": 0})
+		s.homeAsk(uproto.TypePlayerChangeWorld, &uproto.PlayerChangeWorld{Roleid: p.RoleID, DstLineID: homeLine, WorldTid: int32(world),
+			WorldPos: uproto.UCoordinate{X: x, Y: y, Z: z}})
+		return
 	}
 	if !ok {
 		log.Printf("gogs: role %d transport to world %d point %d refused", p.RoleID, world, id)

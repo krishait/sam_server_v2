@@ -160,6 +160,7 @@ type npcInstWorld struct {
 	battle bool // battle.go: rebornTid marks the place of the other side
 	blood  bool // blood.go: also when it is a revival place
 	camp   bool // camp.go: as battle, other markers
+	home   bool // home_world.go: any born place is the way in
 	foe    [3]float32
 	foeDir uint8
 	hasFoe bool

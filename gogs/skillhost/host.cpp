@@ -1134,8 +1134,8 @@ static void sendDrop(ActiveImpl* npc, ActiveImpl* owner, const Drop& d) {
   sendFrame(0x8E, o);
 }
 
-// 0x14 {i64 mine, i64 owner, i32 world, f32 x, y, z, u8 n, n x u32 drop table}:
-// MineMatterImpl::PlayerGatherMine; the items go back as a drop (0x8E, body 0).
+// 0x14 {i64 mine, i64 owner, i32 world, f32 x, y, z, u8 n, n x u32 drop table,
+// u8 m, m x {i32 item, i32 count}: bound items on top}: MineMatterImpl::PlayerGatherMine; the items go back as a drop (0x8E, body 0).
 static void opMineDrop(In& in) {
   int64_t mine = in.get<int64_t>(), owner = in.get<int64_t>();
   int world = in.get<int32_t>();
@@ -1146,9 +1146,14 @@ static void opMineDrop(In& in) {
     unsigned t = in.get<uint32_t>();
     if (i < 8) tables[i] = t;
   }
+  std::vector<std::pair<int, int>> extra;
+  for (int m = in.get<uint8_t>(); m > 0 && !in.bad; m--) {
+    int tid = in.get<int32_t>();
+    extra.push_back({tid, in.get<int32_t>()});
+  }
   if (in.bad) { LOGI("skillhost: bad mine drop\n"); return; }
   Drop d;
-  rw_mine_drop(tables, n < 8 ? n : 8, d);
+  rw_mine_drop(tables, n < 8 ? n : 8, extra, d);
   if (d.items.empty()) return;
   Out o;
   o.i64(mine).i64(owner).i32(world).vec(pos).f32(0.f);

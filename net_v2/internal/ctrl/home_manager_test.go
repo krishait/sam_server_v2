@@ -161,6 +161,10 @@ func TestHomeIndoorBuyFlow(t *testing.T) {
 	homeFurnitureSteps(t, ds, owner)
 	// maid: get one, activate it (CommonCommand 12 -> 11 {owner, tid, index, 0})
 	_ = ds.line.pc.SendProto(uproto.TypeGHomeMaidGet, &uproto.GHomeMaidGet{Roleid: owner, Tid: 8800})
+	fr = waitProtoMatching(t, ds.line, uproto.TypeCommonCommand, func(b []byte) bool {
+		var c uproto.CommonCommand
+		return decodeProto(b, &c) == nil && c.Cmd == commonCmdMaidStatu && c.P1_64 == owner
+	})
 	fr = waitProtoMatching(t, ds.line, uproto.TypeGHomeMaidGetRe, func([]byte) bool { return true })
 	var mg uproto.GHomeMaidGetRe
 	_ = decodeProto(fr.payload, &mg)
@@ -187,6 +191,7 @@ func TestHomeIndoorBuyFlow(t *testing.T) {
 		t.Fatalf("decorate CC = %+v", cc)
 	}
 
+	homeLoginSteps(t, ds, owner, k)
 	homeGiftSteps(t, ds, owner, k)
 
 	// takeback after 28 days without maintenance: house back to free
@@ -226,4 +231,27 @@ func TestHomeRefundMath(t *testing.T) {
 	if fee != 100 || items != 900 || cash != 0 {
 		t.Fatalf("fee %d items %d cash %d", fee, items, cash)
 	}
+}
+
+// homeLoginSteps: the role data of a login carry the home, a new name of the
+// owner goes on the house.
+func homeLoginSteps(t *testing.T, ds *dualStack, owner int64, k houseKey) {
+	t.Helper()
+	role := func() uproto.GameRoleInfo {
+		raw, err := ds.ctrl.db.CallRPCSync(uproto.TypeGetRole, &uproto.GetRoleReq{Key: uproto.RoleId{Id: owner}, DataMask: 0x08}, 5*time.Second)
+		var res uproto.GetRoleRes
+		if err != nil || decodeProto(raw, &res) != nil || res.Retcode != 0 {
+			t.Fatalf("GetRole: %v %d", err, res.Retcode)
+		}
+		return res.Value
+	}
+	if g := role(); g.IsHaveMaid != 1 || g.IsHomeFrozen != 0 {
+		t.Fatalf("home part of GetRole: maid %d frozen %d livable %v", g.IsHaveMaid, g.IsHomeFrozen, g.Livable)
+	}
+	name := uproto.EncodeUTF16LE("Renamed")
+	ds.ctrl.homeOnRenameRole(owner, name)
+	waitProtoMatching(t, ds.line, uproto.TypeSyncHouseInfo, func(b []byte) bool {
+		var sh uproto.SyncHouseInfo
+		return decodeProto(b, &sh) == nil && len(sh.HouseInfoVector) == 1 && string(sh.HouseInfoVector[0].OwnerName) == string(name)
+	})
 }

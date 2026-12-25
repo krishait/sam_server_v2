@@ -382,6 +382,7 @@ func (s *Server) regionCame(p *Player, world int32) {
 		}
 	}
 	n.mu.Unlock()
+	s.homeShowSigns(world, p) // home.go
 	tid := s.mapTid(world)
 	k := newPkt(s2cRegionInfo).i32(tid).u16(uint16(len(ids)))
 	for _, id := range ids {

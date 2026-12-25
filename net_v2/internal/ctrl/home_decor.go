@@ -1,6 +1,7 @@
 package ctrl
 
 import (
+	"bytes"
 	"sync"
 
 	"samnet/internal/uproto"
@@ -367,6 +368,10 @@ func (s *Server) homeMaidGet(p *PeerConn, body []byte) {
 	}
 	reply := func(ret int32, v uproto.VitalRoleData, maids []uproto.MaidInfo) {
 		homeVData(p, ret, msg.Roleid, v)
+		if ret == 0 { // DBHomeMaidGet::DoResponse: the role has a maid from now on
+			_ = p.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdMaidStatu, P1_64: msg.Roleid})
+			s.homeSyncHost(msg.Roleid, -1)
+		}
 		_ = p.SendProto(uproto.TypeGHomeMaidGetRe, &uproto.GHomeMaidGetRe{Retcode: ret, Roleid: msg.Roleid, MaidInfoVector: maids})
 	}
 	if !s.lockHomeInstance(msg.Roleid) {
@@ -422,8 +427,13 @@ func (s *Server) homeIndoorUpdate(p *PeerConn, body []byte) {
 			hi.HomeType, hi.NextMaintainMoney = msg.HomeType, res.NextMaintainMoney
 			m.houses[k] = hi
 		}
+		land, hasLand := m.landmarkCfg(k.id)
 		m.mu.Unlock()
 		s.homeUpdateLivable(k, res.Livable, res.ComfortLevel)
 		go s.homeSyncHost(msg.Roleid, -1)
+		if ok && hasLand {
+			_ = p.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdIndoorNews,
+				P1_64: int64(k.world), P2_64: int64(land.tid), P1: ind.id, Data: bytes.Clone(hi.OwnerName)})
+		}
 	}
 }

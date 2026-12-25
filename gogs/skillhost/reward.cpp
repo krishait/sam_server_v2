@@ -238,11 +238,18 @@ void rw_table_drop(const std::vector<unsigned>& tables, int ownerProf, int diffi
 
 // MineMatterImpl::PlayerGatherMine: GenItemFromDroptable(table, 0, list, 32 -
 // n, 0, 0, 1, 0, false, 1) for each drop table, at most 32 entries.
-void rw_mine_drop(const unsigned* tables, int n, Drop& out) {
+// extra: bound items on top (HomeWorldManager::GetGiftbag).
+void rw_mine_drop(const unsigned* tables, int n, const std::vector<std::pair<int, int>>& extra, Drop& out) {
   if (!reward_ready()) return;
   DropInfo l[32];
   memset(l, 0, sizeof l);
   int got = 0;
+  for (auto& it : extra) {
+    if (it.first <= 0 || it.second <= 0 || got >= 32) continue;
+    l[got].tid = it.first;
+    l[got].count = it.second;
+    l[got++].addonProc = 0x10;
+  }
   for (int i = 0; i < n && got < 32; i++) {
     if (!tables[i]) continue;
     int k = GenFromTable(items_dataman(), tables[i], 0.f, l + got, (unsigned long)(32 - got), 0, 0.f, 1.f, 0, false, 1.f);

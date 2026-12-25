@@ -131,6 +131,7 @@ func (s *Server) onExtDBConnect() {
 // onExtRenameRole updates names kept by the extra managers (tower records).
 func (s *Server) onExtRenameRole(roleID int64, newName []byte) {
 	go s.ext.tower.OnRoleChanged(roleID, newName, -1)
+	go s.homeOnRenameRole(roleID, newName) // home_manager.go
 }
 
 // onExtRoleDataSync reacts to SyncRoleData from GS (profession change in tower

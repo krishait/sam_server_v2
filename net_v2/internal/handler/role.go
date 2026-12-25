@@ -142,6 +142,8 @@ func (h *Handler) onGetRole(_ gnetsrv.Session, _ uint32, body []byte) ([]byte, e
 			}
 		}
 
+		roleHomeState(tx, req.Key.Id, g)
+
 		if (req.DataMask & 0x08) != 0 {
 			if dRaw, ok, _ := tx.Get("detail", key); ok {
 				if err := decodeMsg(dRaw, &g.Detail); err != nil {
@@ -832,6 +834,9 @@ func (h *Handler) onDBRenameRole(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 		}
 		rr := uproto.RoleRenameInfo{Roleid: req.Roleid, Rolename: req.NewName}
 		_ = tx.Put("rolerename", key, encodeMsg(&rr))
+		if err := renameHouseOwner(tx, req.Roleid, req.NewName); err != nil {
+			return err
+		}
 		var det uproto.RoleDetail
 		if dRaw, ok, _ := tx.Get("detail", key); ok {
 			_ = decodeMsg(dRaw, &det)

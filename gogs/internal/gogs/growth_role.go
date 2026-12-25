@@ -592,8 +592,11 @@ func (s *Server) growTasks(p *Player, l []growTask) {
 }
 
 const (
-	tevNamed = 23
-	tevFact  = 24
+	tevNamed  = 23
+	tevFact   = 24
+	tevActive = 25
+
+	errWipeoutQuest = 0xb9
 )
 
 // taskFight gives the quests the fight value.
@@ -1048,6 +1051,22 @@ func (s *Server) handleGrowCmd(p *Player, name string, data []byte) bool {
 		s.count("growth.off")
 		return true
 	}
+	if name == "wipeout_week_task" && len(data) == 6 {
+		s.taskEvent(p, tevActive, data[2:]) // the answer is tactActive
+		return true
+	}
 	s.growCmd(p, name, data, fl)
 	return true
+}
+
+// wipeoutWeek is PlayerWipeoutTask::WipeoutWeekTask: a weekly quest finished by
+// the maid of the player's home for some items, up to a number of times that
+// grows with the comfort of the home. has: he has the quest (OnTaskForceAward).
+func (s *Server) wipeoutWeek(p *Player, task uint32, has bool) {
+	if !has {
+		s.count("growth.wipeout_no_quest")
+		s.errMsg(p, errWipeoutQuest)
+		return
+	}
+	s.growCmd(p, "wipeout_week_task", binary.LittleEndian.AppendUint32([]byte{187, 0}, task), growCommands["wipeout_week_task"])
 }

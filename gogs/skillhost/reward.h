@@ -59,7 +59,7 @@ void rw_team_drop(int monsterTid, int npcLevel, bool unique, int difficulty, boo
                   std::map<int64_t, Drop>& out);
 
 // MineMatterImpl::PlayerGatherMine: the items of a mine's drop tables.
-void rw_mine_drop(const unsigned* tables, int n, Drop& out);
+void rw_mine_drop(const unsigned* tables, int n, const std::vector<std::pair<int, int>>& extra, Drop& out);
 
 // ItemManager::GenerateItem for a quest reward: count clamped to the pile
 // size, bind sets the bound flag, expire (unix time, 0: none) as given.

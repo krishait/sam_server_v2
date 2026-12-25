@@ -182,6 +182,7 @@ type mineObj struct {
 	coolTo  time.Time
 	busy    int64 // the player gathering it (never with multi)
 	left    int32 // how often it can still be gathered
+	gift    int64 // home_world.go: for the visitors of this player's home
 }
 
 type mineState struct {
@@ -502,6 +503,12 @@ func (s *Server) gather(p *Player, mid int64, task, task2 uint32) {
 		return
 	}
 	mo := m.mine
+	if mo.gift != 0 && !s.homeMayGather(p) {
+		st.mu.Unlock()
+		s.count("mine.refused")
+		s.errorMessage(p, errHomeMineDay)
+		return
+	}
 	t := mo.t
 	v := s.world.snap(p)
 	now := time.Now()
@@ -731,7 +738,11 @@ func (s *Server) gatherDone(p *Player, g *gathering) {
 	s.gatherSend(m, newPkt(s2cGatherEnd).i64(p.RoleID).i64(m.id))
 	s.count("mine.gathered")
 	if !t.multi || t.roll { // what many gather gives things only with is_need_roll
-		s.mineDrop(p, m)
+		var extra [][2]int32
+		if mo.gift != 0 {
+			extra = s.homeGather(p, m) // home_world.go
+		}
+		s.mineDrop(p, m, extra)
 	}
 	if first {
 		s.mineRune(p, t.rune, t.runeLevel)
@@ -804,16 +815,21 @@ func (s *Server) mineLeave(role int64) {
 }
 
 // mineDrop asks skillhost for the drop of the mine's tables (op 0x14); the
-// matters come back as a monster drop (0x8E, reward.go onDrop).
-func (s *Server) mineDrop(p *Player, m *matter) {
+// matters come back as a monster drop (0x8E, reward.go onDrop). extra: bound
+// items on top, {item, count}.
+func (s *Server) mineDrop(p *Player, m *matter, extra [][2]int32) {
 	t := m.mine.t
-	if t.drop == [4]uint32{} || s.combat == nil || !s.combat.link.up() {
+	if t.drop == [4]uint32{} && len(extra) == 0 || s.combat == nil || !s.combat.link.up() {
 		return
 	}
 	w := &skillW{}
 	w.i64(m.id).i64(p.RoleID).i32(m.world).f32(m.x).f32(m.y).f32(m.z).u8(4)
 	for _, d := range t.drop {
 		w.u32(d)
+	}
+	w.u8(uint8(len(extra)))
+	for _, it := range extra {
+		w.i32(it[0]).i32(it[1])
 	}
 	s.combat.link.send(0x14, w)
 }

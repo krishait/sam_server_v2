@@ -71,6 +71,7 @@ enum TaskEv {
   TEV_VIP_UP = 21,        // a new VIP level: OnTaskVipLevelUp
   TEV_FACT = 24,          // u8 n, name of a TaskInterface function, i64 a, b, i32 value: the answer to TACT_FACT
   TEV_NAMED = 23,         // u8 n, name of an OnTask... function, u32 a, b, c: what growthhost saw gs call
+  TEV_ACTIVE = 25,        // u32 task: does the player have it (the answer is TACT_ACTIVE)
   TEV_MAIL = 22,          // u32 mail: PlayerImpl::DeliverMail (the answer is TACT_MAIL)
 };
 
@@ -99,6 +100,7 @@ enum TaskAct {
   TACT_UNSUMMON = 21,   // u16 n, n x i64 unit (UnsummonUnits)
   TACT_LEAGUE_REPU = 22,  // i32 id, i32 delta: OI_ModifyLeagueReputation of his guild
   TACT_INTIMACY = 24,     // i32 (DeliverIntimacy)
+  TACT_ACTIVE = 25,       // u32 task, u8 the player has it
   TACT_CAMP_SCORE = 23,   // i32 what, i32 number (DeliverBattleFieldTaskScore)
 };
 
