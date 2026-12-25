@@ -985,9 +985,11 @@ void ObjectInterface::EnhanceFinalDamageFadeRatio(int v) {
   f += v;
   if (f > 1000) f = 1000;
 }
-void ObjectInterface::EnhanceExpIncRatio(float) {
+void ObjectInterface::EnhanceExpIncRatio(float v) {
   if (!ours(_imp)) return;
- }  // exp ratios are 1 on this line
+  A->expBuffs += v;  // host.cpp incExp
+  LOGV("skillhost: %lld exp from buffs %+g = %g\n", (long long)A->id.id, v, A->expBuffs);
+}
 // max / min run speed (active_prop + 0x12c4 / 0x12c8); gs puts 15 back as the
 // max, skillhost keeps its default 20 (opAddPlayer)
 void ObjectInterface::SetSpeedLimit(bool isMax, bool on, float v) {

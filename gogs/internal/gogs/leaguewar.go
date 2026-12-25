@@ -642,9 +642,16 @@ func (s *Server) mapBonus(p *Player) float32 {
 }
 
 // userData is Game::SetUserData: a value all lines share; ctrl keeps it.
-func (s *Server) userData(key int32, v []byte) {
-	const opSet, typRaw = 2, 5
-	w := (&skillW{}).u32(1).i32(key).i32(opSet).u32(uint32(len(v))).u8(typRaw).raw(v)
+func (s *Server) userData(key int32, v []byte) { s.commonData(key, cdTypeRaw, v) }
+
+const (
+	cdOpSet   = 2
+	cdTypeInt = 1
+	cdTypeRaw = 5
+)
+
+func (s *Server) commonData(key int32, typ uint8, v []byte) {
+	w := (&skillW{}).u32(1).i32(key).i32(cdOpSet).u32(uint32(len(v))).u8(typ).raw(v)
 	m := &uproto.CommonDataSync{Data: w.b}
 	s.onCommonData(m) // ctrl tells the other lines only
 	if s.ctrl != nil {

@@ -288,10 +288,15 @@ func TestBloodArena(t *testing.T) {
 	}
 	near(0) // they attack who comes within 20 m
 	platformUntil(t, "a defender attacks", 15*time.Second, func() bool {
-		a, _ := line.combat.actor(roles[0])
-		return a.hp < a.maxHP
+		for _, id := range roles { // it may have seen the other one first
+			if a, _ := line.combat.actor(id); a.hp < a.maxHP {
+				return true
+			}
+		}
+		return false
 	})
 	full(0)
+	full(1)
 	kill(0, l[0])
 	until("the first section is over", bloodChoose)
 	for i, x := range bots {

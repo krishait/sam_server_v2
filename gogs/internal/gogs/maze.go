@@ -61,13 +61,12 @@ const (
 	mazeReUse     = 3
 	mazeReMove    = 4
 
-	mazeCells     = 25
-	mazeBuffs     = 50
-	mazeLayerMax  = 600
-	mazeEpochs    = 10
-	mazeLevels    = 5
-	mazeDataLen   = 4 * (7 + 2*mazeBuffs + 4*mazeCells)
-	mazeStageOpen = 0 // Game::_server_stage: gogs does not get it, all stages have the same monsters
+	mazeCells    = 25
+	mazeBuffs    = 50
+	mazeLayerMax = 600
+	mazeEpochs   = 10
+	mazeLevels   = 5
+	mazeDataLen  = 4 * (7 + 2*mazeBuffs + 4*mazeCells)
 
 	repuMazeCoins = 46
 	repuMazeLayer = 47
@@ -377,14 +376,14 @@ func mazeWay(exit int32) []int32 {
 }
 
 // monster is GetMonsterID: the floor's monster for a cell type (0: none).
-func (c *mazeConf) monster(e *gamedata.Elements, level uint8, layer, cell int32) uint32 {
+func (c *mazeConf) monster(e *gamedata.Elements, stage int32, level uint8, layer, cell int32) uint32 {
 	if layer < 1 || layer > mazeLayerMax {
 		return 0
 	}
 	var table uint32
 	for i := 0; i < int(min(le32(c.monsters, 0xd0), mazeLevels)); i++ { // GetMonsterConfigID
 		if l := uint32(level); l >= le32(c.monsters, 0xd4+8*i) && l <= le32(c.monsters, 0xd8+8*i) {
-			table = le32(c.monsters, 8+4*(mazeStageOpen*mazeLevels+i))
+			table = le32(c.monsters, 8+4*(int(stage)*mazeLevels+i))
 			break
 		}
 	}
@@ -794,7 +793,7 @@ func (s *Server) mazeInst(p *Player, tid int32) (mob uint32, drops []uint32) {
 	if !ok || cell.pass != 0 {
 		return 0, nil
 	}
-	mob = c.monster(e, s.world.snap(p).Level, m.layer, cell.typ)
+	mob = c.monster(e, s.stageNow(), s.world.snap(p).Level, m.layer, cell.typ)
 	r, err := e.GetByName("MONSTER_CONFIG", mob)
 	if err != nil || len(r.Raw) < monDropTable+12 {
 		return 0, nil

@@ -153,6 +153,21 @@ Not done: `min_fight_value` (0x5f).
 
 Tests: `TestHomeTeamDungeon`, `TestHomeRandomRegister`, `TestHomeThenCross`; with gogs lines `TestPlatformDungeon`, `TestPlatformCross`.
 
+## Snapshots of the top lists and the flowers of the week (2026-12-26)
+
+`ctrl/top_schedule.go` (original `IntimeTopMgr::Update/FreshIntimeTop/UpdateSnapshotTable/WeeklyFlowersAward`):
+
+- every hour the tables 2001… and the guilds 2101 (mask 4), at 5:00 also the daily group (mask 8, it has no tables), on Monday at 5:00 the flowers of the week 6013 (mask 0x10). Until now a snapshot was taken once a day, the weekly one never. Local time;
+- the old place (`Oldrank`) comes from the snapshot before, 0 = was not in it;
+- after the snapshot the list of murders (12) starts anew every hour, the flowers (13) every week. The clear time of table 13 tells the DB to count the flowers of a role from 0;
+- lines hear about a snapshot with 868 and ask for the tables with 867. While the lists are not loaded from the DB the answer is 1 and the line asks again.
+
+**Award for the flowers of the week**: the first 100 get the mail 6450 with the crystals for flowers that were paid with crystals and a bonus for the place: 2000, 1600, 1500 … 150 for 1–30, 100 for 31–50, 50 for 51–100 (bound crystals).
+
+Difference: when ctrl was off on Monday at 5:00, the weekly part runs at the next start; the original would wait another week.
+
+Tests: `TestTopMaskAt`, `TestTopSnapshots`, `TestWeeklyFlowers`.
+
 ## Not implemented yet
 
 - Blood: the opening hours of the template are checked by the line that judges the registration (gogs and the C++ gs), ctrl does not look at them.

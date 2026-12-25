@@ -1077,12 +1077,17 @@ static bool levelUp(ActiveImpl* a) {
   return true;
 }
 
-// PlayerImpl::IncExp(exp, reason 2 = kill): exp ratios are 1 here (no exp
-// items, server stage or double exp on this line).
-static void incExp(ActiveImpl* a, int64_t exp, const Vector3& pos, int reason = 2, int param = 0) {
+// PlayerImpl::IncExp(exp, reason 2 = kill): with the buffs for exp and the
+// bonus for the level of the server (stage false: it is in already). The double
+// exp of an hour is not there (the client does not have it any more).
+static void incExp(ActiveImpl* a, int64_t exp, const Vector3& pos, int reason = 2, int param = 0, bool stage = true) {
   // reward_ready() resolves the gs level tables on first use: a quest exp
   // award before the first kill came here with them unresolved (crash)
   if (exp <= 0 || !reward_ready()) return;
+  if (a->expBuffs != 0) exp = (int64_t)((float)exp * (1.f + a->expBuffs));
+  if (stage && reason != 0x16 && reason != 0x1a && a->stageBonus > 0 && a->level() >= a->stageFrom && a->level() <= a->stageTo)
+    exp = (int64_t)((float)exp * (1.f + a->stageBonus));
+  if (exp <= 0) return;
   if (reason == 2 && a->war.owner > 0) exp = (int64_t)((a->war.owner + 1.f) * (float)exp);  // the map of his guild
   int lvl = a->level();
   int64_t need = rw_lvlup_exp(lvl);
@@ -1373,6 +1378,11 @@ static void setGrow(ActiveImpl* a, In& in) {
   }
   if (!in.bad && in.off + 20 <= in.n)  // gogs blood_skill.go
     for (int& v : a->bloodPlus) v = in.get<int32_t>();
+  if (!in.bad && in.off + 6 <= in.n) {  // the level of the server (gogs top_title.go)
+    a->stageFrom = in.get<uint8_t>();
+    a->stageTo = in.get<uint8_t>();
+    a->stageBonus = in.get<float>();
+  }
   if (in.bad) return;
   growAdd(a, -1);
   a->grow = l;
@@ -1927,11 +1937,12 @@ static void handle(uint8_t op, In& in) {
       sendFrame(0x9B, o);
       break;
     }
-    case 0x1B: {  // exp of a mail: {i64 role, i64 exp, u8 reason, i32 param} (player_get_exp_from_mail -> ReceiveExp)
+    case 0x1B: {  // exp of a mail: {i64 role, i64 exp, u8 reason, i32 param} (player_get_exp_from_mail -> ReceiveExp); one more byte 1: the bonus for the level of the server is in it
       int64_t role = in.get<int64_t>(), exp = in.get<int64_t>();
       int reason = in.get<uint8_t>(), param = in.get<int32_t>();
       ActiveImpl* a = findID(role);
-      if (!in.bad && a && !a->npc && exp > 0) incExp(a, exp, a->pos, reason, param);
+      bool with = !in.bad && in.off < in.n && in.get<uint8_t>() != 0;
+      if (!in.bad && a && !a->npc && exp > 0) incExp(a, exp, a->pos, reason, param, !with);
       taskLevelUps();
       break;
     }

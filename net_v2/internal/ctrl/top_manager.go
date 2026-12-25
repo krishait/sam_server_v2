@@ -171,8 +171,10 @@ type IntimeTopManager struct {
 	intimeTables   map[int32]*uproto.TopTable
 	snapshotTables map[int32]*uproto.TopTable
 	dirty          map[int32]bool
-	seededSnap     map[int32]bool
+	seededSnap     map[int32]bool // mirrors the live table: no snapshot was ever taken
+	taken          map[int32]bool // a snapshot was taken (an empty one too)
 	loaded         bool
+	awardSent      func(m *uproto.Mail) // tests: the flower awards (top_schedule.go)
 
 	stopOnce  sync.Once
 	stopCh    chan struct{}
@@ -185,6 +187,7 @@ func newIntimeTopManager() *IntimeTopManager {
 		snapshotTables: make(map[int32]*uproto.TopTable),
 		dirty:          make(map[int32]bool),
 		seededSnap:     make(map[int32]bool),
+		taken:          make(map[int32]bool),
 		stopCh:         make(chan struct{}),
 	}
 	m.initDefaultTablesLocked(time.Now().Unix())
@@ -239,6 +242,7 @@ func (m *IntimeTopManager) LoadFromDB(s *Server) {
 					intimeCnt++
 				} else {
 					m.snapshotTables[cp.Id] = &cp
+					m.taken[cp.Id] = true
 					snapCnt++
 				}
 				loadedCount++
@@ -264,6 +268,7 @@ func (m *IntimeTopManager) LoadFromDB(s *Server) {
 
 	log.Printf("ctrl[top] loaded %d tables from db (intime=%d snapshot=%d)", loadedCount, intimeCnt, snapCnt)
 
+	m.missedWeek(s, time.Now()) // top_schedule.go
 	m.loopStart.Do(func() {
 		go m.backgroundLoop(s)
 	})
@@ -272,7 +277,7 @@ func (m *IntimeTopManager) LoadFromDB(s *Server) {
 func (m *IntimeTopManager) backgroundLoop(s *Server) {
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
-	lastSnapshotDay := time.Now().UTC().YearDay()
+	hour := topHour(time.Now()) // top_schedule.go
 	for {
 		select {
 		case <-m.stopCh:
@@ -282,10 +287,9 @@ func (m *IntimeTopManager) backgroundLoop(s *Server) {
 			if s.pvpLadder != nil {
 				s.pvpLadder.FlushToDB(s)
 			}
-			day := now.UTC().YearDay()
-			if day != lastSnapshotDay {
-				lastSnapshotDay = day
-				m.RefreshSnapshots(s, 0x04)
+			if h := topHour(now); h != hour {
+				hour = h
+				m.RefreshSnapshots(s, topMaskAt(now))
 			}
 		}
 	}
@@ -336,46 +340,6 @@ func (m *IntimeTopManager) FlushToDB(s *Server) {
 			m.dirty[toSave[i].Id] = true
 			m.mu.Unlock()
 		}
-	}
-}
-
-// RefreshSnapshots copies current realtime rankings into snapshot tables matching topMask
-// and notifies connected GS lines via TopTableRefreshNotify (868).
-func (m *IntimeTopManager) RefreshSnapshots(s *Server, topMask int32) {
-	if topMask == 0 {
-		topMask = 0x04
-	}
-	now := time.Now().Unix()
-
-	m.mu.Lock()
-	for tid, src := range m.intimeTables {
-		snapID := snapshotIDForIntime(tid)
-		if snapID == 0 {
-			continue
-		}
-		match := (snapID >= 2000 && snapID <= 2999 && (topMask&0x04) != 0) ||
-			(snapID >= 4000 && snapID <= 4999 && (topMask&0x08) != 0) ||
-			(snapID >= 6000 && snapID <= 6999 && (topMask&0x10) != 0)
-		if !match {
-			continue
-		}
-		cp := cloneTopTable(src)
-		cp.Id = snapID
-		cp.Time = now
-		for i := range cp.Items {
-			cp.Items[i].Oldrank = int32(i + 1)
-		}
-		m.snapshotTables[snapID] = &cp
-		m.dirty[snapID] = true
-		delete(m.seededSnap, snapID)
-	}
-	m.mu.Unlock()
-
-	m.FlushToDB(s)
-	if s != nil && s.lines != nil {
-		s.lines.BroadcastProto(uproto.TypeTopTableRefreshNotify, &uproto.TopTableRefreshNotify{
-			TopTypeMask: topMask,
-		}, 0)
 	}
 }
 
@@ -460,10 +424,10 @@ func (m *IntimeTopManager) TryUpdateIntimeTop(tid int32, id, val, val2, show1, s
 	m.dirty[tid] = true
 
 	// On initial bootstrap when a snapshot table has no persisted snapshot yet, mirror live updates into it
-	// until the first real daily/weekly RefreshSnapshots freezes it.
+	// until the first real hourly/weekly RefreshSnapshots freezes it.
 	if snapID := snapshotIDForIntime(tid); snapID > 0 {
 		snap := m.snapshotTables[snapID]
-		if snap == nil || len(snap.Items) == 0 || m.seededSnap[snapID] {
+		if m.seededSnap[snapID] || !m.taken[snapID] && (snap == nil || len(snap.Items) == 0) {
 			cp := cloneTopTable(tbl)
 			cp.Id = snapID
 			for i := range cp.Items {
@@ -583,6 +547,7 @@ func (m *IntimeTopManager) HandleDBUpdateIntimeTopWithTable(body []byte) (uproto
 		m.snapshotTables[cp.Id] = &cp
 		if len(cp.Items) > 0 {
 			delete(m.seededSnap, cp.Id)
+			m.taken[cp.Id] = true
 		}
 	}
 	m.mu.Unlock()
@@ -802,11 +767,12 @@ func (m *IntimeTopManager) HandleGetIntimeTop(s *Server, p *PeerConn, body []byt
 // GetSnapshotForTitle handles RPC 867 GetSnapshotForTitle from GS lines.
 func (m *IntimeTopManager) GetSnapshotForTitle(mask int32) *uproto.GetSnapshotForTitleRes {
 	res := &uproto.GetSnapshotForTitleRes{Retcode: uproto.ErrSuccess}
-	if mask <= 0 {
-		return res
-	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	if mask <= 0 || !m.loaded {
+		res.Retcode = 1 // the line asks again later
+		return res
+	}
 
 	tids := make([]int32, 0, len(m.snapshotTables))
 	for tid, tbl := range m.snapshotTables {

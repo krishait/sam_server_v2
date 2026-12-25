@@ -521,9 +521,14 @@ func (o *NPC) rageList() []int64 {
 	return out
 }
 
-// levelTop is the average level of the num highest players on the line (gs
-// takes the top list of the server).
+// levelTop is the average level of the num highest players of the server; of
+// those on the line as long as there is no top list.
 func (n *npcSystem) levelTop(num int) float64 {
+	if n.ext.topLevel != nil {
+		if v, ok := n.ext.topLevel(num); ok {
+			return v
+		}
+	}
 	var l []int
 	for _, p := range n.ext.people {
 		l = append(l, int(p.level))

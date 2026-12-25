@@ -63,14 +63,19 @@ type leagueMines struct {
 }
 
 // onCommonData is CommonDataSync {u32 n, n x {i32 key, i32 op 2 (set), u32 size,
-// u8 type, value}}: only the owners of the maps are needed here.
+// u8 type, value}}: only the owners of the maps and the level of the server
+// (top_title.go) are needed here.
 func (s *Server) onCommonData(m *uproto.CommonDataSync) {
 	if m.DataType != 0 || len(m.Data) < 4 {
 		return
 	}
+	stage := int32(-1)
 	lm := &s.leagueMine
 	lm.mu.Lock()
-	defer lm.mu.Unlock()
+	defer func() {
+		lm.mu.Unlock()
+		s.stageSet(stage)
+	}()
 	d := m.Data[4:]
 	for n := le32(m.Data, 0); n > 0 && len(d) >= 13; n-- {
 		key, size := int32(le32(d, 0)), int(le32(d, 8))
@@ -86,6 +91,9 @@ func (s *Server) onCommonData(m *uproto.CommonDataSync) {
 				lm.owners = map[int32]int64{}
 			}
 			lm.owners[tid] = int64(id)
+		}
+		if key == cdServerStage && size == 4 {
+			stage = int32(le32(d, 13))
 		}
 		d = d[13+size:]
 	}

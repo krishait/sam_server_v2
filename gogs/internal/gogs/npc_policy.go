@@ -224,6 +224,8 @@ type npcExt struct {
 
 	// homeInfo is HomeInfo of the scripts (home.go; nil = no homes).
 	homeInfo func(world, house int32) (statu, value int32, ok bool)
+	// topLevel is GetLevelTop from the top list of the server (top_title.go).
+	topLevel func(num int) (float64, bool)
 }
 
 type npcCastReq struct {

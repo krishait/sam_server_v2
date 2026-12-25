@@ -44,6 +44,7 @@ type growRole struct {
 	spent  int32      // crystals spent in gogs the activities do not know of (grown.mu)
 	arena  string     // ArenaData as ctrl knows it (arena.go)
 	stats  fightStats // with everything but the buffs, for blood.go (grown.mu)
+	topGen int64      // the top lists its chat skins were looked at with (top_title.go)
 }
 
 // growFact is a value of a TaskInterface function the quests in skillhost use.
@@ -206,7 +207,8 @@ func (s *Server) growRunLocked(p *Player, r *growRole, what string, flags uint32
 	for _, f := range r.facts {
 		steps = append(steps, growCallStep(f.name, f.a, f.b, 0))
 	}
-	a, sent := s.growAsk(p, what, flags|growAwards, steps)
+	quiet := flags&growEntry != 0 && flags&growFirst == 0 // growSoon drops most packets
+	a, sent := s.growAsk(p, r, what, flags|growAwards, quiet, steps)
 	if a == nil {
 		return nil
 	}
@@ -236,7 +238,7 @@ func (s *Server) growRunLocked(p *Player, r *growRole, what string, flags uint32
 
 // growAsk makes the request with the bag locked and applies the change of the
 // bag, money and crystals.
-func (s *Server) growAsk(p *Player, what string, flags uint32, steps []growStep) (*growAns, *roleData) {
+func (s *Server) growAsk(p *Player, r *growRole, what string, flags uint32, quiet bool, steps []growStep) (*growAns, *roleData) {
 	v := s.roleValue(p, true)
 	v.Detail.BuffData = nil // they are in skillhost
 	t := s.taskRole(p)      // many things are unlocked by finished quests
@@ -265,9 +267,10 @@ func (s *Server) growAsk(p *Player, what string, flags uint32, steps []growStep)
 	b.store(&v.Bag)
 	v.CashTotal, v.CashAdd = b.cashTotal, b.cashAdd
 	v.CashUsed, v.CashSerial = b.cashTotal-b.cash, p.info.CashSerial+b.cashOps
+	tops, gen := s.growTop(p, &v.Detail, r, quiet)
 	t0 := time.Now()
 	a, err := s.growth.call(&growReq{role: &v, world: s.mapTid(pos.WorldTid), x: pos.X, y: pos.Y, z: pos.Z,
-		flags: flags, steps: steps, what: what})
+		flags: flags, tops: tops, steps: steps, what: what})
 	if err != nil {
 		log.Printf("gogs: role %d: %s: %v", p.RoleID, what, err)
 		s.count("growth.failed")
@@ -280,6 +283,9 @@ func (s *Server) growAsk(p *Player, what string, flags uint32, steps []growStep)
 		log.Printf("gogs: role %d: %s took %d ms in growthhost", p.RoleID, what, d.Milliseconds())
 	}
 	s.count("growth.runs")
+	if !quiet && len(steps) > 0 && steps[0].beat() {
+		r.topGen = gen
+	}
 	s.growBag(p, b, a)
 	if x, y := &a.before.Detail, &a.after.Detail; x.EffectLevel != y.EffectLevel || x.MaxEffectLevel != y.MaxEffectLevel {
 		b.effect, b.maxEff = y.EffectLevel, y.MaxEffectLevel
@@ -360,7 +366,7 @@ func (s *Server) growOwnParts(p *Player, a *growAns) {
 				if k.data[7] != expReasonAway {
 					s.growExpGain(p, -int64(n)) // counted there already; it comes back as onExp
 				}
-				s.combat.link.send(0x1B, (&skillW{}).i64(p.RoleID).i64(int64(n)).u8(k.data[7]).i32(int32(le32(k.data, 8))))
+				s.combat.link.send(0x1B, (&skillW{}).i64(p.RoleID).i64(int64(n)).u8(k.data[7]).i32(int32(le32(k.data, 8))).u8(1)) // the bonus of the server level is in it
 			}
 		}
 	}
@@ -783,6 +789,7 @@ func (s *Server) growTail(p *Player, w *skillW) {
 	putGrowProps(w, l)
 	s.leagueTail(p, d, w)                  // league.go
 	w.raw(bloodPlus(d.BloodPerfusionData)) // blood_skill.go
+	s.stageTail(w)                         // top_title.go
 }
 
 // growToSkillhost sends the new state to skillhost: op 0x1F {i64 role, u8
@@ -893,6 +900,8 @@ func (r *growRole) growBeatStep() growStep {
 	r.beatAt = now
 	return growStep{kind: 1, data: (&skillW{}).u8(1).i32(secs).b}
 }
+
+func (st growStep) beat() bool { return st.kind == 1 && len(st.data) > 0 && st.data[0] == 1 }
 
 // growCmd runs a client command in growthhost: packets, then the properties.
 func (s *Server) growCmd(p *Player, name string, data []byte, flags uint32) {

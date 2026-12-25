@@ -401,6 +401,30 @@ int noTimer() { return -1; }
 void* g_noRegions = nullptr;  // an empty UERegionSet for every world
 void* regionSet(void*) { return g_noRegions; }
 
+// What the top lists of the server give the player of the request (gogs
+// top_title.go). While he is loaded he gets the titles he was saved with: the
+// heartbeat compares them with those he has now.
+struct Tops {
+  int64_t gen = 0;       // when the titles were worked out, 0: no top lists yet
+  bool fresh = false;    // new since the chat skins were looked at
+  bool loading = false;
+  std::vector<int> now, saved;
+  std::map<int, int> ranks;  // table -> place
+} g_tops;
+struct TitleInfo { int id; int64_t time; uint8_t viewed; };
+bool topTitles(int64_t, std::map<int, TitleInfo>& m, int64_t& gen) {
+  for (int id : g_tops.loading || !g_tops.gen ? g_tops.saved : g_tops.now) m.insert({id, TitleInfo{id, 1, 0}});
+  gen = g_tops.loading && g_tops.gen ? 1 : g_tops.gen;
+  return true;
+}
+int64_t topGen() { return g_tops.gen; }
+void topRanks(int64_t, const std::vector<int>& tables, std::map<int, int>& ranks) {
+  for (int t : tables) {
+    auto it = g_tops.ranks.find(t);
+    ranks.insert({t, it == g_tops.ranks.end() ? -1 : it->second});
+  }
+}
+
 // Functions silenced only for some requests (the activity awards take most of
 // the time of a load, and most commands do not touch them).
 struct Switch { uintptr_t fn; unsigned char code[13], skip[13]; };
@@ -457,6 +481,9 @@ bool initGs() {
   hook("_ZN4GMSV19MultiSendClientDataEiPKSt4pairIliES3_PKvml", (void*)onMultiSend);
   hook("_ZN4GMSV19MultiSendClientDataEiPKSt4pairIliES3_PKvm", (void*)onMultiSend);
   hook("_ZN4GMSV17SendCommonCommandEilliiPKvm", (void*)onCommon);
+  hook("_ZN4Game11GetTopTitleElRSt3mapIi12title_info_tSt4lessIiESaISt4pairIKiS1_EEERl", (void*)topTitles);
+  hook("_ZN4Game18GetTopTitleGenTimeEv", (void*)topGen);
+  hook("_ZN4GMSV14GetTopListRankElRKSt6vectorIiSaIiEERSt3mapIiiSt4lessIiESaISt4pairIKiiEEE", (void*)topRanks);
   hook("_ZN4GMSV28SendAcceptChargeAwardRequestE15ObjectInterfaceiiliRKSt6vectorINS_18charge_award_obj_tESaIS2_EE", (void*)onChargeAward);
 
   // no map here: gogs shows the player around and enters the region itself
@@ -615,7 +642,9 @@ struct Gamer {
     int8_t& married = at<int8_t>(base, 0x148);
     int8_t status = married;
     married = 1;
+    g_tops.loading = true;
     sym<void (*)(void*, void*, void*, void*)>("_ZN10PlayerImpl4LoadEPKN3GDB9base_infoEPKNS0_7vecdataERK11userlogin_t")(imp, base, vec, &ul);
+    g_tops.loading = false;
     married = at<int8_t>(player, 0x348) = status;
     at<int>(player, 0x36c) = 2;
     vcall<void>(imp, 0x8c0, &ul);  // PostLogin
@@ -657,8 +686,11 @@ struct Gamer {
 // ---- requests of gogs on stdin, answers on stdout (little endian)
 //
 // request:  u32 size, u32 seq, u8 op (1), body
-//   i64 role, i32 world tid, f32 x, y, z, u32 flags, u32 n, GameRoleInfo as in
-//   the database protocol, u16 steps, each {u8 kind, u32 n, data}
+//   i64 role, i32 world tid, f32 x, y, z, u32 flags, with kTops {i64 gen, u8
+//   level of the server, u8 fresh, u16 n, n x i32 titles of the top lists now,
+//   u16 n, n x i32 those saved, u16 n, n x {i32 table, i32 place}}, u32 n,
+//   GameRoleInfo as in the database protocol, u16 steps, each {u8 kind, u32 n,
+//   data}
 //   kind 0: a client command as it came, with its u16 id; 1: a call, see runCall
 // answer:   u32 size, u32 seq, u8 ok, i32 result of the last call,
 //   u32 n, role before the steps, u32 n, role after,
@@ -669,12 +701,12 @@ struct Gamer {
 //   u8 1 and {i32 activity, i32 mask, i64 money, i32 bind cash, u16 n, n x {i32
 //   item, i32 count, i32 bag}} when the database has to give a top-up award
 
-enum { kDead = 1, kCombat = 2, kAwards = 4, kEntryPackets = 8, kWantProps = 16, kLive = 32, kKeep = 64, kFirst = 128 };
+enum { kDead = 1, kCombat = 2, kAwards = 4, kEntryPackets = 8, kWantProps = 16, kLive = 32, kKeep = 64, kFirst = 128, kTops = 256 };
 const int kToPortrait = 12;  // Packet::to
 const int kChallengeAward = 241;  // S2C pvpladder_challenge_award
 const size_t kLastUpdateOff = 0x25ac;  // PlayerImpl: when the role was saved last
 const size_t kCombatOff = 264, kPropOff = 328, kPropSize = 4832;
-const size_t kVitalOff = 0x28b8, kFightOff = 0x2c18, kPKOff = 0x25bc, kTaskOff = 0x3348, kAwardOff = 0x3130, kLadderOff = 0x2da8, kHomeVisitOff = 0x3380;  // PlayerImpl: PlayerVital, PlayerFightValue, PlayerPK, TaskInterface, PlayerActivityAward, PlayerPVPLadder, PlayerHomeVisit
+const size_t kVitalOff = 0x28b8, kFightOff = 0x2c18, kPKOff = 0x25bc, kTaskOff = 0x3348, kAwardOff = 0x3130, kLadderOff = 0x2da8, kHomeVisitOff = 0x3380, kChatSkinOff = 0x2ba8;  // PlayerImpl: PlayerVital, PlayerFightValue, PlayerPK, TaskInterface, PlayerActivityAward, PlayerPVPLadder, PlayerHomeVisit, PlayerChatSkin
 
 struct In {
   const unsigned char *p, *e;
@@ -721,7 +753,9 @@ void beat(void* imp) {
   part("_ZN14PlayerExchange11OnHeartbeatEP10PlayerImpl", 0x2ea0);
   part("_ZN15PlayerEquipSkin11OnHeartbeatEP10PlayerImpl", 0x2898);
   part("_ZN20PlayerBloodPerfusion11OnHeartbeatEP10PlayerImpli", 0x3388);
-  part("_ZN14PlayerChatSkin11OnHeartbeatEP10PlayerImpli", 0x2ba8);
+  if (!g_tops.fresh) at<int64_t>(imp, kChatSkinOff + 0x30) = g_tops.gen;  // PlayerChatSkin::OnTopList is done
+  part("_ZN14PlayerChatSkin11OnHeartbeatEP10PlayerImpli", kChatSkinOff);
+  sym<void (*)(void*)>("_ZN11PlayerTitle11OnHeartbeatEv")(sym<void* (*)(void*)>("_ZN10PlayerImpl9TitleCtrlEv")(imp));
   part("_ZN17PlayerReturnHonor11OnHeartbeatEP10PlayerImpl", 0x3410);
 }
 
@@ -1030,12 +1064,29 @@ void notifyFight(Gamer& g) {
 
 void clearOut() { g_out.clear(); g_logs.clear(); g_tasks.clear(); g_charge.clear(); }
 
+void readTops(In& in) {
+  g_tops.gen = in.get<int64_t>();
+  *sym<int*>("_ZN4Game13_server_stageE") = in.get<uint8_t>();
+  g_tops.fresh = in.get<uint8_t>() != 0;
+  for (auto* l : {&g_tops.now, &g_tops.saved}) {
+    l->clear();
+    for (int n = in.get<uint16_t>(); n > 0 && !in.bad; n--) l->push_back(in.get<int32_t>());
+  }
+  g_tops.ranks.clear();
+  for (int n = in.get<uint16_t>(); n > 0 && !in.bad; n--) {
+    int table = in.get<int32_t>();
+    g_tops.ranks[table] = in.get<int32_t>();
+  }
+}
+
 void run(uint32_t seq, In in, OutBuf& o) {
   int64_t rid = in.get<int64_t>();
   int world = in.get<int32_t>();
   float pos[3];
   for (float& f : pos) f = in.get<float>();
   uint32_t flags = in.get<uint32_t>();
+  g_tops = Tops();
+  if (flags & kTops) readTops(in);
   uint32_t n = in.get<uint32_t>();
   const unsigned char* role = in.raw(n);
   uint16_t steps = in.get<uint16_t>();

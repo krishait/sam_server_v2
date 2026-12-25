@@ -142,6 +142,7 @@ type Server struct {
 	pk         pkState       // pvp.go
 	couples    coupleTable   // couple.go, cruise.go, bind.go
 	homes      homeSys       // home.go
+	tops       topState      // top_title.go
 
 	flightMu sync.Mutex // pathmove.go
 	flights  map[int64]*flight
@@ -168,8 +169,10 @@ func New(cfg Config) *Server {
 		s.defaultSkins = loadDefaultSkins(s.npcs.elems)
 		if s.npcs.ext != nil {
 			s.npcs.ext.homeInfo = s.homeLua
+			s.npcs.ext.topLevel = s.topLevel
 		}
 	}
+	s.tops.stop, s.tops.wake = make(chan struct{}), make(chan struct{}, 1)
 	s.combat = newCombat(s)
 	s.growth = newGrowthHost(cfg)
 	s.ctrl = newLink("ctrl", cfg.CtrlAddr, s.onCtrlConnect, s.onCtrlFrame)
@@ -211,6 +214,7 @@ func (s *Server) Close() {
 	s.stopNPCMoves()
 	s.stopTaskBeat() // task.go
 	s.stopTeamBeat() // team.go
+	s.tops.closed.Do(func() { close(s.tops.stop) })
 	s.combat.close()
 	s.growth.close()
 	for _, g := range s.gates {
@@ -283,6 +287,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		go s.ladderRegister(l) // ladder.go, platform.go
 		go s.leagueMinesUp()   // leaguemine.go
 		go s.campAskScores(l)  // camp.go
+		s.topsAsk(l, topHourly|topDaily|topWeekly|topArena)
 		if s.cfg.RegisterWorlds {
 			for _, w := range s.cfg.Worlds {
 				_ = l.send(uproto.TypeWorldRegister, &uproto.WorldRegister{
@@ -362,7 +367,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		}
 	case uproto.TypeKeepAlive:
 	default:
-		if !s.onInstanceCtrl(typeID, payload) && !s.onPlatformCtrl(typeID, payload) && !s.onTeamCtrl(typeID, payload) && !s.onMailCtrl(typeID, payload) && !s.onSocialCtrl(typeID, payload) && !s.onLeagueCtrl(typeID, payload) && !s.onRedPacketCtrl(typeID, payload) && !s.onCampCtrl(typeID, payload) && !s.onCoupleCtrl(typeID, payload) && !s.onHomeCtrl(typeID, payload) { // instance.go, team.go, mail.go, social.go, league.go, redpacket.go, camp.go, couple.go, home.go
+		if !s.onInstanceCtrl(typeID, payload) && !s.onPlatformCtrl(typeID, payload) && !s.onTeamCtrl(typeID, payload) && !s.onMailCtrl(typeID, payload) && !s.onSocialCtrl(typeID, payload) && !s.onLeagueCtrl(typeID, payload) && !s.onRedPacketCtrl(typeID, payload) && !s.onCampCtrl(typeID, payload) && !s.onCoupleCtrl(typeID, payload) && !s.onHomeCtrl(typeID, payload) && !s.onTopCtrl(l, typeID, payload) { // instance.go, team.go, mail.go, social.go, league.go, redpacket.go, camp.go, couple.go, home.go, top_title.go
 			s.count(fmt.Sprintf("ctrl.%d", typeID))
 		}
 	}
@@ -640,6 +645,9 @@ func (s *Server) sendSelf(pp *Player) {
 		"level":     p.Level,
 		"faction":   s.npcs.factionOf(p.RoleID), // battle.go
 		"infoState": s.selfState(pp),
+
+		"exp_enhance_ratio": s.stageRatio(p.Level), // top_title.go
+		"server_state":      uint8(s.stageNow()),
 	}
 	s.applyAppearFields(pp, m)
 	s.sendCmd(pp, "self_info", m)

@@ -247,7 +247,7 @@ func TestMazeSkillhost(t *testing.T) {
 	if s.instOfKey(p.WorldTid) == nil {
 		t.Fatalf("not in the instance: %+v", p)
 	}
-	mob := s.maze.conf.monster(e, 60, 5, cellBoss)
+	mob := s.maze.conf.monster(e, 0, 60, 5, cellBoss)
 	r, err := e.GetByName("MONSTER_CONFIG", mob)
 	if err != nil {
 		t.Fatal(err)
