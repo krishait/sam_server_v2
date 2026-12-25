@@ -83,6 +83,7 @@ type growAns struct {
 	charge        *uproto.AcceptChargeAward // a top-up award the DB has to give (charge_award.go)
 
 	equip, skills bool // growth_role.go: the command changed them
+	blood         bool // blood_skill.go: and the perfusion
 }
 
 type growthHost struct {

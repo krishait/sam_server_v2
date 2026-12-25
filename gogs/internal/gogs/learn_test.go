@@ -32,6 +32,7 @@ func TestLearnSkillhost(t *testing.T) {
 			mu.Unlock()
 		}
 	})
+	s.growth = nil // it learns new skills when there is one (TestBloodSkill)
 	s.bags.out = func(p *Player, b []byte) {
 		m := s.spec.Decode(gsproto.S2C, b)
 		if m == nil {

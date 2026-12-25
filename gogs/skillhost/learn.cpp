@@ -103,14 +103,11 @@ void learn_run(const LearnReq& r) {
   int err = 0;
   g_cost = &cost;
   if (r.kind == 0) {
-    // PlayerLearnSkill(id, op, flag, false): blood rune skills first
+    // PlayerLearnSkill(id, op, flag, false). A new blood rune changes places with
+    // the one the player has, that is for growthhost (gogs blood_skill.go).
     auto isBlood = gsfn<bool (*)(unsigned short)>("_ZN14PlayerTemplate21IsExistBloodRuneSkillEt");
-    auto otherBlood = gsfn<unsigned short (*)(unsigned char, unsigned short)>("_ZN14PlayerTemplate22GetOtherBloodRuneSkillEht");
-    if (isBlood && isBlood(r.skill)) {
-      // gs: no paired skill -> error_message 0x38; else PlayerBloodSkill
-      // (the role's blood skills) decides, which this line does not have
-      unsigned short other = otherBlood ? otherBlood(a->prof(), r.skill) : 0;
-      if (other) LOGI("skillhost: %lld blood rune skill %u (pair %u): not on this line\n", (long long)r.role, r.skill, other);
+    if (r.op == 1 && isBlood && isBlood(r.skill)) {
+      LOGI("skillhost: %lld blood rune skill %u: only with growthhost\n", (long long)r.role, r.skill);
       err = kLearnFailed;
     } else {
       int ret;
@@ -127,7 +124,7 @@ void learn_run(const LearnReq& r) {
           unsigned char x = 0, y = 0;
           ObjectInterface oi(a);
           if (isRune && isRune(a->prof(), oi.GetBranch(), r.skill, x, y))
-            LOGI("skillhost: %lld rune skill %u (rune %u %u) not activated: not on this line\n", (long long)r.role, r.skill, x, y);
+            LOGI("skillhost: %lld rune skill %u (rune %u %u) not activated: only with growthhost\n", (long long)r.role, r.skill, x, y);
         }
         afterLearn(a);
         learned.push_back({r.skill, (unsigned)ret});

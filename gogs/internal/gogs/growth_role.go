@@ -39,6 +39,7 @@ type growRole struct {
 	timer  *time.Timer
 	equip  bool // changed, and skillhost does not know yet
 	skills bool
+	blood  bool
 	exp    int64      // gained since the last run, for today's exp in CompensateExpData (grown.mu)
 	spent  int32      // crystals spent in gogs the activities do not know of (grown.mu)
 	arena  string     // ArenaData as ctrl knows it (arena.go)
@@ -226,8 +227,8 @@ func (s *Server) growRunLocked(p *Player, r *growRole, what string, flags uint32
 	}
 	s.taskFight(p, s.detailOf(p).FightValue)
 	s.growTasks(p, a.tasks)
-	r.equip, r.skills = r.equip || a.equip, r.skills || a.skills
-	if flags&growProps == 0 && (r.equip || r.skills) {
+	r.equip, r.skills, r.blood = r.equip || a.equip, r.skills || a.skills, r.blood || a.blood
+	if flags&growProps == 0 && (r.equip || r.skills || r.blood) {
 		s.growSoon(p) // this caller has no growAfter
 	}
 	return a
@@ -383,6 +384,7 @@ func (s *Server) growOwnParts(p *Player, a *growAns) {
 		a.skills = true
 	}
 	a.skills = a.skills || x.Branch != y.Branch
+	a.blood = !bloodPlusSame(x.BloodPerfusionData, y.BloodPerfusionData)
 	if !reflect.DeepEqual(x.MountData, y.MountData) {
 		s.mountTake(p, y.MountData)
 	}
@@ -779,7 +781,8 @@ func (s *Server) growTail(p *Player, w *skillW) {
 		}
 	}
 	putGrowProps(w, l)
-	s.leagueTail(p, d, w) // league.go
+	s.leagueTail(p, d, w)                  // league.go
+	w.raw(bloodPlus(d.BloodPerfusionData)) // blood_skill.go
 }
 
 // growToSkillhost sends the new state to skillhost: op 0x1F {i64 role, u8
@@ -896,7 +899,11 @@ func (s *Server) growCmd(p *Player, name string, data []byte, flags uint32) {
 	r := s.growOf(p)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a := s.growRunLocked(p, r, name, flags|growProps, growStep{data: data})
+	steps := []growStep{{data: data}}
+	if name == "blood_perfusion_op" { // blood_skill.go
+		steps = []growStep{r.growBeatStep(), steps[0]}
+	}
+	a := s.growRunLocked(p, r, name, flags|growProps, steps...)
 	if a == nil {
 		return
 	}
@@ -909,9 +916,9 @@ func (s *Server) growCmd(p *Player, name string, data []byte, flags uint32) {
 
 func (s *Server) growAfter(p *Player, r *growRole, a *growAns) {
 	props := s.growProps(p, r, a.props)
-	equip, skills := r.equip, r.skills
-	r.equip, r.skills = false, false
-	if props || equip || skills {
+	equip, skills, blood := r.equip, r.skills, r.blood
+	r.equip, r.skills, r.blood = false, false, false
+	if props || equip || skills || blood {
 		s.growToSkillhost(p, equip, skills)
 	}
 	if skills { // another branch: once more with the role loaded anew, without what the old skills left behind
@@ -937,7 +944,7 @@ func (s *Server) growEnter(p *Player) {
 		return
 	}
 	r.entry = a.packets
-	r.equip, r.skills = false, false // skillhost gets the player after this
+	r.equip, r.skills, r.blood = false, false, false // skillhost gets the player after this
 	s.growProps(p, r, a.props)
 }
 

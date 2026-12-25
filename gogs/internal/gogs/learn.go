@@ -21,9 +21,8 @@ package gogs
 //         quest skill, TaskInterface::DeliverSkill); kept for PutRole and for
 //         ADD_PLAYER again (skillhost reconnect, instance handoff)
 //
-// Not on this line: blood rune skills (PlayerBloodSkill: error 0x38), rune
-// activation of op 1 (PlayerActivateRune), RefreshFightValue. Skills of the
-// guild are learned in growthhost (league.go).
+// A skill learned for the first time (op 1: runes, blood runes; blood_skill.go)
+// and the skills of the guild (league.go) go to growthhost.
 
 import (
 	"encoding/binary"
@@ -46,7 +45,7 @@ func (s *Server) handleLearnCmd(p *Player, name string, data []byte) bool {
 			return true
 		}
 		skill, op, flag = binary.LittleEndian.Uint16(data[2:]), data[4], data[5]
-		if s.leagueSkill(skill) { // league.go
+		if op == 1 && s.growth != nil || s.leagueSkill(skill) { // blood_skill.go, league.go
 			s.growCmd(p, name, data, 0)
 			return true
 		}

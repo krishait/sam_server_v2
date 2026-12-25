@@ -89,6 +89,7 @@ struct ActiveImpl {
   std::vector<std::pair<uint16_t, uint32_t>> grow;  // properties of the progression systems (host.cpp setGrow)
   int leagueRank = 0, leagueSkillMax = 0;  // of a player in a guild; ObjectInterface::GetLeagueRank, GetLeagueSkillLevelMax
   bool leagueOwner = false;                // his guild owns a map
+  int bloodPlus[5] = {};                   // PlayerBloodPerfusion: added to the damage of his five active skills
   int expMode = 0;
   struct Hurt { int64_t dmg = 0; int level = 0; int64_t team = 0; };
   std::map<int64_t, Hurt> hurt;

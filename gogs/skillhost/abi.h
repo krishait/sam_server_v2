@@ -232,6 +232,7 @@ class ObjectInterface {
   int GetLeagueRank();
   int GetLeagueSkillLevelMax();
   bool IsMapOwnerLeague();
+  int GetSkillPlus(int k);
   int GetBranch();
   int GetBranchMaskIdx();
   XID GetTarget();

@@ -246,6 +246,7 @@ XID ObjectInterface::GetTarget() { return A->target; }
 const Vector3& ObjectInterface::GetDirection() { return A->dirv; }
 bool ObjectInterface::IsDead() { return A->dead || A->hp() <= 0; }
 bool ObjectInterface::IsPlayerClass() const { return !A->npc && !A->subobj; }
+int ObjectInterface::GetSkillPlus(int k) { return IsPlayerClass() && k >= 0 && k < 5 ? A->bloodPlus[k] : 0; }
 bool ObjectInterface::IsNpcClass() const { return A->npc && !A->subobj; }
 bool ObjectInterface::IsPetClass() const { return false; }
 // gs ObjectInterface::RotateVector (static): x, z turned by sin s / cos c
@@ -1370,6 +1371,8 @@ static void setGrow(ActiveImpl* a, In& in) {
     a->leagueSkillMax = in.get<uint8_t>();
     a->leagueOwner = in.get<uint8_t>() != 0;
   }
+  if (!in.bad && in.off + 20 <= in.n)  // gogs blood_skill.go
+    for (int& v : a->bloodPlus) v = in.get<int32_t>();
   if (in.bad) return;
   growAdd(a, -1);
   a->grow = l;
