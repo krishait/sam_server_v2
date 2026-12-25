@@ -72,20 +72,21 @@ type NPC struct {
 	shadow *shadowOf   // ladder.go: the copy of a player
 	power  *fightStats // blood.go: its values instead of those of the template or the player
 
-	owner  int64      // exclusive.go: only this player sees it and fights it (0: all)
-	sa     *spawnArea // spawner.go: the area that made it (nil: a script, a death, a skill)
-	epoch  int        // the area's batch it belongs to
-	until  time.Time  // life time (zero: none)
-	noHit  bool       // npc_faction.go: players cannot attack it
-	forbid bool       // SetForbidBeSelected of its script
-	path   *npcPath   // npc_path.go: the route it walks
-	sc     *mobScript // mobscript.go: its Lua script
-	nameID int32      // RegisterNameID of its script (0: none)
-	leader int64      // minion.go: the monster that called it
-	call   *npcCall   // questunit.go: the player who called it (nil: nobody)
-	unit   int64      // questunit.go: the call of a quest that made it
-	told   bool       // ctrl knows that it is gone
-	pack   int32      // minion.go: with this summon pack
+	owner   int64      // exclusive.go: only this player sees it and fights it (0: all)
+	sa      *spawnArea // spawner.go: the area that made it (nil: a script, a death, a skill)
+	epoch   int        // the area's batch it belongs to
+	until   time.Time  // life time (zero: none)
+	noHit   bool       // npc_faction.go: players cannot attack it
+	forbid  bool       // SetForbidBeSelected of its script
+	path    *npcPath   // npc_path.go: the route it walks
+	sc      *mobScript // mobscript.go: its Lua script
+	nameID  int32      // RegisterNameID of its script (0: none)
+	leader  int64      // minion.go: the monster that called it
+	call    *npcCall   // questunit.go: the player who called it (nil: nobody)
+	unit    int64      // questunit.go: the call of a quest that made it
+	told    bool       // ctrl knows that it is gone
+	guardAt time.Time  // camp.go: when the guard looks around again
+	pack    int32      // minion.go: with this summon pack
 
 	category int32 // of the summon pack
 	born     time.Time
@@ -156,6 +157,7 @@ type npcInstWorld struct {
 	ladder bool // ladder.go: the place of the opponent
 	battle bool // battle.go: rebornTid marks the place of the other side
 	blood  bool // blood.go: also when it is a revival place
+	camp   bool // camp.go: as battle, other markers
 	foe    [3]float32
 	foeDir uint8
 	hasFoe bool
@@ -209,6 +211,7 @@ type npcSystem struct {
 	regionIn map[int64]int32      // region.go: role -> the world whose regions it was told
 	wars     map[int64]*warPlayer // leaguewar.go
 	warCfg   *warConf
+	campCfg  *campConf // camp.go
 
 	clock func() time.Time // now, in tests
 }

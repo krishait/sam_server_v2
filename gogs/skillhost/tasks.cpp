@@ -149,6 +149,7 @@ struct TaskInterface {
   void ModifyStageValue(int, int);
   void SetMonsterController(int, bool);
   void SummonMineNearPlayer(unsigned int);
+  void DeliverBattleFieldTaskScore(int, int);
   void SummonUnit(const TaskUnitSummonInfo&, std::vector<int64_t>*);
   void UnsummonUnits(const std::vector<int64_t>&);
   void InsertWaitTimer(unsigned, unsigned, size_t);
@@ -724,6 +725,12 @@ void TaskInterface::SummonMineNearPlayer(unsigned int pack) {
   TaskCtx* c = CTX;
   act(c, TACT_MINES);
   put<int32_t>(c->out, pack);
+}
+// gs: PlayerImpl::DeliverBattleScore (points of the two camps, gogs camp.go)
+void TaskInterface::DeliverBattleFieldTaskScore(int what, int n) {
+  TaskCtx* c = CTX;
+  act(c, TACT_CAMP_SCORE);
+  put<int32_t>(c->out, what); put<int32_t>(c->out, n);
 }
 // gs: ObjectInterface::CreateMinors, at the place (on that map only) or around
 // the player; libtask keeps the ids of the units until the quest ends. gogs

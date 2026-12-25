@@ -660,9 +660,9 @@ func (s *Server) battleEnter(p *Player) {
 // battleState is the side for the state flags of a player.
 func (s *Server) battleState(role int64) uint64 {
 	switch s.npcs.factionOf(role) {
-	case battleFactions[0]:
+	case battleFactions[0], campFaction(0): // camp.go
 		return stateBattleAtk
-	case battleFactions[1]:
+	case battleFactions[1], campFaction(1):
 		return stateBattleDef
 	}
 	return 0

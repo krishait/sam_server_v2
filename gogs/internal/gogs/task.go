@@ -72,6 +72,7 @@ const (
 	tactSummon    = 20 // questunit.go
 	tactUnsummon  = 21
 	tactGuildRepu = 22 // league.go
+	tactCampScore = 23 // camp.go
 
 	s2cObtainItem   = 77
 	s2cSpendMoney   = 84
@@ -601,6 +602,11 @@ func (s *Server) onTaskActions(r *skillR) {
 			id, v := r.i32(), r.i32()
 			if p != nil && !r.bad {
 				s.leagueRepuAdd(p, id, v)
+			}
+		case tactCampScore: // DeliverBattleFieldTaskScore (camp.go)
+			what, num := r.i32(), r.i32()
+			if p != nil && !r.bad {
+				s.campScore(p, what, num)
 			}
 		case tactUseItem: // useitem.go
 			where, idx, tid, res := r.u8(), r.u16(), r.i32(), r.i32()

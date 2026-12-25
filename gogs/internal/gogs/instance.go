@@ -246,6 +246,7 @@ type instWorld struct {
 	mobDrops  []uint32        // maze.go: drop tables of the floor's monster
 	ladder    *ladderFight    // ladder.go
 	battle    *battleField    // battle.go
+	camp      *campFight      // camp.go
 	stop      chan struct{}
 }
 
@@ -577,6 +578,10 @@ func (s *Server) instMake(t *instTempl, team int64, n int, level int32, mob uint
 		sys.insts[key].blood = inst.battle.blood != nil
 		sys.insts[key].ratio, sys.insts[key].difficulty = mobRatio{1, 1, 1, 1}, 1
 	}
+	if inst.camp != nil {
+		sys.insts[key].camp = true
+		sys.insts[key].ratio, sys.insts[key].difficulty = mobRatio{1, 1, 1, 1}, 1
+	}
 	w := sys.world(key) // InitWorld: spawn now, the born place comes from the markers
 	entry := w.inst != nil && w.inst.hasEntry
 	sys.mu.Unlock()
@@ -606,7 +611,7 @@ func (n *npcSystem) instMarker(w *npcWorld, sa *spawnArea) bool {
 	}
 	switch n.tmpl(tid, a.Gens[0].NPCType == 2).roleInWar {
 	case roleBornPlace:
-		if w.inst.battle && int32(tid) == w.inst.rebornTid {
+		if (w.inst.battle || w.inst.camp) && int32(tid) == w.inst.rebornTid {
 			w.inst.foe, w.inst.foeDir, w.inst.hasFoe = a.Pos, sa.dir, true
 		} else if int32(tid) == w.inst.bornTid {
 			w.inst.entry, w.inst.entryDir, w.inst.hasEntry = a.Pos, sa.dir, true
@@ -627,7 +632,9 @@ func (n *npcSystem) instMarker(w *npcWorld, sa *spawnArea) bool {
 		}
 		return true
 	case 5, 8:
-		return true
+		return !w.inst.camp
+	case 1: // CampWorldImpl::RecordBattleNPC
+		return w.inst.camp
 	}
 	return false
 }
@@ -688,7 +695,7 @@ func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.byID[instID]
-	if inst == nil || inst.status >= instStatusClosing || (inst.ladder != nil && inst.ladder.attacker != p.RoleID) || (inst.battle != nil && (loginType != inst.battle.loginType() && !(resume && inst.battle.blood != nil) || inst.battle.players[p.RoleID] == nil)) || (resume && !inst.mayResume(p.RoleID, team)) {
+	if inst == nil || inst.status >= instStatusClosing || (inst.ladder != nil && inst.ladder.attacker != p.RoleID) || (inst.battle != nil && (loginType != inst.battle.loginType() && !(resume && inst.battle.blood != nil) || inst.battle.players[p.RoleID] == nil)) || (resume && !inst.mayResume(p.RoleID, team)) || (inst.camp != nil) != (loginType == loginCamp) {
 		st.mu.Unlock()
 		return false
 	}
@@ -723,6 +730,10 @@ func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64
 	}
 	if inst.battle != nil {
 		s.battleLogin(p, inst)
+		return true
+	}
+	if inst.camp != nil {
+		s.campLogin(p, inst)
 		return true
 	}
 	if pl.first {
@@ -818,7 +829,7 @@ func (s *Server) instEnter(p *Player) {
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.in[p.RoleID]
-	if inst != nil && inst.ladder != nil {
+	if inst != nil && (inst.ladder != nil || inst.camp != nil) {
 		inst = nil
 	}
 	var pl *instPlayer
@@ -878,7 +889,9 @@ func (s *Server) instWorldStatus(p *Player, key int32) (map[string]any, bool) {
 		}
 	}
 	left := 0
-	if f := inst.battle; f != nil {
+	if inst.camp != nil {
+		typ = campWorldType
+	} else if f := inst.battle; f != nil {
 		if typ = battleWorldType; f.arena {
 			typ, left = arenaWorldType, f.arenaLeft(inst.t)
 		} else if f.chaos != nil {
@@ -913,6 +926,8 @@ func (s *Server) instRun(inst *instWorld) {
 				s.bloodTick(inst)
 			} else if inst.battle != nil {
 				s.battleTick(inst)
+			} else if inst.camp != nil {
+				s.campTick(inst)
 			} else {
 				s.instTick(inst)
 			}

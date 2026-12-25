@@ -96,6 +96,7 @@ enum TaskAct {
   TACT_SUMMON = 20,     // u32 summon pack, u8 at the place, i32 map, f32 x, y, z, f32 range, i64 unit (SummonUnit)
   TACT_UNSUMMON = 21,   // u16 n, n x i64 unit (UnsummonUnits)
   TACT_LEAGUE_REPU = 22,  // i32 id, i32 delta: OI_ModifyLeagueReputation of his guild
+  TACT_CAMP_SCORE = 23,   // i32 what, i32 number (DeliverBattleFieldTaskScore)
 };
 
 // Calls into host.cpp (the player actor there).

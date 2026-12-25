@@ -193,6 +193,13 @@ class ObjectInterface {
   void SendFightBubble(int64_t target, short bubble);
   void Sneak(bool on);
   void Transform(int id);  // transform.cpp: ActiveImpl::SkillChangeShape
+  // host.cpp: what the two camps gathered, for the towers and soldiers of the camp war
+  float GetCampRedWoodRatio();
+  float GetCampRedMineRatio();
+  float GetCampRedFruitRatio();
+  float GetCampBlueWoodRatio();
+  float GetCampBlueMineRatio();
+  float GetCampBlueFruitRatio();
   // host.cpp: summons (gs ObjectInterface::CreateMinors: SUMMON_MONSTER_NPC_PACK_CONFIG id)
   void CreateMinors(unsigned int pack, std::vector<long>* out, bool atPos, const Vector3& pos, float height, float a);
   // subobj.cpp: SubObjects (gs ObjectInterface::CreateSubObject / SendTriggerSubobject / TriggerRemoteCtrlSubObject)

@@ -216,7 +216,7 @@ func TestMobsFight(t *testing.T) {
 		s.npcAIBeat()
 		time.Sleep(100 * time.Millisecond)
 		n.mu.Lock()
-		dead = a.cb.dead
+		dead = a.cb.dead || b.cb.dead || c.cb.dead // some leave no body
 		for _, o := range w.npcs {
 			fought = fought || o != a && o.ai != nil && o.ai.aggro[aid] > 0
 			dead = dead || o.cb.dead

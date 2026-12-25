@@ -299,6 +299,7 @@ func (s *Server) npcDie(id, killer int64) {
 	o.ai = nil
 	n.deathDeeds(w, o)              // minion.go: scene data, monsters and mines when dead
 	n.instDeathEvent(w, killer, id) // commander.go
+	n.campNPCDied(w, o)             // camp.go
 	corpse := o.cb.corpse
 	world, tid := o.World, o.TID
 	n.mu.Unlock()

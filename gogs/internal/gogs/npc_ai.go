@@ -514,6 +514,9 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 			if st != nil && awake {
 				n.polBeat(pc, st)
 			}
+			if awake {
+				n.guard(w, o, players, now) // camp.go
+			}
 			sc := n.script(w, o, now) // mobscript.go
 			if sc != nil && awake {
 				n.scriptBeat(pc, sc)
@@ -595,12 +598,16 @@ func (n *npcSystem) mobTargets(players map[int64]npcAIPlayer) {
 					continue
 				}
 				if t := w.npcs[id]; t != nil && t.sm == nil && n.foes(o, t) {
-					players[id] = npcAIPlayer{world: t.World, x: t.X, y: t.Y, z: t.Z, hp: t.cb.hp, level: t.Level, maxHP: t.MaxHP,
-						body: npcBody(t.cb.raw, t.Strong)}
+					players[id] = t.asTarget()
 				}
 			}
 		}
 	}
+}
+
+// asTarget is a monster that others fight, for the beat.
+func (o *NPC) asTarget() npcAIPlayer {
+	return npcAIPlayer{world: o.World, x: o.X, y: o.Y, z: o.Z, hp: o.cb.hp, level: o.Level, maxHP: o.MaxHP, body: npcBody(o.cb.raw, o.Strong)}
 }
 
 // Which monsters think. gs beats a monster every second only while a player
@@ -739,6 +746,11 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 	}
 	if isNPCID(target) { // perhaps nobody sees them
 		_, t := n.find(target)
+		if t == nil { // a script took it off the map in this beat
+			delete(ai.aggro, target)
+			ai.target = 0
+			return nil
+		}
 		if !o.cb.reg || !t.cb.reg {
 			for _, m := range []*NPC{o, t} {
 				if !m.cb.reg {

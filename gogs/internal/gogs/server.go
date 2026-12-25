@@ -112,7 +112,8 @@ type Server struct {
 	reward     *rewardState // reward.go
 	rewardOnce sync.Once
 
-	tasks      *taskState // task.go
+	tasks      *taskState               // task.go
+	campRes    atomic.Pointer[[6]int32] // camp.go: wood, ore and fruit of the two camps
 	taskOnce   sync.Once
 	saveStop   chan struct{} // autosave.go
 	mines      *mineState    // mine.go
@@ -276,6 +277,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		s.count("ctrl.LineRegister")
 		go s.ladderRegister(l) // ladder.go, platform.go
 		go s.leagueMinesUp()   // leaguemine.go
+		go s.campAskScores(l)  // camp.go
 		if s.cfg.RegisterWorlds {
 			for _, w := range s.cfg.Worlds {
 				_ = l.send(uproto.TypeWorldRegister, &uproto.WorldRegister{
@@ -355,7 +357,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		}
 	case uproto.TypeKeepAlive:
 	default:
-		if !s.onInstanceCtrl(typeID, payload) && !s.onPlatformCtrl(typeID, payload) && !s.onTeamCtrl(typeID, payload) && !s.onMailCtrl(typeID, payload) && !s.onSocialCtrl(typeID, payload) && !s.onLeagueCtrl(typeID, payload) && !s.onRedPacketCtrl(typeID, payload) { // instance.go, team.go, mail.go, social.go, league.go, redpacket.go
+		if !s.onInstanceCtrl(typeID, payload) && !s.onPlatformCtrl(typeID, payload) && !s.onTeamCtrl(typeID, payload) && !s.onMailCtrl(typeID, payload) && !s.onSocialCtrl(typeID, payload) && !s.onLeagueCtrl(typeID, payload) && !s.onRedPacketCtrl(typeID, payload) && !s.onCampCtrl(typeID, payload) { // instance.go, team.go, mail.go, social.go, league.go, redpacket.go, camp.go
 			s.count(fmt.Sprintf("ctrl.%d", typeID))
 		}
 	}
@@ -393,7 +395,7 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	if m.LoginType == 0 {
 		s.platformForget(m.Roleid) // platform.go: a new login is in no queue
 	}
-	if m.LoginType == instLoginType || m.LoginType == loginLadder || instResumeLogin(m.LoginType) || instPlatformLogin(m.LoginType) || m.LoginType == loginBattle || m.LoginType == loginChaos || m.LoginType == loginBirth { // instance.go: the world is an instance id
+	if m.LoginType == instLoginType || m.LoginType == loginLadder || instResumeLogin(m.LoginType) || instPlatformLogin(m.LoginType) || m.LoginType == loginBattle || m.LoginType == loginChaos || m.LoginType == loginBirth || m.LoginType == loginCamp { // instance.go: the world is an instance id
 		if s.instLogin(p, uint32(m.WorldTid), m.LoginType, m.TeamID) {
 			from = "instance"
 		} else {
@@ -734,7 +736,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleTaskCmd(p, name, m.Data) && !s.handleFlightCmd(p, name, msg.Fields) && !s.handleProfCmd(p, name, m.Data) && !s.handleGrowCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTowerCmd(p, name, m.Data) && !s.handleDuelCmd(p, name, m.Data) && !s.handleSocialCmd(p, name, m.Data) && !s.handleLeagueCmd(p, name, m.Data) && !s.handleWarCmd(p, name, m.Data) && !s.handleRedPacketCmd(p, name, m.Data) && !s.handleLadderCmd(p, name, m.Data) && !s.handleBloodCmd(p, name, m.Data) && !s.handleAnimusCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMailCmd(p, name, m.Data) && !s.handleAuctionCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleFlightCmd(p, name, msg.Fields) && !s.handleProfCmd(p, name, m.Data) && !s.handleGrowCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTowerCmd(p, name, m.Data) && !s.handleDuelCmd(p, name, m.Data) && !s.handleSocialCmd(p, name, m.Data) && !s.handleLeagueCmd(p, name, m.Data) && !s.handleWarCmd(p, name, m.Data) && !s.handleCampCmd(p, name, m.Data) && !s.handleRedPacketCmd(p, name, m.Data) && !s.handleLadderCmd(p, name, m.Data) && !s.handleBloodCmd(p, name, m.Data) && !s.handleAnimusCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMailCmd(p, name, m.Data) && !s.handleAuctionCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

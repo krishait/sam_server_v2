@@ -36,7 +36,7 @@ import (
 // (WorldRegion): dyn_region_info with the ones that are on for a player who
 // comes to the world, dyn_region_chg_info and skillhost op 0x2A when one
 // changes. Regions of type 3 and 4 are the war of the guilds and the banquet
-// (leaguewar.go).
+// (leaguewar.go), of type 5 the war of the camps (camp.go).
 
 type regionEvent struct {
 	typ int32
@@ -46,7 +46,7 @@ type regionEvent struct {
 
 type mapRegion struct {
 	id, ctrl  int32
-	kind      int32 // 3 war of the guilds, 4 guild banquet (leaguewar.go)
+	kind      int32 // 3 war of the guilds, 4 guild banquet (leaguewar.go), 5 war of the camps (camp.go)
 	active    bool
 	shape     int32 // 0 circle, 1 rectangle, 2 polygon
 	pos       [3]float32
@@ -68,6 +68,7 @@ const (
 
 	regionWar     = 3
 	regionBanquet = 4
+	regionCamp    = 5
 )
 
 type regionReader struct {
@@ -179,7 +180,7 @@ func (r *regionReader) events(ver int32, g *mapRegion) []regionEvent {
 
 // deeds: the region does something on the server.
 func (g *mapRegion) deeds() bool {
-	return len(g.enter)+len(g.leave) > 0 || g.kind == regionWar || g.kind == regionBanquet
+	return len(g.enter)+len(g.leave) > 0 || g.kind == regionWar || g.kind == regionBanquet || g.kind == regionCamp
 }
 
 // loadRegions reads the event regions of a map and the ones that go on and off.
@@ -212,7 +213,7 @@ func loadRegions(path string) ([]*mapRegion, error) {
 		for i := range g.req {
 			g.req[i] = r.i32()
 		}
-		g.event = g.kind >= regionWar && g.kind <= 5
+		g.event = g.kind >= regionWar && g.kind <= regionCamp
 		g.enter = r.events(ver, g)
 		g.leave = r.events(ver, g)
 		r.events(ver, g)
@@ -260,6 +261,7 @@ type regionState struct {
 	buffs   []uint16               // the skill buffs of its events
 	war     *warZone               // leaguewar.go
 	feast   *warFeast              // leaguefeast.go
+	camp    *campWar               // camp.go
 }
 
 func (n *npcSystem) loadRegions(w *npcWorld, file string) {
@@ -279,6 +281,8 @@ func (n *npcSystem) loadRegions(w *npcWorld, file string) {
 			r.war = newWarZone()
 		case regionBanquet:
 			r.feast = &warFeast{}
+		case regionCamp:
+			r.camp = newCampWar()
 		}
 		w.regions = append(w.regions, r)
 	}
@@ -499,7 +503,7 @@ func (n *npcSystem) regionTick(people map[int64]npcAIPlayer) map[int64][]int32 {
 				buffs[role] = append(buffs[role], r.buffs...)
 				n.regionEvents(w, role, r.g.enter)
 				n.aloneBegin(w, r, role)
-				n.warEnter(r, role, people[role])
+				n.warEnter(w, r, role, people[role])
 			}
 		}
 	}

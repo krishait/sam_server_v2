@@ -157,7 +157,7 @@ func (s *Server) sendRedPacket(p *Player, typ uint32, amount, num int32, props b
 // growProtos: what the player code may send to ctrl.
 var growProtos = map[uint32]string{
 	uproto.TypeUseGiftCard: "gift card", uproto.TypeBindSpreadCode: "code of a friend", uproto.TypePlayerBindPartner: "partner",
-	uproto.TypePlayerBindPartnerRe: "partner refused", uproto.TypeLeagueChat: "guild chat",
+	uproto.TypePlayerBindPartnerRe: "partner refused", uproto.TypeLeagueChat: "guild chat", uproto.TypeGGetCampInfo: "what the camps have",
 }
 
 func (s *Server) growToCtrlProto(b []byte) {
@@ -219,8 +219,13 @@ func (s *Server) onRedPacketCtrl(typ uint32, payload []byte) bool {
 		return false
 	}
 	if p := s.world.Get(role); p != nil { // the handler of gs runs in growthhost
-		s.count("growth.ctrl_in")
-		go s.growCall(p, "an answer of ctrl", growStep{kind: 1, data: append((&skillW{}).u8(growCtrlIn).i32(int32(typ)).b, payload...)})
+		go s.growCtrlMsg(p, typ, payload)
 	}
 	return true
+}
+
+// growCtrlMsg runs the handler of gs for a message of ctrl to the player.
+func (s *Server) growCtrlMsg(p *Player, typ uint32, payload []byte) {
+	s.count("growth.ctrl_in")
+	s.growCall(p, "an answer of ctrl", growStep{kind: 1, data: append((&skillW{}).u8(growCtrlIn).i32(int32(typ)).b, payload...)})
 }

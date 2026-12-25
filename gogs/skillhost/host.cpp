@@ -294,6 +294,21 @@ void ObjectInterface::SetLeagueWarScoring(bool on) {
 void ObjectInterface::ModifyLeagueWarScore(int n) {
   if (actor_ours(A) && !A->npc) pvp_war_score(A, n);
 }
+// The share of a camp in the wood, ore and fruit of both (gs Game::GetCampScoreInfo,
+// op 0x2C): skills 1373-1378 and 1507-1512 make its generals, towers and
+// soldiers stronger by it.
+static int g_campRes[2][3];  // camp (red, blue), {wood, ore, fruit}
+static float campRatio(int camp, int what) {
+  int own = g_campRes[camp][what];
+  return ((float)own + 0.001f) / ((float)(own + g_campRes[1 - camp][what]) + 0.1f);
+}
+float ObjectInterface::GetCampRedWoodRatio() { return campRatio(0, 0); }
+float ObjectInterface::GetCampRedMineRatio() { return campRatio(0, 1); }
+float ObjectInterface::GetCampRedFruitRatio() { return campRatio(0, 2); }
+float ObjectInterface::GetCampBlueWoodRatio() { return campRatio(1, 0); }
+float ObjectInterface::GetCampBlueMineRatio() { return campRatio(1, 1); }
+float ObjectInterface::GetCampBlueFruitRatio() { return campRatio(1, 2); }
+
 // gs ObjectInterface::CreateMinors(pack, ...): the summons of a skill
 // (Skill::CreateMinors, SUMMON_MONSTER_NPC_PACK_CONFIG). gogs makes the NPCs
 // (0x99 {i64 master, u32 pack, u8 at pos, vec pos}); libskill gets no ids
@@ -2087,6 +2102,13 @@ static void handle(uint8_t op, In& in) {
       a->war.owner = owner;
       a->war.feastTask = task;
       a->war.feast = feast;
+      break;
+    }
+    case 0x2C: {  // what the two camps have: 2 * {i32 wood, i32 ore, i32 fruit} (gogs camp.go)
+      int v[2][3];
+      for (auto& camp : v)
+        for (int& n : camp) n = in.get<int32_t>();
+      if (!in.bad) memcpy(g_campRes, v, sizeof v);
       break;
     }
     case 0x21: {  // duel.h: {i64 role, i64 target, u8 what, i32 param, i32 level required, i32 seconds}

@@ -160,7 +160,8 @@ func (c *combatSys) onUp() {
 			c.addPlayer(p)
 		}
 	}
-	c.s.regionAll() // region.go
+	c.s.regionAll()   // region.go
+	c.s.campResSend() // camp.go
 }
 
 func (c *combatSys) ensureWorldMap(worldKey int32) {
@@ -244,6 +245,7 @@ func (c *combatSys) addPlayer(p *Player) {
 	c.s.mazeBuffsOn(p)   // maze.go
 	c.s.ladderEnter(p)   // ladder.go
 	c.s.battleEnter(p)   // battle.go
+	c.s.campEnter(p)     // camp.go
 	c.s.regionEnter(p)   // region.go
 	c.s.taskLoad(p)      // task.go: the quests after the actor
 }
@@ -440,6 +442,9 @@ func (s *Server) resurrectPay(p *Player, deaths int32) (float32, bool) {
 	if _, f := s.battleOf(p.RoleID); f != nil && f.birth == nil { // IsPVPWorld
 		return refuse(3)
 	}
+	if war, _ := s.campOf(p.RoleID); war != nil {
+		return refuse(3)
+	}
 	l := s.combat.revives
 	if len(l) == 0 {
 		return 1, true
@@ -506,6 +511,8 @@ func (s *Server) resurrect(p *Player, free bool) {
 		ratio, reviveType = c.freeHP, 0
 		if bx, by, bz, ok := s.battleRevive(p.RoleID); ok { // battle.go
 			x, y, z = bx, by, bz
+		} else if cx, cy, cz, ok := s.campRevive(p.RoleID); ok { // camp.go
+			x, y, z = cx, cy, cz
 		} else if ix, iy, iz, ok := s.instRebornPos(v.WorldTid, v.X, v.Z); ok { // instance.go
 			x, y, z = ix, iy, iz
 		} else if s.trans != nil {
@@ -602,6 +609,7 @@ func (c *combatSys) onEvent(e skillEvent) {
 		}
 		if dmg > 0 && attacker != 0 && attacker != id {
 			s.battleHurt(attacker, id, dmg)
+			s.campHurt(attacker, id)
 		}
 		if isNPCID(id) && attacker != 0 && !isNPCID(attacker) && hp < maxHP {
 			s.npcHurt(id, attacker, dmg) // npc_ai.go
@@ -787,7 +795,7 @@ func (s *Server) playerDie(id, killer int64) {
 			"instance_reborn_times": 0})
 	}
 	s.sendCmd(p, "self_info_00", s.selfInfo00(p))
-	if !s.battleKilled(p, killer) { // battle.go
+	if !s.battleKilled(p, killer) && !s.campKilled(p, killer) { // battle.go, camp.go
 		if !war {
 			s.pkKilled(p, killer) // pvp.go
 			s.pkDrop(p, killer)

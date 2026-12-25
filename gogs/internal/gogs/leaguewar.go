@@ -303,7 +303,7 @@ func (n *npcSystem) warWho(r *regionState, league int64) []int64 {
 	return l
 }
 
-// warActivate is OnActivate of the two kinds of regions; the state of the region
+// warActivate is OnActivate of the three kinds of regions; the state of the region
 // is still the old one. Caller holds n.mu.
 func (n *npcSystem) warActivate(w *npcWorld, r *regionState, on bool, league int64) {
 	switch {
@@ -325,6 +325,8 @@ func (n *npcSystem) warActivate(w *npcWorld, r *regionState, on bool, league int
 		}
 	case r.feast != nil && on:
 		n.feastBegin(w, r, league)
+	case r.camp != nil:
+		n.campActivate(w, r, on)
 	}
 }
 
@@ -364,7 +366,7 @@ func (n *npcSystem) warClean(role int64, wp *warPlayer) {
 }
 
 // warEnter / warLeave: LWRegionOnAttach / OnDetach. Caller holds n.mu.
-func (n *npcSystem) warEnter(r *regionState, role int64, p npcAIPlayer) {
+func (n *npcSystem) warEnter(w *npcWorld, r *regionState, role int64, p npcAIPlayer) {
 	wp := n.warOf(role)
 	switch {
 	case r.war != nil:
@@ -381,6 +383,8 @@ func (n *npcSystem) warEnter(r *regionState, role int64, p npcAIPlayer) {
 	case r.feast != nil:
 		wp.league, wp.feast = p.league, r
 		n.feastEnter(r, role, wp)
+	case r.camp != nil:
+		n.campCame(w, r, role)
 	}
 }
 
@@ -494,6 +498,9 @@ func (s *Server) warBeat(people map[int64]npcAIPlayer) {
 			}
 			if r.feast != nil {
 				n.feastBeat(r)
+			}
+			if r.camp != nil {
+				n.campBeat(w, r)
 			}
 		}
 	}

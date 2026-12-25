@@ -741,6 +741,7 @@ func (s *Server) gatherDone(p *Player, g *gathering) {
 	}
 	s.chaosElement(p, t.chaos)
 	s.battleMined(p, mo.tid)
+	s.campMined(p, mo.tid)
 	s.taskEvent(p, tevMining, (&skillW{}).u32(mo.tid).b) // task.go: OnTaskMining
 	if t.inst != 0 {
 		go s.requestCreateInstance(p, t.inst) // instance.go

@@ -372,6 +372,9 @@ func (s *Server) growOwnParts(p *Player, a *growAns) {
 		t.rewardMod = true
 		st.mu.Unlock()
 	}
+	if x.CampIndex != y.CampIndex {
+		s.campTask(p, y.CampIndex) // camp.go
+	}
 	if !reflect.DeepEqual(x.LongCooldownData, y.LongCooldownData) {
 		s.exchTakeCD(p, x.LongCooldownData, y.LongCooldownData)
 	}
