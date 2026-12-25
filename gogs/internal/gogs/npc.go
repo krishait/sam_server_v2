@@ -69,7 +69,8 @@ type NPC struct {
 	ai *npcAI     // npc_ai.go: the fight, nil when idle
 	sm *npcSummon // summon.go: summoned by a player, nil for the others
 
-	shadow *shadowOf // ladder.go: the copy of a player
+	shadow *shadowOf   // ladder.go: the copy of a player
+	power  *fightStats // blood.go: its values instead of those of the template or the player
 
 	owner  int64      // exclusive.go: only this player sees it and fights it (0: all)
 	sa     *spawnArea // spawner.go: the area that made it (nil: a script, a death, a skill)
@@ -154,6 +155,7 @@ type npcInstWorld struct {
 
 	ladder bool // ladder.go: the place of the opponent
 	battle bool // battle.go: rebornTid marks the place of the other side
+	blood  bool // blood.go: also when it is a revival place
 	foe    [3]float32
 	foeDir uint8
 	hasFoe bool

@@ -177,6 +177,7 @@ func (s *Server) onExtTick(now time.Time) {
 	s.ext.house.EnsureSynced()
 	s.onBgTick(now)
 	s.bloodTick(now)
+	s.ext.blood.Tick(now)
 	go s.arenaAwardTick(now)      // arena_award.go
 	go s.dismissDueLeagues(now) // league_spread.go
 }

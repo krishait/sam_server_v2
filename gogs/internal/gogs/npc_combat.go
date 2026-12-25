@@ -218,7 +218,8 @@ func (s *Server) sendNPCRegs(ids []int64, worlds map[int32]bool, msgs []*skillW,
 }
 
 // regCasters registers monsters nobody sees whose scripts cast a skill: the
-// win monster of a maze floor far from the players has to kill itself.
+// win monster of a maze floor far from the players has to kill itself. Also the
+// defenders of the blood arena as soon as they stand there.
 func (s *Server) regCasters(ids []int64) {
 	if len(ids) == 0 {
 		return
@@ -260,11 +261,17 @@ func (n *npcSystem) regMsg(o *NPC) *skillW {
 		w.i64(o.sm.master).u8(uint8(b2i(o.sm.killToMaster) | b2i(!o.sm.attackable)<<1))
 	} else if o.noHit { // npc_faction.go
 		w.i64(0).u8(2)
-	} else if o.shadow != nil {
+	} else if o.shadow != nil || o.power != nil {
 		w.i64(0).u8(0)
 	}
 	if sh := o.shadow; sh != nil { // ladder.go: active_prop and skills of a player
 		w.u32(uint32(len(sh.props))).raw(sh.props).u32(uint32(len(sh.skills))).raw(sh.skills)
+	} else if o.power != nil {
+		w.u32(0).u32(0)
+	}
+	if v := o.power; v != nil { // blood.go
+		w.i32(v.hp).i32(v.high).i32(v.low).i32(v.def)
+		n.bloodNPC(o)
 	}
 	if iw := n.insts[o.World]; iw != nil && iw.ladder {
 		n.ladderNPC(o)
@@ -295,6 +302,7 @@ func (s *Server) npcDie(id, killer int64) {
 	n.mu.Unlock()
 	s.instNPCDied(world, tid) // instance.go: the win monster
 	s.battleNPCKilled(killer, tid)
+	s.bloodFoeDied(world, id, killer)
 	pkt := map[string]any{"idNPC": id, "idKiller": killer, "knockBack": 0, "corpse_delay": b2i(corpse > 0), "damage_type": 0}
 	for _, role := range n.watchers(id) {
 		if p := s.world.Get(role); p != nil {

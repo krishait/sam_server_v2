@@ -139,6 +139,30 @@ func TestBloodQueueLocal(t *testing.T) {
 	if ptType != 0 || ptPlat != 0 {
 		t.Fatalf("after close: type %d platform members %d", ptType, ptPlat)
 	}
+	// the leader registers this team: every member is judged and gets the
+	// answer with his own id, or the gate would drop it
+	_ = ds.gate.pc.SendProto(uproto.TypePlatformRegister, &uproto.PlatformRegister{Roleid: pt.LeaderID, TeamID: cr.TeamID, PlatformType: PlatformTypeBlood, UclientSid: ps[0].usid})
+	for i, p := range ps[:2] {
+		fr := waitProtoMatching(t, ds.line, uproto.TypeGPlatformRegisterJudge, func(b []byte) bool {
+			var j uproto.GPlatformRegisterJudge
+			return decodeProto(b, &j) == nil && j.Roleid == p.role
+		})
+		var j uproto.GPlatformRegisterJudge
+		_ = decodeProto(fr.payload, &j)
+		_ = ds.line.pc.SendProto(uproto.TypeGPlatformRegisterJudgeRe, &uproto.GPlatformRegisterJudgeRe{Retcode: int32(500 * i), Roleid: p.role, RegID: j.RegID, PlatformType: PlatformTypeBlood, TID: j.TID})
+	}
+	for range 2 { // in the order of the members
+		fr := waitProtoMatching(t, ds.gate, uproto.TypePlatformRegisterRe, func([]byte) bool { return true })
+		var r uproto.PlatformRegisterRe
+		_ = decodeProto(fr.payload, &r)
+		i := 0
+		if r.Roleid == ps[1].role {
+			i = 1
+		}
+		if r.Roleid != ps[i].role || r.UclientSid != ps[i].usid || r.Retcode != 500 || r.ErrRole != ps[1].role {
+			t.Errorf("answer to the member: %+v", r)
+		}
+	}
 	// C and D are no longer in the old team for the rest of the test
 	tm.mu.Lock()
 	tm.dismissLocked(oldTeam, 2)
@@ -186,5 +210,47 @@ func TestBloodTemplateRealData(t *testing.T) {
 	t.Logf("blood template %+v", *bt)
 	if bt.tid <= 0 || bt.maxMembers < 1 {
 		t.Fatalf("bad template %+v", *bt)
+	}
+}
+
+// TestBloodSmallTeam: blood_member_count makes the team smaller, robots of the
+// ladder stand in for missing defenders.
+func TestBloodSmallTeam(t *testing.T) {
+	path := os.Getenv("GAMEDATA_BASE")
+	if path == "" {
+		t.Skip("GAMEDATA_BASE not set")
+	}
+	for count, want := range map[int]int{0: 3, 2: 2, 5: 3} {
+		s := &Server{cfg: Config{BaseDataPath: path, BloodMemberCount: count}, ext: &extManagers{bloodQ: &bloodQueue{}}}
+		if bt := s.bloodTemplate(); bt == nil || bt.maxMembers != want {
+			t.Errorf("blood_member_count %d: %+v", count, bt)
+		}
+		l := s.bloodRobots(bloodDefenders)
+		if len(l) != bloodDefenders || len(s.bloodRobots(0)) != 0 {
+			t.Fatalf("%d robots", len(l))
+		}
+		seen := map[int64]bool{}
+		for _, d := range l {
+			if shadow := uint32(d.Roleid); !isPvpLadderNpc(d.Roleid) || shadow < 2604 || shadow > 2633 || d.Prof == 0 || d.Level == 0 || seen[d.Roleid] {
+				t.Errorf("robot %+v", d)
+			}
+			seen[d.Roleid] = true
+		}
+	}
+}
+
+// TestBloodRefresh: new defenders once a day at 05:00.
+func TestBloodRefresh(t *testing.T) {
+	m := newBloodManager(&Server{})
+	at := func(day, hour int) int {
+		m.Tick(time.Date(2026, 12, day, hour, 0, 0, 0, time.Local))
+		return m.day
+	}
+	if at(24, 5) != 0 {
+		t.Error("before the first list")
+	}
+	m.loadedAt = time.Now()
+	if at(24, 4) != 0 || at(24, 5) != 358 || at(25, 4) != 358 || at(25, 5) != 359 {
+		t.Errorf("last refresh on day %d", m.day)
 	}
 }

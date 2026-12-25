@@ -69,6 +69,9 @@ type Config struct {
 	ChaosWarMemberCount  int
 	EachBirthMemberCount int
 	ArenaMemberCount     int
+	// BloodMemberCount is blood_member_count (not in the original: there the
+	// template says 3), used by the own ctrl of a server (blood_platform.go).
+	BloodMemberCount int
 	// ArenaAlwaysOpen: the arena and the battles take registrations outside of
 	// their hours. Only for automatic tests, there is no key for it (gs sells the
 	// ticket of the arena in the hours only).
@@ -179,6 +182,7 @@ func LoadConfig(path string) (Config, error) {
 		cfg.ChaosWarMemberCount = parseIntDef(tp["chaos_war_member_count"], 0)
 		cfg.EachBirthMemberCount = parseIntDef(tp["each_birth_member_count"], 0)
 		cfg.ArenaMemberCount = parseIntDef(tp["arena_member_count"], 0)
+		cfg.BloodMemberCount = parseIntDef(tp["blood_member_count"], 0)
 	}
 	if ac, ok := sections["AntiCheat"]; ok { // forbid_trade_auto.go
 		cfg.ForbidTradeSwitch = atoiC(ac["forbid_trade_switch"]) != 0

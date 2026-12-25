@@ -95,6 +95,9 @@ func (tm *TeamManager) OnPlatformInstanceCreate(teamID int64, lineID int32, inst
 		tm.leaveForPlatform(id, teamID)
 		tm.joinPlatformTeam(teamID, o)
 		if o.LineID > 0 {
+			if instID >= gogsInstanceBase { // instance_resume.go
+				tm.srv.insts.noteResume(id, resumeInstance{inst: instID, tid: tid, line: lineID, team: teamID})
+			}
 			_ = tm.srv.lines.SendProtoToLine(o.LineID, uproto.TypePlayerChangeLine, &uproto.PlayerChangeLine{
 				Roleid:     id,
 				UclientSid: o.UclientSid,

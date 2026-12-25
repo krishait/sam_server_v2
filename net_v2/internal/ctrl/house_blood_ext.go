@@ -3,6 +3,7 @@ package ctrl
 import (
 	"encoding/binary"
 	"log"
+	"math/rand"
 	"sort"
 	"sync"
 	"time"
@@ -207,18 +208,25 @@ func (m *HouseManager) Count() int {
 	return len(m.houses)
 }
 
-// BloodManager keeps the DB part of the original BloodManager: the defender
-// list (top players of the PvP ladder top) loaded with DBGetInfoForBlood when
-// the DB link comes up (original OnDBConnect -> GetInfoForBlood(true)).
-// The blood queue / battle itself (BloodInstance: temp teams, wait teams,
-// PlatformCreateInstance with defenders) needs the blood instance templates
-// from data_base (LoadTemplate) and is not ported yet.
+// BloodManager keeps the defenders of the blood arena (original BloodManager):
+// 45 random ranks from the first 100 of the PvP ladder with their equipment and
+// skills, asked from the DB with DBGetInfoForBlood when the link comes up and
+// anew every day at 05:00. Robots of the ladder keep only id, profession and
+// gender; without a ladder (SetDefenderWithoutDB) all of them are robots. The
+// queue and the request for the instance are in blood_platform.go.
 type BloodManager struct {
 	srv       *Server
 	mu        sync.Mutex
 	defenders []uproto.InfoForPVPLadder
 	loadedAt  time.Time
+	day       int // the day of the last refresh at 05:00
 }
+
+const (
+	bloodDefenders   = 45  // the arena uses the first 24: 8 sections of 3
+	bloodRankLimit   = 100 // the ranks they come from
+	bloodRefreshHour = 5
+)
 
 func newBloodManager(s *Server) *BloodManager { return &BloodManager{srv: s} }
 
@@ -228,8 +236,12 @@ func (m *BloodManager) LoadFromDB() {
 	if s.db == nil {
 		return
 	}
+	w := binary.LittleEndian.AppendUint32(nil, bloodDefenders)
+	for _, rank := range rand.Perm(bloodRankLimit)[:bloodDefenders] {
+		w = binary.LittleEndian.AppendUint32(w, uint32(rank))
+	}
 	resBytes, err := s.db.CallRPCSync(uproto.TypeDBGetInfoForBlood, &uproto.DBGetInfoForBloodReq{
-		Topid: pvpLadderTopID, OnDbconnect: true,
+		Topid: pvpLadderTopID, OnDbconnect: true, Randomid: w,
 	}, 20*time.Second)
 	if err != nil {
 		log.Printf("ctrl[blood] DBGetInfoForBlood: %v", err)
@@ -239,14 +251,55 @@ func (m *BloodManager) LoadFromDB() {
 	if decodeProto(resBytes, &res) != nil {
 		return
 	}
-	m.mu.Lock()
+	var l []uproto.InfoForPVPLadder
 	if res.Retcode == uproto.ErrSuccess {
-		m.defenders = res.Infos
-	} else {
-		m.defenders = nil // original SetDefenderWithoutDB (no ladder top yet)
+		for _, d := range res.Infos {
+			if isPvpLadderNpc(d.Roleid) || d.Level > 0 { // a deleted player has no record
+				l = append(l, d)
+			}
+		}
 	}
+	players := len(l)
+	l = append(l, s.bloodRobots(bloodDefenders-len(l))...)
+	m.mu.Lock()
+	m.defenders = l
 	m.loadedAt = time.Now()
 	m.mu.Unlock()
+	log.Printf("ctrl[blood] %d defenders from the ladder, %d robots added", players, len(l)-players)
+}
+
+// bloodRobots is SetDefenderWithoutDB: robots of random stages of the ladder.
+func (s *Server) bloodRobots(n int) []uproto.InfoForPVPLadder {
+	if n <= 0 {
+		return nil
+	}
+	el, err := s.elements()
+	if err != nil {
+		return nil
+	}
+	stages, err := pvpLadderStagesFrom(el)
+	if err != nil {
+		return nil
+	}
+	l := make([]uproto.InfoForPVPLadder, n)
+	for i, rank := range rand.Perm(max(bloodRankLimit, n))[:n] {
+		st := stages[rank%len(stages)]
+		l[i] = uproto.InfoForPVPLadder{Roleid: int64(pvpLadderNpcFlag+rank)<<32 + int64(st.shadowID), Prof: uint8(st.prof), Gender: uint8(st.gender), Level: uint8(st.level)}
+	}
+	return l
+}
+
+// Tick refreshes the defenders once a day.
+func (m *BloodManager) Tick(now time.Time) {
+	m.mu.Lock()
+	due := now.Hour() == bloodRefreshHour && m.day != now.YearDay() && !m.loadedAt.IsZero()
+	if due {
+		m.day = now.YearDay()
+	}
+	m.mu.Unlock()
+	if due {
+		go m.LoadFromDB()
+	}
 }
 
 // Defenders returns a copy of the defender list.

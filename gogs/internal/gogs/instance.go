@@ -574,6 +574,7 @@ func (s *Server) instMake(t *instTempl, team int64, n int, level int32, mob uint
 		ratio: t.mobRatio(n), level: level, difficulty: t.difficulty, mazeMob: mob,
 		commander: t.commander, members: int32(n), battle: inst.battle != nil}
 	if inst.battle != nil {
+		sys.insts[key].blood = inst.battle.blood != nil
 		sys.insts[key].ratio, sys.insts[key].difficulty = mobRatio{1, 1, 1, 1}, 1
 	}
 	w := sys.world(key) // InitWorld: spawn now, the born place comes from the markers
@@ -620,6 +621,9 @@ func (n *npcSystem) instMarker(w *npcWorld, sa *spawnArea) bool {
 				rp.cid = sa.ctrl.c.CID
 			}
 			w.inst.reborn = append(w.inst.reborn, rp)
+			if w.inst.blood { // the place of the defenders
+				w.inst.foe, w.inst.foeDir, w.inst.hasFoe = a.Pos, sa.dir, true
+			}
 		}
 		return true
 	case 5, 8:
@@ -684,7 +688,7 @@ func (s *Server) instLogin(p *Player, instID uint32, loginType uint8, team int64
 	st := s.instSt()
 	st.mu.Lock()
 	inst := st.byID[instID]
-	if inst == nil || inst.status >= instStatusClosing || (inst.ladder != nil && inst.ladder.attacker != p.RoleID) || (inst.battle != nil && (loginType != inst.battle.loginType() || inst.battle.players[p.RoleID] == nil)) || (resume && !inst.mayResume(p.RoleID, team)) {
+	if inst == nil || inst.status >= instStatusClosing || (inst.ladder != nil && inst.ladder.attacker != p.RoleID) || (inst.battle != nil && (loginType != inst.battle.loginType() && !(resume && inst.battle.blood != nil) || inst.battle.players[p.RoleID] == nil)) || (resume && !inst.mayResume(p.RoleID, team)) {
 		st.mu.Unlock()
 		return false
 	}
@@ -881,6 +885,8 @@ func (s *Server) instWorldStatus(p *Player, key int32) (map[string]any, bool) {
 			typ, left = chaosWorldType, f.arenaLeft(inst.t)
 		} else if f.birth != nil {
 			typ, left = birthWorldType, f.arenaLeft(inst.t)
+		} else if f.blood != nil {
+			typ, left = bloodWorldType, f.blood.left
 		} else if f.status == battleOpen {
 			left = f.timeout
 		}
@@ -903,6 +909,8 @@ func (s *Server) instRun(inst *instWorld) {
 		case <-tk.C:
 			if inst.ladder != nil {
 				s.ladderTick(inst) // ladder.go
+			} else if inst.battle != nil && inst.battle.blood != nil {
+				s.bloodTick(inst)
 			} else if inst.battle != nil {
 				s.battleTick(inst)
 			} else {

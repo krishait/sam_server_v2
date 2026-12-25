@@ -729,6 +729,9 @@ void beat(void* imp) {
 //      award of the chaos war (ChaosWarPlayerImpl::DoChaosWarAward); the result
 //      is how many of the first item the limit of the day let through
 //   21 {i32 chaos war}: how many are left for today
+//   22 {i32 instance, i32 section, u8 n, n x {i32 kind, i32 item, i32 n}}: a
+//      section of the blood arena passed (BloodPlayerImpl::DoBloodAward): what
+//      it gives the first time of the day, kind 0 items, 1 money; 1 when given
 void lookAt(Gamer& g, bool all) {
   struct Buf {
     alignas(16) char w[256] = {};
@@ -830,6 +833,37 @@ int32_t runCall(Gamer& g, In in) {
     }
     if (item2 > 0 && n2 > 0) give(item2, n2);
     return got;
+  }
+  if (which == 22) {
+    int inst = in.get<int32_t>(), section = in.get<int32_t>(), n = in.get<uint8_t>();
+    struct Award { int kind, item, num; };
+    std::vector<Award> l;
+    for (; n > 0 && !in.bad; n--) {
+      Award w;
+      w.kind = in.get<int32_t>(), w.item = in.get<int32_t>(), w.num = in.get<int32_t>();
+      l.push_back(w);
+    }
+    if (in.bad || section < 1 || section > 62) return -1;
+    void* blood = sym<void* (*)(void*)>("_ZN10PlayerImpl9BloodInfoEv")(g.imp);
+    long bit = 1L << (section - 1);
+    if (sym<long (*)(void*)>("_ZN11PlayerBlood12GetPassTodayEv")(blood) & bit) return 0;
+    struct Reason { int type; long param, x; };  // change_reason
+    for (const Award& w : l) {
+      if (w.num <= 0) continue;
+      if (w.kind == 0 && w.item > 0) {
+        Reason why{0x1c, inst, section};
+        sym<int (*)(void*, int, int, bool, int, int, const void*, int, int*, int*)>("_ZN10PlayerImpl11DeliverItemEiibiiRK13change_reasoniPiS3_")(
+            g.imp, w.item, w.num, true, 0, 0x20, &why, 0, nullptr, nullptr);
+      } else if (w.kind == 1) {
+        Reason why{0x2b, inst, section};
+        sym<void (*)(void*, long, const void*)>("_ZN10PlayerImpl11__GainMoneyElRK13change_reason")(g.imp, w.num, &why);
+        long money = sym<long (*)(void*)>("_ZN10PlayerImpl10__GetMoneyEv")(g.imp);
+        sym<bool (*)(void*, long, long, int)>("_ZN16PlayerDispatcher13deliver_moneyElli")(vcall<void*>(g.imp, 0x7b8), w.num, money, 0x2b);
+      }
+    }
+    sym<void (*)(void*, long)>("_ZN11PlayerBlood7SetPassEl")(blood, bit);
+    sym<void (*)(void*, void*)>("_ZN11PlayerBlood14SendClientDataEP10PlayerImpl")(blood, g.imp);
+    return 1;
   }
   if (which == 1) {
     int secs = in.get<int32_t>();

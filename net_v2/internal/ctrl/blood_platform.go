@@ -23,15 +23,17 @@ import (
 //   - all judges passed: PlatformRegister_Re 0 to the members and the group
 //     joins the FIFO queue (OnRegisterGSJudgeRe -> TeamJoin);
 //   - TryConstructTeam: groups are packed in queue order into a temp team of
-//     exactly max_team_members; a full temp team becomes a wait team and every
+//     exactly max_team_members ([TeamPlatform] blood_member_count, not in the
+//     original, makes it smaller for tests); a full temp team becomes a wait team and every
 //     member gets PlatformTeamInvite (ConstructWaitTeam);
 //   - all accepted: InstanceCreateRequest {from 1, platform 4, world type 8,
 //     tid, members} with the defender list (DBGetInfoForBlood) as param
-//     (PlatformCreateInstance). A refusal or the timeout drops the refuser's
+//     (PlatformCreateInstance, house_blood_ext.go). A refusal or the timeout drops the refuser's
 //     group; the other groups go back to the queue head.
 //
-// The packed players become one platform team (team_platform.go). Not
-// ported: open-time limits of the template.
+// The packed players become one platform team (team_platform.go). The hours of
+// the template (9681: Tuesday, Thursday and Saturday from 05:00 to midnight)
+// are checked by the line that judges.
 
 const (
 	bloodInstanceType   int32 = 10 // DYNAMIC_INSTANCE_CONFIG.type of the blood instance
@@ -118,6 +120,9 @@ func (s *Server) bloodTemplate() *bloodTemplate {
 		q.loaded = true
 		if el, err := s.elements(); err == nil {
 			q.templ = bloodTemplateFrom(el)
+		}
+		if n := s.cfg.BloodMemberCount; q.templ != nil && n > 0 && n < q.templ.maxMembers {
+			q.templ.maxMembers = n
 		}
 		if q.templ != nil {
 			log.Printf("ctrl[blood] template tid=%d team=%d difficulty=%d min_level=%d", q.templ.tid, q.templ.maxMembers, q.templ.difficulty, q.templ.minLevel)
@@ -209,7 +214,7 @@ func (s *Server) bloodHandleRegister(p *PeerConn, msg *uproto.PlatformRegister) 
 		o, on := s.roles.GetOnline(id)
 		if !on || o.LineID <= 0 {
 			re.Retcode, re.ErrRole = bloodRetMemberState, id
-			s.bloodSendGroup(ids, uproto.TypePlatformRegisterRe, re)
+			s.bloodRegisterRe(ids, re)
 			return true
 		}
 		mem := uproto.PlatformMemberInfo{Roleid: id, GateSid: o.GateSID, UclientSid: o.UclientSid, ClusterID: s.cfg.ClusterID, RandomRegister: msg.RandomRegister}
@@ -229,10 +234,14 @@ func (s *Server) bloodHandleRegister(p *PeerConn, msg *uproto.PlatformRegister) 
 	return true
 }
 
-func (s *Server) bloodSendGroup(ids []int64, typeID uint32, m gnetEncoder) {
+// bloodRegisterRe answers every member with his own id and session: the gate
+// drops an answer whose role is not the one of the session.
+func (s *Server) bloodRegisterRe(ids []int64, re *uproto.PlatformRegisterRe) {
 	for _, id := range ids {
 		if o, ok := s.roles.GetOnline(id); ok && o.GateSID != 0 {
-			_ = s.gates.SendProtoToGate(o.GateSID, typeID, m)
+			r := *re
+			r.Roleid, r.UclientSid = id, o.UclientSid
+			_ = s.gates.SendProtoToGate(o.GateSID, uproto.TypePlatformRegisterRe, &r)
 		}
 	}
 }
@@ -261,7 +270,7 @@ func (s *Server) bloodHandleJudgeRe(msg *uproto.GPlatformRegisterJudgeRe) bool {
 		delete(q.pending, msg.RegID)
 		q.mu.Unlock()
 		re.Retcode, re.ErrRole = msg.Retcode, msg.Roleid
-		s.bloodSendGroup(groupIDs(g), uproto.TypePlatformRegisterRe, re)
+		s.bloodRegisterRe(groupIDs(g), re)
 		return true
 	}
 	pd.ok[msg.Roleid] = true
@@ -273,13 +282,7 @@ func (s *Server) bloodHandleJudgeRe(msg *uproto.GPlatformRegisterJudgeRe) bool {
 	q.queue = append(q.queue, g)
 	q.mu.Unlock()
 	re.MemberList = g.members
-	for _, mem := range g.members {
-		if o, ok := s.roles.GetOnline(mem.Roleid); ok && o.GateSID != 0 {
-			r := *re
-			r.UclientSid = o.UclientSid
-			_ = s.gates.SendProtoToGate(o.GateSID, uproto.TypePlatformRegisterRe, &r)
-		}
-	}
+	s.bloodRegisterRe(groupIDs(g), re)
 	s.bloodTryConstruct()
 	return true
 }

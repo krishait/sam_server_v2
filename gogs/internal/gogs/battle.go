@@ -37,7 +37,8 @@ import (
 // The arena three against three is the same with other rules, see arena.go.
 //
 // The chaos war and the transformation battle, everybody against everybody, too,
-// see chaos.go and birth.go.
+// see chaos.go and birth.go. The blood arena, three players against monsters,
+// uses the instance part of it, see blood.go.
 //
 // Not here: battles started by the scripts of a scene.
 
@@ -216,10 +217,11 @@ type battleField struct {
 	order    []int64 // as ctrl listed them
 	rankings []int64 // after the end
 
-	arena bool      // arena.go
-	chaos *chaosCfg // chaos.go, nil: no chaos war
-	birth *birthCfg // birth.go, nil: no transformation battle
-	teams [2]int64  // the platform teams of its sides
+	arena bool        // arena.go
+	chaos *chaosCfg   // chaos.go, nil: no chaos war
+	birth *birthCfg   // birth.go, nil: no transformation battle
+	blood *bloodFight // blood.go, nil: no blood arena
+	teams [2]int64    // the platform teams of its sides
 }
 
 type battlePlayer struct {
@@ -243,6 +245,8 @@ type battlePlayer struct {
 	place   uint8 // chaos.go: 0 in the war, chaosOut, else the place
 	seat    int   // its marker
 	awarded bool
+
+	blood bloodPlayer // blood.go
 }
 
 func newBattleField(cfg *battleCfg, members int, sides [2][]uproto.InstanceRoleInfo) *battleField {
@@ -523,6 +527,10 @@ func (s *Server) battleLogin(p *Player, inst *instWorld) {
 		s.birthLogin(p, inst)
 		return
 	}
+	if inst.battle.blood != nil {
+		s.bloodLogin(p, inst)
+		return
+	}
 	st := s.instSt()
 	st.mu.Lock()
 	b := inst.battle.players[p.RoleID]
@@ -615,6 +623,10 @@ func (s *Server) battlePay(p *Player, c *battleCfg, coef float32) int32 {
 func (s *Server) battleEnter(p *Player) {
 	inst, f := s.battleOf(p.RoleID)
 	if f == nil {
+		return
+	}
+	if f.blood != nil {
+		s.bloodEnter(p, f)
 		return
 	}
 	st := s.instSt()
@@ -904,7 +916,7 @@ func (s *Server) instTidOf(p *Player) int32 {
 // battleInfo is C2S get_battle_info.
 func (s *Server) battleInfo(p *Player) {
 	_, f := s.battleOf(p.RoleID)
-	if f == nil || f.arena || f.chaos != nil || f.birth != nil {
+	if f == nil || f.arena || f.chaos != nil || f.birth != nil || f.blood != nil {
 		return
 	}
 	st := s.instSt()
@@ -968,6 +980,10 @@ func (s *Server) battleKilled(p *Player, killer int64) bool {
 	inst, f := s.battleOf(p.RoleID)
 	if f == nil {
 		return false
+	}
+	if f.blood != nil {
+		s.bloodFell(p, inst, killer)
+		return true
 	}
 	role := s.npcs.masterID(killer)
 	st := s.instSt()
@@ -1055,7 +1071,7 @@ func (s *Server) battleRevive(role int64) (x, y, z float32, ok bool) {
 }
 
 // battleDecided: the result is known, the player leaves with full HP (always
-// out of a chaos war and a transformation battle).
+// out of a chaos war, a transformation battle and a blood arena).
 func (s *Server) battleDecided(role int64) bool {
 	_, f := s.battleOf(role)
 	if f == nil {
@@ -1064,7 +1080,7 @@ func (s *Server) battleDecided(role int64) bool {
 	st := s.instSt()
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	return f.status >= battleDone || f.chaos != nil || f.birth != nil
+	return f.status >= battleDone || f.chaos != nil || f.birth != nil || f.blood != nil
 }
 
 // full is how many must be there for the start before the time.
@@ -1078,7 +1094,7 @@ func (f *battleField) full() int {
 // battleFatal: nobody comes back to life there (IsNoResurrectWorld).
 func (s *Server) battleFatal(role int64) bool {
 	_, f := s.battleOf(role)
-	return f != nil && (f.arena || f.chaos != nil)
+	return f != nil && (f.arena || f.chaos != nil || f.blood != nil)
 }
 
 // ---- the faction of a player ----

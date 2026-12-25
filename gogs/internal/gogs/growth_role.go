@@ -39,9 +39,10 @@ type growRole struct {
 	timer  *time.Timer
 	equip  bool // changed, and skillhost does not know yet
 	skills bool
-	exp    int64  // gained since the last run, for today's exp in CompensateExpData (grown.mu)
-	spent  int32  // crystals spent in gogs the activities do not know of (grown.mu)
-	arena  string // ArenaData as ctrl knows it (arena.go)
+	exp    int64      // gained since the last run, for today's exp in CompensateExpData (grown.mu)
+	spent  int32      // crystals spent in gogs the activities do not know of (grown.mu)
+	arena  string     // ArenaData as ctrl knows it (arena.go)
+	stats  fightStats // with everything but the buffs, for blood.go (grown.mu)
 }
 
 // growFact is a value of a TaskInterface function the quests in skillhost use.
@@ -706,6 +707,11 @@ func growExtra(with, without []byte) []growProp {
 // growProps works out the properties anew. with: active_prop of the role as
 // it is. True: they changed.
 func (s *Server) growProps(p *Player, r *growRole, with []byte) bool {
+	if v := statsOf(with); v.hp > 0 {
+		s.grown.mu.Lock()
+		r.stats = v
+		s.grown.mu.Unlock()
+	}
 	v := s.roleValue(p, true)
 	v.Detail.BuffData = nil
 	v.Task = uproto.RoleTask{}
@@ -731,6 +737,16 @@ func (s *Server) growProps(p *Player, r *growRole, with []byte) bool {
 	r.extra = l
 	s.grown.mu.Unlock()
 	return true
+}
+
+// growStats are the values the defenders of the blood arena are made of.
+func (s *Server) growStats(p *Player) fightStats {
+	r := s.growOf(p)
+	s.grown.mu.Lock()
+	v := r.stats
+	s.grown.mu.Unlock()
+	v.fight = int32(s.detailOf(p).FightValue)
+	return v
 }
 
 func putGrowProps(w *skillW, l []growProp) {

@@ -317,11 +317,13 @@ func TestInstanceSurvey(t *testing.T) {
 			}
 		}
 		left := map[uint32]int{}
+		r.n.mu.Lock()
 		for _, o := range r.w.npcs {
 			if !o.cb.dead {
 				left[o.TID]++
 			}
 		}
+		r.n.mu.Unlock()
 		res := "WON"
 		if r.won == 0 {
 			res = "not won"

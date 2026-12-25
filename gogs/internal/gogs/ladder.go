@@ -199,6 +199,10 @@ func (s *Server) onInstanceCreateRPC(payload []byte) {
 		if id := s.birthCreate(&m); id != 0 { // birth.go
 			res.Retcode, res.InstanceID = 0, id
 		}
+	} else if err == nil && m.From == 1 && m.PlatformType == platformBlood {
+		if id := s.bloodCreate(&m); id != 0 { // blood.go
+			res.Retcode, res.InstanceID = 0, id
+		}
 	} else if err == nil && m.TID == ladderInstTid {
 		if id, err := s.ladderCreate(&m); err != nil {
 			log.Printf("gogs: pvp ladder: role %d: %v", m.CreatorID, err)
@@ -303,14 +307,22 @@ func (st *instState) freeKey() int32 {
 
 // ladderFighter puts the opponent on its place. Caller holds n.mu.
 func (n *npcSystem) ladderFighter(w *npcWorld, tid uint32, sh *shadowOf) *NPC {
+	if !w.inst.hasFoe {
+		return nil
+	}
+	return n.fighterAt(w, tid, sh, w.inst.foe, w.inst.foeDir, nil)
+}
+
+// fighterAt puts a monster into an arena: tid as it is, the copy of a player
+// (sh), with other values (power, blood.go). nil: no such monster. Caller holds n.mu.
+func (n *npcSystem) fighterAt(w *npcWorld, tid uint32, sh *shadowOf, at [3]float32, dir uint8, power *fightStats) *NPC {
 	t := n.tmpl(tid, false)
-	if !t.ok || !w.inst.hasFoe {
+	if !t.ok {
 		return nil
 	}
 	w.index = w.index%(summonIndexBase-1) + 1
-	at := w.inst.foe
-	o := &NPC{ID: npcID(w.tid, w.index), TID: tid, World: w.tid, X: at[0], Y: at[1], Z: at[2], Dir: w.inst.foeDir,
-		Seed: uint16(n.rnd.Intn(1 << 16)), Level: t.level, Faction: t.faction, MaxHP: t.hp, Strong: 1, born: n.now(), shadow: sh}
+	o := &NPC{ID: npcID(w.tid, w.index), TID: tid, World: w.tid, X: at[0], Y: at[1], Z: at[2], Dir: dir,
+		Seed: uint16(n.rnd.Intn(1 << 16)), Level: t.level, Faction: t.faction, MaxHP: t.hp, Strong: 1, born: n.now(), shadow: sh, power: power}
 	n.initMover(o, t, false, 0)
 	o.cb = n.spawnInfo(nil, gamedata.NPCGen{TID: tid}, t, w.index)
 	if o.cb.raw == nil {
@@ -318,6 +330,9 @@ func (n *npcSystem) ladderFighter(w *npcWorld, tid uint32, sh *shadowOf) *NPC {
 	}
 	if sh != nil {
 		o.MaxHP, o.Level = int32(le32(sh.props, 404)), sh.props[0]
+	}
+	if power != nil {
+		o.MaxHP = power.hp
 	}
 	o.cb.hp = o.MaxHP
 	n.place(w, o)

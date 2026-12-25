@@ -499,9 +499,6 @@ func (s *Server) resurrect(p *Player, free bool) {
 		}
 		ratio = hp
 	}
-	c.mu.Lock()
-	a.dead, a.revivedAt = false, time.Now()
-	c.mu.Unlock()
 	v := s.world.snap(p)
 	x, y, z := v.X, v.Y, v.Z
 	reviveType := 1
@@ -517,6 +514,20 @@ func (s *Server) resurrect(p *Player, free bool) {
 			}
 		}
 	}
+	s.reviveAt(p, x, y, z, ratio, reviveType)
+	log.Printf("gogs: role %d revived (free %v) at %.1f %.1f %.1f", p.RoleID, free, x, y, z)
+}
+
+// reviveAt is PlayerImpl::Resurrect: alive at that place of the same world with
+// a part of the HP and MP. typ: 0 at a point, 1 where he fell.
+func (s *Server) reviveAt(p *Player, x, y, z, ratio float32, typ int) {
+	c := s.combat
+	c.mu.Lock()
+	if a := c.actors[p.RoleID]; a != nil {
+		a.dead, a.revivedAt = false, time.Now()
+	}
+	c.mu.Unlock()
+	v := s.world.snap(p)
 	moved := x != v.X || y != v.Y || z != v.Z
 	var d aoiDiff
 	if moved {
@@ -524,7 +535,7 @@ func (s *Server) resurrect(p *Player, free bool) {
 	}
 	c.link.send(0x09, (&skillW{}).i64(p.RoleID).f32(ratio))
 	c.sendPos(p.RoleID, v.WorldTid, x, y, z, v.Dir)
-	pkt := map[string]any{"idPlayer": p.RoleID, "sReviveType": reviveType, "x": x, "y": y, "z": z}
+	pkt := map[string]any{"idPlayer": p.RoleID, "sReviveType": typ, "x": x, "y": y, "z": z}
 	s.sendCmd(p, "player_revival", pkt)
 	for _, o := range s.world.watchers(p) {
 		s.sendCmd(o, "player_revival", pkt)
@@ -535,7 +546,6 @@ func (s *Server) resurrect(p *Player, free bool) {
 		s.applyDiff(p, d, nil)
 		s.refreshNPCs(p)
 	}
-	log.Printf("gogs: role %d revived (free %v) at %.1f %.1f %.1f", p.RoleID, free, x, y, z)
 }
 
 // ---- skillhost events ----

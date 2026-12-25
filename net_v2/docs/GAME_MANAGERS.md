@@ -16,7 +16,7 @@
 | Гільдійний чат | `social_ext.go` + гачок у `handleLeagueChat` | емоція = каста відправника; PublicChat канал 4 тепер іде лише гільдії (раніше йшов усім) |
 | Запрошення (spread) | `ctrl/spread_manager.go`, `handler/spread_ext.go` | DBSpreadGet при вході, GetSpreadInfo(2006), SyncRoleData → DBSpreadChg, BindSpreadCode(2004) → DB → BindSpreadCode_Re(2005), DBSpreadTimeout(_Re), DBSpreadVipNotify, DBNotifySpreadAward |
 | Будинки | `ctrl/house_blood_ext.go` | DBHouseInfoGet при підключенні DB, SyncHouseInfo(1501) на лінію 1 (домашня лінія, як в оригіналі), GHouseInfoGet(1529) → GHouseInfoGet_Re(1530) |
-| «Кров» | `ctrl/house_blood_ext.go` | захисники DBGetInfoForBlood(топ 8001) при підключенні DB |
+| «Кров» | `ctrl/house_blood_ext.go` | захисники DBGetInfoForBlood(топ 8001): 45 випадкових місць із перших 100, при підключенні DB і щодня о 5:00; кого бракує, замінюють роботи з `PVPLADDER_CONFIG` |
 | query | `query/itemmeta.go` | рівень/якість/клас предметів з `data_base.bytes` (`query_data_file` або `[template] data_file`) для фільтрів аукціону |
 | Адмінка | `admin/world_views.go`, `admin/ui/world.html`, `ctrl/admin_world_views.go` | сторінка `/world` (посилання «Світ ↗» у меню): арена, лабіринт хаосу, табори, вежа, будинки, лічильники |
 
@@ -50,9 +50,10 @@ battle_member_count = 10
 arena_member_count = 3
 chaos_war_member_count = 10
 each_birth_member_count = 10
+blood_member_count = 3
 ```
 
-Без ключів — 10, 3, 10 і 10. `each_birth_member_count` — битва перевтілень (платформа 5, шаблон 13807, 2026-12-24), не більше `max_team_members` шаблону. `arena_member_count` — гравців на сторону арени; в оригіналі такого ключа немає (там завжди 3), менше число потрібне лише для перевірки малою кількістю гравців. Бойовий сервер на проді й далі C++.
+Без ключів — 10, 3, 10, 10 і 3. `blood_member_count` — «кров» (платформа 4, шаблон 9681, 2026-12-25), діє на своєму сервері, не на cross; в оригіналі ключа немає, більше за `max_team_members` шаблону не береться. `each_birth_member_count` — битва перевтілень (платформа 5, шаблон 13807, 2026-12-24), не більше `max_team_members` шаблону. `arena_member_count` — гравців на сторону арени; в оригіналі такого ключа немає (там завжди 3), менше число потрібне лише для перевірки малою кількістю гравців. Бойовий сервер на проді й далі C++.
 
 **Підбір на арену 3 на 3** (`ctrl/central_arena_match.go`, 2026-12-24, як `ArenaInstance`). Рахунок гравця залежить від рівня, перемог і поразок тижня (97..384), своя черга на кожне число. Хто чекає, потрапляє в дедалі ширші черги й лишається у вужчих:
 
@@ -180,5 +181,5 @@ DB `handler/home_gift.go`, ctrl `ctrl/home_gift.go` (CommonCommand від GS 13.
 
 ## Чого ще немає
 
-- «Кров»: обмеження часу відкриття шаблону не перенесені.
+- «Кров»: час відкриття шаблону перевіряє лінія, коли судить заявку (gogs і C++ gs), ctrl сам його не дивиться.
 - `HomeOpenWorldListGet_Re` оригінал розсилає на гейти з uclient_sid 0 (нікому не доходить) — не надсилається.

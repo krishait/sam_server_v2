@@ -14,7 +14,7 @@ Ported from the original C++ `ctrl` (`server_old/.../net/ctrl/ctrl`, disassembly
 | Guild chat | `social_ext.go` + hook in `handleLeagueChat` | emotion = sender caste; `PublicChat` channel 4 now goes only to the guild (previously sent to everyone) |
 | Invitations (spread) | `ctrl/spread_manager.go`, `handler/spread_ext.go` | `DBSpreadGet` on login, `GetSpreadInfo` (2006), `SyncRoleData` → `DBSpreadChg`, `BindSpreadCode` (2004) → DB → `BindSpreadCode_Re` (2005), `DBSpreadTimeout(_Re)`, `DBSpreadVipNotify`, `DBNotifySpreadAward` |
 | Homes | `ctrl/house_blood_ext.go` | `DBHouseInfoGet` on DB connect, `SyncHouseInfo` (1501) to line 1 (home line, matching original), `GHouseInfoGet` (1529) → `GHouseInfoGet_Re` (1530) |
-| Blood | `ctrl/house_blood_ext.go` | defenders `DBGetInfoForBlood` (top 8001) on DB connect |
+| Blood | `ctrl/house_blood_ext.go` | defenders `DBGetInfoForBlood` (top 8001): 45 random ranks of the first 100, on DB connect and daily at 05:00; robots of `PVPLADDER_CONFIG` stand in for missing ones |
 | query | `query/itemmeta.go` | item level/quality/class from `data_base.bytes` (`query_data_file` or `[template] data_file`) for auction filters |
 | Admin panel | `admin/world_views.go`, `admin/ui/world.html`, `ctrl/admin_world_views.go` | `/world` page ("World ↗" link in menu): arena, chaos maze, camps, tower, homes, counters |
 
@@ -46,9 +46,10 @@ battle_member_count = 10
 arena_member_count = 3
 chaos_war_member_count = 10
 each_birth_member_count = 10
+blood_member_count = 3
 ```
 
-Defaults to `10`, `3`, `10` and `10` if omitted. `each_birth_member_count` is the transformation battle (platform 5, template 13807, 2026-12-24), at most `max_team_members` of the template. `arena_member_count` is the number of players per arena side; the original has no such key (always 3), a smaller number is only for a test with few players. Production battle server remains C++.
+Defaults to `10`, `3`, `10`, `10` and `3` if omitted. `blood_member_count` is the blood arena (platform 4, template 9681, 2026-12-25) and works on the own server, not on cross; the original has no such key, at most `max_team_members` of the template. `each_birth_member_count` is the transformation battle (platform 5, template 13807, 2026-12-24), at most `max_team_members` of the template. `arena_member_count` is the number of players per arena side; the original has no such key (always 3), a smaller number is only for a test with few players. Production battle server remains C++.
 
 **Arena 3v3 matching** (`ctrl/central_arena_match.go`, 2026-12-24, as `ArenaInstance`). A player's score depends on the level and the wins and losses of the week (97..384); every score has a queue of its own. Who waits gets into wider and wider queues and stays in the narrow ones:
 
@@ -154,5 +155,5 @@ Tests: `TestHomeTeamDungeon`, `TestHomeRandomRegister`, `TestHomeThenCross`; wit
 
 ## Not implemented yet
 
-- Blood: template opening-hours restrictions are not ported.
+- Blood: the opening hours of the template are checked by the line that judges the registration (gogs and the C++ gs), ctrl does not look at them.
 - `HomeOpenWorldListGet_Re` is broadcast by original to gates with `uclient_sid 0` (reaches nobody) — omitted.

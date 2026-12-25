@@ -1593,16 +1593,28 @@ static void opAddNPC(In& in) {
         w.buf.assign(sk, sk + sn);
         ObjectInterface quiet(a);
         quiet._ignore_flag = true;
+        // gs loads them into a player and moves them over: LearnPack asserts
+        // on a profession of 0
+        memcpy(a->prop, props, pn);
+        a->npc = false;
         try {
           a->skill.Load(quiet, w);
         } catch (...) {
           LOGI("skillhost: npc %lld: skill data (%u bytes) failed to load\n", (long long)id, sn);
         }
+        a->npc = true;
       }
       memcpy(a->prop, props, pn);  // the passive skills are in it already
       a->hp() = hp > 0 ? std::min(hp, a->maxHP()) : a->maxHP();
       a->mp() = a->maxMP();
     }
+  }
+  // optional: ObjectInterface::SetOverrideMaxHp, DmgHigh, DmgLow, Def (gogs
+  // blood.go, BloodWorldImpl::CreateDefender)
+  if (in.off + 16 <= in.n) {
+    for (int off : {0x304, 0x400, 0x404, 0x40c}) *(int32_t*)(a->prop + off) = in.get<int32_t>();
+    updateProps(a);
+    a->hp() = a->maxHP();
   }
   LOGV("skillhost: npc %lld tid %d level %d hp %d/%d\n", (long long)id, tid, level, a->hp(), a->maxHP());
 }
@@ -1975,6 +1987,7 @@ static void handle(uint8_t op, In& in) {
       int64_t id = in.get<int64_t>();
       float ratio = in.get<float>();
       if (ratio <= 0 || ratio > 1) ratio = 1;
+      bool keepMP = in.off < in.n && in.get<uint8_t>();  // gogs blood.go
       if (ActiveImpl* a = findID(id)) {
         a->dead = false;
         a->combatUntil = 0;
@@ -1982,7 +1995,7 @@ static void handle(uint8_t op, In& in) {
         stopCast(a);
         a->queued.clear();
         a->hp() = std::max(1, (int)(a->maxHP() * ratio + 0.5f));
-        a->mp() = (int)(a->maxMP() * ratio + 0.5f);
+        if (!keepMP) a->mp() = (int)(a->maxMP() * ratio + 0.5f);
         ObjectInterface oi(a);
         a->skill.EventReset(oi);
         sendProps(a);

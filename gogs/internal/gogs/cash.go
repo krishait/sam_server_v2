@@ -57,7 +57,7 @@ const (
 var cashReasonName = map[int32]string{cashTask: "TASK", cashInstance: "INSTANCE", cashResurrect: "RESURRECT",
 	cashExchange: "EXCHANGE_ITEM", cashExchange2: "EXCHANGE_ITEM2", cashMaze: "APOCALYPSE_MAZE",
 	cashInstTimes: "BUY_INSTANCE_TIMES", cashMidas: "MIDAS", cashFastShopping: "FAST_SHOPPING", cashPackSize: "SET_INV_SIZE", cashRefreshStore: "REFRESH_STORE",
-	cashFeast: "LEAGUE_BANQUET"}
+	cashFeast: "LEAGUE_BANQUET", cashBuyBlood: "BUY_BLOOD_BUF"}
 
 // cashReason is change_reason: why, and what for (quest, instance, exchange id).
 type cashReason struct {

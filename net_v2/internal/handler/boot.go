@@ -350,13 +350,21 @@ func (h *Handler) onDBGetInfoForBlood(_ gnetsrv.Session, _ uint32, body []byte) 
 			return nil
 		}
 		res.Retcode = uproto.ErrSuccess
-		// Populate InfoForPVPLadder from top items if present.
-		// Skip PvP ladder robot IDs ((roleid>>32)&0x1000000 != 0): they have no DB rows.
-		for i := range tbl.Items {
-			it := &tbl.Items[i]
-			var info uproto.InfoForPVPLadder
-			info.Roleid = it.Roleid
-			if it.Roleid > 0 && (it.Roleid>>32)&0x1000000 == 0 {
+		// Randomid: raw {u32 count, u32 rank ...}, the ranks ctrl wants (from 0).
+		// PvP ladder robots ((roleid>>32)&0x1000000 != 0) have no DB rows.
+		var ranks []uint32
+		for b := req.Randomid; len(b) >= 8; b = b[4:] {
+			ranks = append(ranks, binary.LittleEndian.Uint32(b[4:]))
+		}
+		for _, rank := range ranks {
+			if int64(rank) >= int64(len(tbl.Items)) {
+				continue
+			}
+			it := &tbl.Items[rank]
+			info := uproto.InfoForPVPLadder{Roleid: it.Roleid}
+			if (it.Roleid>>32)&0x1000000 != 0 {
+				info.Prof, info.Gender = it.Prof, it.Gender
+			} else if it.Roleid > 0 {
 				if bRaw, ok, _ := tx.Get("base", uproto.KeyI64(it.Roleid)); ok {
 					var rb uproto.RoleBase
 					if decodeMsg(bRaw, &rb) == nil {
