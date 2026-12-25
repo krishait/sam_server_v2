@@ -519,11 +519,22 @@ static ActiveImpl* playerOf(ActiveImpl* a) {
   if (!a->npc) return a;
   return a->master ? playerOf(findID(a->master)) : nullptr;
 }
+// NPCImpl::IsShareOwner: a monster that a player called is there for his side
+static bool notShared(const ActiveImpl* mon, ActiveImpl* other) {
+  if (!mon || !mon->shareMode) return false;
+  ActiveImpl* p = playerOf(other);
+  if (!p || p->id.id == mon->shareMaster) return false;
+  if (mon->shareMode == 1) return !mon->shareTeam || p->team != mon->shareTeam;
+  if (mon->shareMode == 3) return !mon->shareLeague || p->pk.league != mon->shareLeague;
+  return true;
+}
 // an NPC with an exclusive owner (NPCImpl::GetExclusiveOwner type 2) and
 // another player's side have nothing to do with each other
 bool strangers(ActiveImpl* a, ActiveImpl* b) {
   int64_t oa = 0, ob = 0;
-  if (ActiveImpl* n = a->subobj ? findID(a->subOwner.id) : a) oa = n->onlyFor;
+  ActiveImpl* n = a->subobj ? findID(a->subOwner.id) : a;
+  if (notShared(n, b) || notShared(b, a)) return true;
+  if (n) oa = n->onlyFor;
   ob = b->onlyFor;
   if (oa == ob) return false;
   if (oa && ob) return true;
@@ -1554,12 +1565,19 @@ static void opAddNPC(In& in) {
   int expMode = 0;
   if (in.off + 9 <= in.n) { npcExp = in.get<int64_t>(); expMode = in.get<uint8_t>(); }
   if (in.off + 9 <= in.n) {  // summon: master (0: none), u8 bit 0 link_kill_to_master, bit 1 not attackable,
-                             // bit 2: no summon, the id is the only player it fights
+                             // bit 2: no summon, the id is the only player it fights,
+                             // bit 3: no summon, the id called it; then u8 mode, i64 team, i64 guild
     a->master = in.get<int64_t>();
     int f = in.get<uint8_t>();
     a->killToMaster = f & 1;
     a->unhittable = f & 2;
     if (f & 4) std::swap(a->onlyFor, a->master);
+    if (f & 8) {
+      std::swap(a->shareMaster, a->master);
+      a->shareMode = in.get<uint8_t>();
+      a->shareTeam = in.get<int64_t>();
+      a->shareLeague = in.get<int64_t>();
+    }
   }
   freshProps(a);
   *(float*)(a->prop + 4804) = 20.f;

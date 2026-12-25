@@ -93,6 +93,9 @@ enum TaskAct {
   TACT_FACT = 18,       // u8 n, name of a gs TaskInterface function, i64 a, b: gogs answers with TEV_FACT
   TACT_FLIGHT = 19,     // i32 NAVIGATE_MOVE_CONFIG (ForceMove)
   TACT_MINES = 16,      // i32 mine pack (SummonMineNearPlayer)
+  TACT_SUMMON = 20,     // u32 summon pack, u8 at the place, i32 map, f32 x, y, z, f32 range, i64 unit (SummonUnit)
+  TACT_UNSUMMON = 21,   // u16 n, n x i64 unit (UnsummonUnits)
+  TACT_LEAGUE_REPU = 22,  // i32 id, i32 delta: OI_ModifyLeagueReputation of his guild
 };
 
 // Calls into host.cpp (the player actor there).

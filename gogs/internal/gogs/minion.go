@@ -35,12 +35,28 @@ type minionSrc struct {
 	faction uint32
 	ai      *npcAI
 	owner   int64 // exclusive.go
-	league  int64 // leaguemine.go: the guild that called it
-	caller  int64 // and its player
+	caller  int64 // questunit.go, leaguemine.go: the player who called it
+	team    int64 // his team and guild
+	league  int64
 }
 
 func srcOf(o *NPC) minionSrc {
 	return minionSrc{id: o.ID, x: o.X, y: o.Y, z: o.Z, dir: o.Dir, level: o.Level, faction: o.Faction, ai: o.ai, owner: o.owner}
+}
+
+// terrainPos is World::GetTerrainPos: a random place within r metres on about
+// the same height, else the place itself.
+func (n *npcSystem) terrainPos(w *npcWorld, x, y, z, r float32) (float32, float32) {
+	if r <= 0 {
+		return x, z
+	}
+	for i := 0; i < 5; i++ {
+		px, pz := n.near(x, z, r)
+		if h, ok := w.terrain.HeightAt(px, pz); ok && math.Abs(float64(h-y)) < 5 {
+			return px, pz
+		}
+	}
+	return x, z
 }
 
 // near is a random place within r metres.
@@ -73,7 +89,7 @@ func (n *npcSystem) createMinions(w *npcWorld, src minionSrc, pack int32, at *[3
 			continue
 		}
 		boss := cfg.kind == summonLeagueBoss && src.league != 0
-		if boss && w.inst == nil {
+		if (boss || src.caller != 0 && cfg.levelMode != 0) && w.inst == nil {
 			t, raw = n.bossLevel(tid, t, src.level) // leaguemine.go
 		}
 		if src.id != 0 && maxCat > 0 { // SummonManager::TestSummonUnit
@@ -97,6 +113,8 @@ func (n *npcSystem) createMinions(w *npcWorld, src minionSrc, pack int32, at *[3
 			y = at[1]
 		} else if cfg.rngType != 0 {
 			x, z = n.near(x, z, cfg.rng)
+		} else {
+			x, z = n.terrainPos(w, src.x, src.y, src.z, cfg.rng)
 		}
 		onTerrain := false
 		if x != src.x || z != src.z {
@@ -121,7 +139,7 @@ func (n *npcSystem) createMinions(w *npcWorld, src minionSrc, pack int32, at *[3
 		}
 		n.initMover(o, t, onTerrain, 0)
 		o.cb = n.spawnInfo(nil, gamedata.NPCGen{TID: tid}, t, w.index)
-		if _, o.cb.raw = n.instMob(w, tid, t, o.cb.raw); boss && raw != nil {
+		if _, o.cb.raw = n.instMob(w, tid, t, o.cb.raw); src.caller != 0 && raw != nil {
 			o.cb.raw = raw
 		}
 		o.cb.hp = o.MaxHP
@@ -129,9 +147,12 @@ func (n *npcSystem) createMinions(w *npcWorld, src minionSrc, pack int32, at *[3
 		if cfg.exist > 0 {
 			o.until = now.Add(time.Duration(cfg.exist) * time.Second)
 		}
+		if src.caller != 0 {
+			o.call = src.called(cfg) // questunit.go
+		}
 		n.place(w, o)
 		if boss {
-			o.league, o.caller, o.Level = src.league, src.caller, t.level
+			o.Level = t.level
 			n.act(func(s *Server) { s.bossStatus(o, true) })
 		}
 		if cfg.followAttack && src.ai != nil {

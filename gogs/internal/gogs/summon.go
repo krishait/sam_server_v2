@@ -15,9 +15,10 @@ package gogs
 //     monster_npc_pack_id (itemdataman::generate_monster_from_package:
 //     none when Rand(0,1) > active_rate, else RandSelect of the rates);
 //   - place: the skill's position when the skill gives one and
-//     is_summon_to_specific_pos, else the master's place
-//     (summon_range_type 0) or points summon_range around it
-//     (GenSummonPos; here evenly on a circle within summon_range_angle);
+//     is_summon_to_specific_pos, else a random place within summon_range
+//     of the master (summon_range_type 0, World::GetTerrainPos) or points
+//     summon_range around it (GenSummonPos; here evenly on a circle within
+//     summon_range_angle);
 //   - direction: summon_direction_type 1 / 2 (towards the place / the
 //     master's direction, turned by summon_angle), else random;
 //   - level: level_mode 0 the template's, 1 / 2 the master's (1: the team
@@ -33,13 +34,15 @@ package gogs
 //     link_kill_to_master: its damage counts for the master (exp, drops,
 //     quests).
 // Here: the AI beat (npc_ai.go) runs summonBeat for them: fight the target
-// of the aggro list, else follow the master (teleport when far). Monsters
-// fight back an attackable summon (MONSTER_CONFIG can_be_attack). The
-// summon goes when its time is up, when the master leaves or changes
+// of the aggro list, else follow the master (follow_on_summon; from 5 m on,
+// beyond 30 m it is put next to him, PuppetPolicy::OnHeartbeat). Monsters
+// fight back an attackable summon (MONSTER_CONFIG can_be_attack, and with
+// link_pk_mode_to_master 0 a faction they are enemies of). The summon goes
+// when its time is up, when the master leaves or changes
 // world (gs SummonManager::ClearAll runs only in NPCImpl::Reborn). Not
 // done: summon_prop_inherit_mask (properties of the master),
 // master_cast_skill_on_summon, extra UI, exclusive visibility, servant
-// summons (summon_param_servant_id).
+// summons (summon_param_servant_id). Units called by quests: questunit.go.
 
 import (
 	"encoding/binary"
@@ -53,6 +56,7 @@ const (
 	summonIndexBase    = 0xc00000              // npc ids of summons: index from here (24 bits)
 	summonTotalMax     = 50                    // SummonManager slots
 	summonFollowNear   = 2.5                   // metres: close enough to the master
+	summonFollowFar    = 5                     // metres: from here on it follows him
 	summonTeleportFar  = 30                    // metres: put it next to the master
 	summonAggroDefault = 20                    // sight of a summon without sight_range
 )
@@ -69,17 +73,17 @@ type npcSummon struct {
 	sight        float32
 	killToMaster bool
 	attackable   bool // MONSTER_CONFIG can_be_attack
-	logoutGone   bool // unsummon_on_logout (all go here when the master leaves)
+	follow       bool // follow_on_summon
 }
 
 type summonCfg struct {
-	pack, num, levelMode, exist             int32
+	id, pack, num, levelMode, exist         int32
 	rng                                     float32
 	rngType, rngAngle                       int32
 	followAttack, killToMaster, specificPos bool
-	logout                                  bool
+	follow, logout, linkPK                  bool
 	category, dirType, angle                int32
-	kind                                    int32 // 3: the boss of a guild (leaguemine.go)
+	kind                                    int32 // exclusive_mode (questunit.go), 3: the boss of a guild (leaguemine.go)
 }
 
 func (n *npcSystem) summonCfg(id uint32) (summonCfg, bool) {
@@ -92,9 +96,9 @@ func (n *npcSystem) summonCfg(id uint32) (summonCfg, bool) {
 	}
 	b := r.Raw
 	i := func(off int) int32 { return int32(binary.LittleEndian.Uint32(b[off:])) }
-	return summonCfg{pack: i(8), num: i(12), levelMode: i(16), exist: i(20),
+	return summonCfg{id: int32(id), pack: i(8), num: i(12), levelMode: i(16), exist: i(20),
 		rng: math.Float32frombits(uint32(i(24))), rngType: i(28), rngAngle: i(32),
-		logout: i(40) != 0, kind: i(48), followAttack: i(44) != 0, killToMaster: i(64) != 0, specificPos: i(84) != 0,
+		follow: i(36) != 0, logout: i(40) != 0, linkPK: i(68) != 0, kind: i(48), followAttack: i(44) != 0, killToMaster: i(64) != 0, specificPos: i(84) != 0,
 		category: i(88), dirType: i(92), angle: i(96)}, true
 }
 
@@ -155,8 +159,7 @@ func (n *npcSystem) summonsOf(master int64) []*NPC {
 // onSummon is skillhost event 0x99.
 func (s *Server) onSummon(r *skillR) {
 	master, pack, atPos := r.i64(), r.u32(), r.u8() != 0
-	px, py, pz := r.f32(), r.f32(), r.f32()
-	_ = py
+	pos := [3]float32{r.f32(), r.f32(), r.f32()}
 	if r.bad || s.npcs == nil {
 		return
 	}
@@ -173,9 +176,25 @@ func (s *Server) onSummon(r *skillR) {
 		log.Printf("gogs: role %d summon pack %d unknown", master, pack)
 		return
 	}
-	w := n.world(v.WorldTid)
+	at := &pos
+	if !atPos || !cfg.specificPos {
+		at = nil
+	}
+	made := n.summonUnits(n.world(v.WorldTid), v, cfg, at, 0)
+	n.mu.Unlock()
+	s.npcFlush()
+	if len(made) == 0 {
+		return
+	}
+	s.count("npc.summoned")
+	s.syncNPCs(p) // registered in skillhost at once: it fights from now on
+}
+
+// summonUnits is ObjectInterface::CreateMinors for units on the side of the
+// player v; at: the given place, rng metres around it (nil: around him).
+// Caller holds n.mu and calls npcFlush.
+func (n *npcSystem) summonUnits(w *npcWorld, v Player, cfg summonCfg, at *[3]float32, rng float32) []*NPC {
 	var made []*NPC
-	var gone []int64
 	maxCat := n.summonMax(cfg.category)
 	now := time.Now()
 	for i := int32(0); i < cfg.num; i++ {
@@ -190,7 +209,7 @@ func (s *Server) onSummon(r *skillR) {
 		}
 		t, raw := n.instMob(w, tid, t, mr.Raw) // npc_level.go
 		// SummonManager::TestSummonUnit
-		mine := n.summonsOf(master)
+		mine := n.summonsOf(v.RoleID)
 		inCat := 0
 		var oldest *NPC
 		for _, o := range mine {
@@ -205,16 +224,17 @@ func (s *Server) onSummon(r *skillR) {
 			if oldest == nil {
 				continue
 			}
-			oldest.cb.dead = true // goes below
-			gone = append(gone, oldest.ID)
+			ow, _ := n.find(oldest.ID)
+			n.removeLocked(ow, oldest)
 		} else if len(mine) >= summonTotalMax {
 			continue
 		}
 		// place
-		x, z := v.X, v.Z
+		x, y, z := v.X, v.Y, v.Z
 		switch {
-		case atPos && cfg.specificPos:
-			x, z = px, pz
+		case at != nil:
+			y = at[1]
+			x, z = n.terrainPos(w, at[0], y, at[2], rng)
 		case cfg.rngType != 0 && cfg.rng > 0:
 			span := float64(cfg.rngAngle)
 			if span <= 0 || span > 360 {
@@ -222,10 +242,11 @@ func (s *Server) onSummon(r *skillR) {
 			}
 			a := float64(v.Dir)/128*math.Pi + (float64(i)+0.5)/float64(cfg.num)*span*math.Pi/180 - span*math.Pi/360
 			x, z = v.X+cfg.rng*float32(math.Cos(a)), v.Z+cfg.rng*float32(math.Sin(a))
+		default:
+			x, z = n.terrainPos(w, x, y, z, cfg.rng)
 		}
-		y := v.Y
 		onTerrain := false
-		if h, ok := w.terrain.HeightAt(x, z); ok {
+		if h, ok := w.terrain.HeightAt(x, z); ok && math.Abs(float64(h-y)) < 5 {
 			y, onTerrain = h, true
 		}
 		dir := uint8(n.rnd.Intn(256))
@@ -246,14 +267,15 @@ func (s *Server) onSummon(r *skillR) {
 		id := npcID(w.tid, summonIndexBase+n.summonSeq)
 		o := &NPC{ID: id, TID: tid, World: w.tid, X: x, Y: y, Z: z, Dir: dir, Seed: uint16(n.rnd.Intn(1 << 16)),
 			Level: level, Faction: t.faction, MaxHP: w.mobHP(t.hp), Strong: 1}
-		o.cell = cellKey{world: w.tid, cx: int32(math.Floor(float64(x / n.radius))), cz: int32(math.Floor(float64(z / n.radius)))}
 		n.initMover(o, t, onTerrain, 0)
 		o.mv.on = false
 		o.cb = npcCombat{hp: o.MaxHP, raw: raw, tmpl: t, corpse: time.Second}
 		ap := npcAIParamsOf(mr.Raw)
 		canHit, _ := mr.Int("can_be_attack")
-		sm := &npcSummon{master: master, pack: pack, category: cfg.category, born: now, followAttack: cfg.followAttack,
-			aggressive: ap.aggressive, sight: ap.sight, killToMaster: cfg.killToMaster, attackable: canHit != 0, logoutGone: cfg.logout}
+		// with its own faction it is an enemy of monsters only if theirs says so
+		attackable := canHit != 0 && (cfg.linkPK || n.factionEnemies(monsterFaction)&t.faction != 0)
+		sm := &npcSummon{master: v.RoleID, pack: uint32(cfg.id), category: cfg.category, born: now, followAttack: cfg.followAttack,
+			aggressive: ap.aggressive, sight: ap.sight, killToMaster: cfg.killToMaster, attackable: attackable, follow: cfg.follow}
 		if sm.sight <= 0 {
 			sm.sight = summonAggroDefault
 		}
@@ -262,20 +284,10 @@ func (s *Server) onSummon(r *skillR) {
 		}
 		o.sm = sm
 		o.ai = &npcAI{aggro: map[int64]int32{}, lastX: x, lastY: y, lastZ: z}
-		w.npcs[id] = o
-		w.cells[o.cell] = append(w.cells[o.cell], o)
+		n.place(w, o)
 		made = append(made, o)
 	}
-	n.mu.Unlock()
-	for _, id := range gone {
-		s.npcRemove(id)
-	}
-	if len(made) == 0 {
-		return
-	}
-	s.count("npc.summoned")
-	s.summonShow(v.WorldTid)
-	s.syncNPCs(p) // registered in skillhost at once: it fights from now on
+	return made
 }
 
 // summonShow lets the players of a world see new summons.
@@ -353,6 +365,9 @@ func (n *npcSystem) summonTargets(players map[int64]npcAIPlayer) {
 func (n *npcSystem) summonBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer, now time.Time, out *npcAIOut) []npcMoveMsg {
 	sm, ai := o.sm, o.ai
 	m, ok := players[sm.master]
+	if !ok && n.ext != nil { // a dead master keeps them
+		m, ok = n.ext.people[sm.master]
+	}
 	if !ok || m.world != o.World || (!sm.until.IsZero() && now.After(sm.until)) {
 		out.unsummon = append(out.unsummon, o.ID)
 		return nil
@@ -418,7 +433,10 @@ func (n *npcSystem) summonBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlaye
 	ai.target = 0
 	// follow the master
 	d := dist2D(o.X, o.Z, m.x, m.z)
-	if d > summonTeleportFar || p.run <= 0 && d > summonFollowNear {
+	if !sm.follow || m.dead {
+		d = 0
+	}
+	if d > summonTeleportFar || p.run <= 0 && d > summonFollowFar {
 		var msgs []npcMoveMsg
 		if ai.moved {
 			msgs = append(msgs, n.aiStop(o, p))
@@ -432,7 +450,10 @@ func (n *npcSystem) summonBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlaye
 		return append(msgs, npcMoveMsg{id: o.ID, x: o.X, y: o.Y, z: o.Z, flags: moveFlagStop, speed: speedFixed(p.run), dir: o.Dir,
 			useTime: uint16(npcAIBeat / time.Millisecond)})
 	}
-	if d > summonFollowNear {
+	if d > summonFollowFar || ai.moved && d > summonFollowNear {
+		if step := p.run * float32(npcAIBeat) / float32(time.Second); !o.mv.terrain && d > 0 { // floors and stairs
+			o.Y += (m.y - o.Y) * min(step/d, 1)
+		}
 		return n.aiStep(w, o, p, m.x, m.z, d-summonFollowNear*0.6)
 	}
 	if ai.moved {

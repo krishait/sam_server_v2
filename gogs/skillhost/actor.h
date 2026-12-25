@@ -63,6 +63,8 @@ struct ActiveImpl {
   bool dead = false;
   int64_t master = 0;      // NPC: summoned by this player (gs MercenaryImpl leader), fights on its side
   int64_t onlyFor = 0;        // a monster of a story step: the only player it fights (gogs exclusive.go)
+  int shareMode = 0;          // a monster called by a player (gogs questunit.go): 1 for his team, 2 for him, 3 for his guild
+  int64_t shareMaster = 0, shareTeam = 0, shareLeague = 0;
   bool killToMaster = false;  // SUMMON_MONSTER_NPC_PACK_CONFIG link_kill_to_master: its damage counts for the master
   bool unhittable = false;    // monster: MONSTER_CONFIG can_be_attack 0, no enemy of the players, ...
   bool sided = false;         // monster: the three fields below are known (gogs npc_faction.go, op 0x25)

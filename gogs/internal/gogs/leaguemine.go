@@ -273,19 +273,19 @@ func (s *Server) bossStatus(o *NPC, alive bool) {
 	if s.ctrl == nil {
 		return
 	}
-	m := &uproto.GLeagueBossStatus{LeagueID: o.league, LineID: s.cfg.LineID, MapTid: s.mapTid(o.World), BossTid: int32(o.TID),
+	m := &uproto.GLeagueBossStatus{LeagueID: o.call.league, LineID: s.cfg.LineID, MapTid: s.mapTid(o.World), BossTid: int32(o.TID),
 		PosX: o.X, PosY: o.Y, PosZ: o.Z, NpcTid: int32(o.TID)}
 	if alive {
-		m.Roleid, m.BossStatus = o.caller, 1
+		m.Roleid, m.BossStatus = o.call.role, 1
 	}
 	_ = s.ctrl.send(uproto.TypeGLeagueBossStatus, m)
 	s.count("mine.league_boss")
-	log.Printf("gogs: boss %d of guild %d on map %d: alive %v", o.TID, o.league, m.MapTid, alive)
+	log.Printf("gogs: boss %d of guild %d on map %d: alive %v", o.TID, o.call.league, m.MapTid, alive)
 }
 
 // bossGone: caller holds n.mu.
 func (n *npcSystem) bossGone(o *NPC) {
-	if o.league != 0 && !o.told {
+	if o.call != nil && o.call.league != 0 && !o.told {
 		o.told = true
 		n.act(func(s *Server) { s.bossStatus(o, false) })
 	}

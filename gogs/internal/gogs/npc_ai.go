@@ -204,7 +204,7 @@ func (n *npcSystem) addAggro(o *NPC, role int64, rage int32, now time.Time) bool
 	if !p.attacks || o.cb.dead {
 		return false
 	}
-	if !isNPCID(role) && o.hiddenFrom(role) { // exclusive.go
+	if !isNPCID(role) && o.hiddenFrom(role) || !n.shares(o, role) { // exclusive.go, questunit.go
 		return false
 	}
 	if isNPCID(role) { // an attackable summon (summon.go) or a monster of the other side (npc_faction.go)
@@ -331,6 +331,7 @@ type npcAIPlayer struct {
 	mp, maxHP           int32
 	body                float32 // summons and monsters
 
+	team   int64 // questunit.go
 	league int64 // leaguewar.go: the guild, the rank in it, the marks of the war
 	rank   uint8
 	mode   uint64
@@ -436,7 +437,7 @@ func (s *Server) aiPeople() map[int64]npcAIPlayer {
 			continue
 		}
 		pl := npcAIPlayer{world: v.WorldTid, x: v.X, y: v.Y, z: v.Z, sneak: s.world.isSneak(p), level: v.Level,
-			prof: p.Prof, gender: p.Gender}
+			prof: p.Prof, gender: p.Gender, team: s.teamOf(v.RoleID)}
 		if p.info != nil {
 			pl.league, pl.rank = p.info.LeagueId, p.info.LeagueCaste
 		}
@@ -492,6 +493,10 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 					out.pos = append(out.pos, (&skillW{}).i64(o.ID).i32(o.World).f32(o.X).f32(o.Y).f32(o.Z).u8(o.Dir))
 					o.cb.world, o.cb.x, o.cb.y, o.cb.z, o.cb.dir = o.World, o.X, o.Y, o.Z, o.Dir
 				}
+				continue
+			}
+			if n.callerGone(o) { // questunit.go
+				out.unsummon = append(out.unsummon, o.ID)
 				continue
 			}
 			pc := &aiCtx{w: w, o: o, players: players, now: now}

@@ -21,7 +21,10 @@ import (
 // also hits a monster of the other side, who then hits back. The exp and the
 // drop still go by the damage of the players.
 
-const factionTableID = 11 // ENEMY_FACTION_CONFIG record of the line
+const (
+	factionTableID = 11 // ENEMY_FACTION_CONFIG record of the line
+	monsterFaction = 256
+)
 
 // factionEnemies is GetFactionEnemy. Caller holds n.mu.
 func (n *npcSystem) factionEnemies(faction uint32) uint32 {

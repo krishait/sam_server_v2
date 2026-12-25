@@ -24,7 +24,9 @@ import (
 //   - the item of the guild for the rank (gain_league_skill_item 144): the
 //     player code in growthhost asks ctrl with CommonCommand 5 and gives the
 //     item when the answer comes;
-//   - LeagueSyncReputation: the reputations of all guilds.
+//   - LeagueSyncReputation: the reputations of all guilds;
+//   - quests of a member that give the guild points or money (45 of them):
+//     PlayerImpl::OI_ModifyLeagueReputation, ctrl adds and saves it.
 
 const (
 	typeCreateLeague = 0x384 // CreateLeague of the client, inside league_op
@@ -171,6 +173,22 @@ func (s *Server) onLeagueCtrl(typ uint32, payload []byte) bool {
 		return false
 	}
 	return true
+}
+
+// leagueRepuAdd is PlayerImpl::OI_ModifyLeagueReputation of the total (category 0).
+func (s *Server) leagueRepuAdd(p *Player, id, delta int32) {
+	s.world.mu.Lock()
+	var league int64
+	if p.info != nil {
+		league = p.info.LeagueId
+	}
+	s.world.mu.Unlock()
+	if league == 0 || delta == 0 || s.ctrl == nil {
+		return
+	}
+	_ = s.ctrl.send(uproto.TypeGLeagueModifyReputation, &uproto.GLeagueModifyReputation{LeagueId: league, ReputationId: id, ReputationValue: delta})
+	s.count("league.quest_repu")
+	log.Printf("gogs: role %d: guild %d reputation %d %+d for a quest", p.RoleID, league, id, delta)
 }
 
 func (s *Server) leaguePaid(role int64, cash int32) {

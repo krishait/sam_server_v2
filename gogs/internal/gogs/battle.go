@@ -1135,5 +1135,5 @@ func (n *npcSystem) fights(o *NPC, id int64) bool {
 			id = t.sm.master
 		}
 	}
-	return n.factionEnemies(o.Faction)&n.factionOf(id) != 0
+	return n.factionEnemies(o.Faction)&n.factionOf(id) != 0 && n.shares(o, id)
 }

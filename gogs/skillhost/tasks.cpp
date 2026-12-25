@@ -50,6 +50,7 @@ struct World;
 struct UERegion;
 struct special_award { unsigned id, param; };
 struct MapPos { int map; float v[3]; };
+struct TaskUnitSummonInfo { unsigned pack; float range; unsigned relatedTask; int map; float pos[3]; };
 enum TaskEvent : int { TASK_EVENT_ACCEPT, TASK_EVENT_SUCCESS, TASK_EVENT_FAILED, TASK_EVENT_GIVEUP };
 enum EGameXIDType : int { XID_PLAYER, XID_NPC_MONSTER, XID_MATTER };
 enum FTaskFinishMethod : int {};
@@ -148,6 +149,8 @@ struct TaskInterface {
   void ModifyStageValue(int, int);
   void SetMonsterController(int, bool);
   void SummonMineNearPlayer(unsigned int);
+  void SummonUnit(const TaskUnitSummonInfo&, std::vector<int64_t>*);
+  void UnsummonUnits(const std::vector<int64_t>&);
   void InsertWaitTimer(unsigned, unsigned, size_t);
   void TaskCountUpdate(int, int, int, int);
   // stage 3
@@ -722,6 +725,30 @@ void TaskInterface::SummonMineNearPlayer(unsigned int pack) {
   act(c, TACT_MINES);
   put<int32_t>(c->out, pack);
 }
+// gs: ObjectInterface::CreateMinors, at the place (on that map only) or around
+// the player; libtask keeps the ids of the units until the quest ends. gogs
+// makes them after this call, so one name stands for all of them.
+void TaskInterface::SummonUnit(const TaskUnitSummonInfo& u, std::vector<int64_t>* units) {
+  static uint32_t seq = 0;
+  TaskCtx* c = CTX;
+  int64_t unit = ((int64_t)time(nullptr) << 20) | (++seq & 0xfffff);
+  act(c, TACT_SUMMON);
+  put<uint32_t>(c->out, u.pack);
+  put<uint8_t>(c->out, u.map > 0);
+  put<int32_t>(c->out, u.map);
+  for (float v : u.pos) put<float>(c->out, v);
+  put<float>(c->out, u.range);
+  put<int64_t>(c->out, unit);
+  if (units) units->push_back(unit);
+}
+void TaskInterface::UnsummonUnits(const std::vector<int64_t>& units) {
+  if (units.empty()) return;
+  TaskCtx* c = CTX;
+  act(c, TACT_UNSUMMON);
+  size_t n = std::min<size_t>(units.size(), 0xffff);
+  put<uint16_t>(c->out, (uint16_t)n);
+  for (size_t i = 0; i < n; i++) put<int64_t>(c->out, units[i]);
+}
 // gs: a timer on the player; when it fires, GS_OnTaskEntryRefreashEvent(task)
 void TaskInterface::InsertWaitTimer(unsigned task, unsigned sec, size_t) {
   CTX->timers.push_back({task, host_now_ms() + (uint64_t)sec * 1000});
@@ -799,7 +826,12 @@ int TaskInterface::GetRegionReputation(ReputationType t, int id, ReputationIncre
 void TaskInterface::DeliverRegionReputation(ReputationType t, int id, int v, bool notify, int64_t target) {
   TaskCtx* c = CTX;
   if (target && target != c->role) return;
-  if (t != REPU_REGION) {
+  if (t == REPU_LEAGUE) {
+    act(c, TACT_LEAGUE_REPU);
+    put<int32_t>(c->out, id); put<int32_t>(c->out, v);
+    return;
+  }
+  if (t != REPU_REGION) {  // the other categories of the guild: no quest has them
     host_log(true, "skillhost task %lld: reputation type %d id %d +%d not done\n", (long long)c->role, (int)t, id, v);
     return;
   }

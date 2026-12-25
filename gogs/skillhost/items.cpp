@@ -140,7 +140,9 @@ std::string dataBasePath() {
 
 ItemRec fromItem(const void* item, int index) {
   ItemRec r;
-  if (ItemInvalid(item)) return r;
+  // not Item::Invalid: gems and mount equipment have no ItemBody (ItemManager::
+  // __InitFromDataMan makes none), they are still items to give and to drop
+  if (*(const int*)item == -1) return r;
   DBItem d;
   memset(&d, 0, sizeof d);
   ConvertToDB(&d, item, index);

@@ -82,8 +82,8 @@ type NPC struct {
 	sc     *mobScript // mobscript.go: its Lua script
 	nameID int32      // RegisterNameID of its script (0: none)
 	leader int64      // minion.go: the monster that called it
-	league int64      // leaguemine.go: the boss of this guild
-	caller int64      // the player who called it
+	call   *npcCall   // questunit.go: the player who called it (nil: nobody)
+	unit   int64      // questunit.go: the call of a quest that made it
 	told   bool       // ctrl knows that it is gone
 	pack   int32      // minion.go: with this summon pack
 
@@ -550,8 +550,8 @@ func npcInfo(o *NPC) map[string]any {
 		m["idSummonedMaster"], m["idSummonedTeam"], m["idSummonedLeague"] = o.sm.master, int64(0), int64(0)
 		m["tidSummonPack"] = o.sm.pack
 	}
-	if o.league != 0 { // leaguemine.go
-		m["idSummonedMaster"], m["idSummonedTeam"], m["idSummonedLeague"] = int64(0), int64(0), o.league
+	if c := o.call; c != nil { // questunit.go
+		m["idSummonedMaster"], m["idSummonedTeam"], m["idSummonedLeague"] = c.role, c.team, c.league
 		m["tidSummonPack"] = o.pack
 	}
 	return m

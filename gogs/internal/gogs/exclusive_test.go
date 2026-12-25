@@ -256,6 +256,41 @@ func TestExclusiveSkillhost(t *testing.T) {
 	}
 }
 
+// skillBook is the active skills that skillhost told the clients about.
+type skillBook struct {
+	mu    sync.Mutex
+	known map[int64]bool
+}
+
+func (b *skillBook) hook(s *Server) {
+	b.known = map[int64]bool{}
+	orig := s.combat.link.onEv
+	s.combat.link.onEv = func(e skillEvent) {
+		if e.op == 0x82 {
+			r := &skillR{b: e.body}
+			r.u8()
+			r.i64()
+			if m := s.spec.Decode(gsproto.S2C, r.bytes(int(r.u32()))); m.Name == "skill_data" {
+				v, _ := m.Fields.Get("items")
+				b.mu.Lock()
+				for _, it := range v.([]any) {
+					if id, ok := it.(gsproto.Obj).Int("idSkill"); ok {
+						b.known[id] = true
+					}
+				}
+				b.mu.Unlock()
+			}
+		}
+		orig(e)
+	}
+}
+
+func (b *skillBook) ids() []int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Sorted(maps.Keys(b.known))
+}
+
 // TestExclusiveFight: area skills beside a monster that is there for one player
 // hurt it when he casts them, and not when another one does.
 func TestExclusiveFight(t *testing.T) {
@@ -263,29 +298,8 @@ func TestExclusiveFight(t *testing.T) {
 	if bin == "" {
 		t.Skip("GOGS_SKILLHOST not set")
 	}
-	var mu sync.Mutex
-	known := map[int64]bool{}
-	s := exclusiveServer(t, bin, func(s *Server) {
-		orig := s.combat.link.onEv
-		s.combat.link.onEv = func(e skillEvent) {
-			if e.op == 0x82 {
-				r := &skillR{b: e.body}
-				r.u8()
-				r.i64()
-				if m := s.spec.Decode(gsproto.S2C, r.bytes(int(r.u32()))); m.Name == "skill_data" {
-					v, _ := m.Fields.Get("items")
-					mu.Lock()
-					for _, it := range v.([]any) {
-						if id, ok := it.(gsproto.Obj).Int("idSkill"); ok {
-							known[id] = true
-						}
-					}
-					mu.Unlock()
-				}
-			}
-			orig(e)
-		}
-	})
+	var book skillBook
+	s := exclusiveServer(t, bin, book.hook)
 	n := s.npcs
 	n.mu.Lock()
 	var mon *NPC
@@ -297,11 +311,6 @@ func TestExclusiveFight(t *testing.T) {
 	mon.mv.on, mon.owner = false, 1002
 	x, y, z, id := mon.X, mon.Y, mon.Z, mon.ID
 	n.mu.Unlock()
-	skills := func() []int64 {
-		mu.Lock()
-		defer mu.Unlock()
-		return slices.Sorted(maps.Keys(known))
-	}
 	owner := exclusivePlayer(s, 1002, 30, 2, x+1, y, z)
 	other := exclusivePlayer(s, 1001, 30, 2, x+1, y, z)
 	for _, p := range []*Player{owner, other} {
@@ -313,7 +322,7 @@ func TestExclusiveFight(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	hit := func(p *Player) bool {
 		for i := 0; i < 2; i++ {
-			for _, sk := range skills() {
+			for _, sk := range book.ids() {
 				for _, target := range []int64{0, id} {
 					s.handleCombatCmd(p, "cast_skill", gsproto.Obj{{K: "skill_id", V: uint16(sk)}, {K: "target_id", V: target},
 						{K: "pos_x", V: x}, {K: "pos_y", V: y}, {K: "pos_z", V: z}, {K: "param", V: int8(0)}})

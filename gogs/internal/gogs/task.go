@@ -69,6 +69,9 @@ const (
 	tactGS        = 17 // growth_role.go
 	tactFact      = 18
 	tactFlight    = 19
+	tactSummon    = 20 // questunit.go
+	tactUnsummon  = 21
+	tactGuildRepu = 22 // league.go
 
 	s2cObtainItem   = 77
 	s2cSpendMoney   = 84
@@ -575,6 +578,29 @@ func (s *Server) onTaskActions(r *skillR) {
 				s.taskWorld(p, func(n *npcSystem, w *npcWorld) {
 					n.createMines(w, minionSrc{x: v.X, y: v.Y, z: v.Z, dir: v.Dir}, pack)
 				})
+			}
+		case tactSummon: // SummonUnit (questunit.go)
+			pack, placed, at := r.u32(), r.u8() != 0, r.i32()
+			pos, rng, unit := [3]float32{r.f32(), r.f32(), r.f32()}, r.f32(), r.i64()
+			if p != nil && !r.bad {
+				if !placed {
+					s.questSummon(p, pack, nil, 0, unit)
+				} else if at == s.mapTid(s.world.snap(p).WorldTid) {
+					s.questSummon(p, pack, &pos, rng, unit)
+				}
+			}
+		case tactUnsummon: // UnsummonUnits
+			units := make([]int64, r.u16())
+			for i := range units {
+				units[i] = r.i64()
+			}
+			if !r.bad {
+				s.questUnsummon(units)
+			}
+		case tactGuildRepu: // DeliverRegionReputation of the guild
+			id, v := r.i32(), r.i32()
+			if p != nil && !r.bad {
+				s.leagueRepuAdd(p, id, v)
 			}
 		case tactUseItem: // useitem.go
 			where, idx, tid, res := r.u8(), r.u16(), r.i32(), r.i32()

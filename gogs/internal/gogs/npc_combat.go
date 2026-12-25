@@ -259,6 +259,8 @@ func (n *npcSystem) regMsg(o *NPC) *skillW {
 		w.i64(o.owner).u8(uint8(b2i(o.noHit))<<1 | 4)
 	} else if o.sm != nil {
 		w.i64(o.sm.master).u8(uint8(b2i(o.sm.killToMaster) | b2i(!o.sm.attackable)<<1))
+	} else if c := o.call; c != nil && c.mode != 0 { // questunit.go: bit 3, only the caller's side fights it
+		w.i64(c.role).u8(uint8(b2i(o.noHit))<<1 | 8).u8(uint8(c.mode)).i64(c.team).i64(c.league)
 	} else if o.noHit { // npc_faction.go
 		w.i64(0).u8(2)
 	} else if o.shadow != nil || o.power != nil {

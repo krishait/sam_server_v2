@@ -101,8 +101,8 @@ func npcState(o *NPC) uint64 {
 	if o.cb.shape != 0 {
 		v |= stateShape // shape.go
 	}
-	if o.sm != nil || o.league != 0 {
-		v |= stateSummon // summon.go, leaguemine.go
+	if o.sm != nil || o.call != nil {
+		v |= stateSummon // summon.go, questunit.go
 	}
 	if o.shadow != nil {
 		v |= ladderStateName // ladder.go

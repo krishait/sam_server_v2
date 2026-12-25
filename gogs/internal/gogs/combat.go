@@ -799,6 +799,7 @@ func (s *Server) playerDie(id, killer int64) {
 		s.scriptKill(killer, id)                     // mobscript.go
 	}
 	s.mazeLost(p) // maze.go
+	s.questKilled(p, killer)
 	log.Printf("gogs: role %d killed by %d (death %d)", id, killer, deaths)
 }
 

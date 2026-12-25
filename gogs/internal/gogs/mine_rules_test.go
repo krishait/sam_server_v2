@@ -200,7 +200,7 @@ func TestGuildMines(t *testing.T) {
 	}
 	try(7223, 0)
 	answer(m, 0)
-	boss := func(o *NPC) bool { return o.league == guild }
+	boss := func(o *NPC) bool { return o.call != nil && o.call.league == guild }
 	waitFor(t, "boss", func() bool { return count(boss) == 1 })
 	status := func() (out []uproto.GLeagueBossStatus) {
 		for _, b := range frames(uproto.TypeGLeagueBossStatus) {

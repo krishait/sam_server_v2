@@ -58,6 +58,7 @@ type mapRegion struct {
 	req       [7]int32 // level, buff, its level, quest, quest state, re-entrant, player limit
 	enter     []regionEvent
 	leave     []regionEvent
+	event     bool // an event region of gs (UERegionSet::Load): it has events, or is of type 3 to 5
 }
 
 const (
@@ -165,9 +166,10 @@ func (r *regionReader) event(ver int32) regionEvent {
 	return e
 }
 
-func (r *regionReader) events(ver int32) []regionEvent {
+func (r *regionReader) events(ver int32, g *mapRegion) []regionEvent {
 	var out []regionEvent
 	for n := r.i32(); n > 0 && !r.bad; n-- {
+		g.event = true
 		if e := r.event(ver); (e.typ == regionEvBuff || e.typ == regionEvCtrl) && e.id > 0 || e.typ == regionEvNPCs && len(e.ids) > 0 {
 			out = append(out, e)
 		}
@@ -180,8 +182,7 @@ func (g *mapRegion) deeds() bool {
 	return len(g.enter)+len(g.leave) > 0 || g.kind == regionWar || g.kind == regionBanquet
 }
 
-// loadRegions reads the regions of a map that do something on the server or go
-// on and off.
+// loadRegions reads the event regions of a map and the ones that go on and off.
 func loadRegions(path string) ([]*mapRegion, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -211,10 +212,11 @@ func loadRegions(path string) ([]*mapRegion, error) {
 		for i := range g.req {
 			g.req[i] = r.i32()
 		}
-		g.enter = r.events(ver)
-		g.leave = r.events(ver)
-		r.events(ver)
-		if g.deeds() || g.ctrl != 0 {
+		g.event = g.kind >= regionWar && g.kind <= 5
+		g.enter = r.events(ver, g)
+		g.leave = r.events(ver, g)
+		r.events(ver, g)
+		if g.event || g.ctrl != 0 {
 			out = append(out, g)
 		}
 	}
