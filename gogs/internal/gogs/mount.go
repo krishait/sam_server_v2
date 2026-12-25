@@ -195,6 +195,12 @@ func (s *Server) handleMountCmd(p *Player, name string, f gsproto.Obj) bool {
 	m := s.mountOf(p)
 	dead := s.isDead(p)
 	forbid := s.shapeForbidsMount(p.RoleID)
+	bound := s.bindOf(p.RoleID).typ
+	if oper == 1 && (bound != 0 || s.cruising(p.RoleID)) { // PlayerImpl::DoMount: not in a hug, on a shared mount, in a parade
+		s.count("mount.refused")
+		s.errMsg(p, errMountBound)
+		return true
+	}
 	s.mounts.mu.Lock()
 	var send bool
 	var id, lvl int32
@@ -222,6 +228,9 @@ func (s *Server) handleMountCmd(p *Player, name string, f gsproto.Obj) bool {
 	s.mounts.mu.Unlock()
 	s.count("mount." + map[bool]string{true: "ok", false: "refused"}[send || oper == 2])
 	if send {
+		if id == 0 && bound == bindOwner {
+			s.bindLeave(p) // bind.go: his guests get off too
+		}
 		s.sendMounting(p, id, lvl)
 	}
 	return true
@@ -251,6 +260,9 @@ func (s *Server) mountOff(p *Player) {
 	m.id, m.level = 0, 0
 	s.mounts.mu.Unlock()
 	if was {
+		if s.bindOf(p.RoleID).typ == bindOwner {
+			s.bindLeave(p)
+		}
 		s.count("mount.off_by_shape")
 		s.sendMounting(p, 0, 0)
 	}

@@ -18,7 +18,7 @@ import (
 // tells the others (player_pathmove_start / _segment_end, state 0x8000000000 in
 // the player's info) and watches the time: 5 s without the next point and the
 // flight is over, the player stands at its end. One who leaves the game in the
-// air comes back at the beginning. No quest can be handed in meanwhile.
+// air comes back at the beginning. Quests go on meanwhile (IsDeliverLegal).
 //
 // Every record of the data has one segment without a buff, a QTE or a place for
 // a failure, so those parts of PlayerPathMove are not here, nor is the check
@@ -108,6 +108,7 @@ func (s *Server) flightStart(p *Player, id int32) {
 	if a := pts[0].pos; f.far(v, 0, flightStartFar) {
 		s.jumpTo(p, v.WorldTid, a[0], a[1], a[2], v.Dir)
 	}
+	s.bindLeave(p) // bind.go
 	s.mountOff(p)
 	s.flightMu.Lock()
 	if s.flights == nil {
@@ -115,17 +116,8 @@ func (s *Server) flightStart(p *Player, id int32) {
 	}
 	s.flights[p.RoleID] = f
 	s.flightMu.Unlock()
-	s.flightTell(p.RoleID, true)
 	s.flightSend(p, "player_pathmove_start", id, true)
 	s.count("flight.start")
-}
-
-// flightTell: no quest is handed in on the way (PlayerImpl::IsDeliverLegal).
-// skillhost op 0x26 {i64 role, u8 on}.
-func (s *Server) flightTell(role int64, on bool) {
-	if s.combat != nil {
-		s.combat.link.send(0x26, (&skillW{}).i64(role).u8(uint8(b2i(on))))
-	}
 }
 
 func (s *Server) flightSend(p *Player, cmd string, id int32, self bool) {
@@ -154,7 +146,6 @@ func (s *Server) flightEnd(p *Player, f *flight, self bool) {
 	if !s.flightDrop(p.RoleID, f) {
 		return
 	}
-	s.flightTell(p.RoleID, false)
 	s.flightSend(p, "player_pathmove_segment_end", f.id, self)
 	last := len(f.pts) - 1
 	if v := s.world.snap(p); v.WorldTid == f.world && f.far(v, last, flightEndFar) {
@@ -174,7 +165,6 @@ func (s *Server) flightCancel(p *Player) {
 	if v.WorldTid == f.world {
 		s.jumpTo(p, f.world, a[0], a[1], a[2], v.Dir)
 	}
-	s.flightTell(p.RoleID, false)
 	s.flightSend(p, "player_pathmove_segment_end", f.id, true)
 }
 
@@ -212,7 +202,6 @@ func (s *Server) flightBeat(now time.Time) {
 			s.flightDrop(role, f)
 		case s.world.snap(p).WorldTid != f.world || s.isDead(p): // __Abort
 			if s.flightDrop(role, f) {
-				s.flightTell(role, false)
 				s.flightSend(p, "player_pathmove_segment_end", f.id, true)
 			}
 		case over[role]: // __CheckCripple

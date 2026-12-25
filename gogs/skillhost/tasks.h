@@ -41,6 +41,8 @@ struct TaskSnap {
   uint32_t fightValue = 0;
   int faction = -1;
   std::vector<unsigned char> repu;
+  int intimacy = 0;  // of the couple (gogs couple.go)
+  int bind = 0;      // 1 carries another player, 2 is carried, 3 and 4 share a mount (gogs bind.go)
 };
 
 // Task events (gogs -> skillhost op 0x11).
@@ -96,6 +98,7 @@ enum TaskAct {
   TACT_SUMMON = 20,     // u32 summon pack, u8 at the place, i32 map, f32 x, y, z, f32 range, i64 unit (SummonUnit)
   TACT_UNSUMMON = 21,   // u16 n, n x i64 unit (UnsummonUnits)
   TACT_LEAGUE_REPU = 22,  // i32 id, i32 delta: OI_ModifyLeagueReputation of his guild
+  TACT_INTIMACY = 24,     // i32 (DeliverIntimacy)
   TACT_CAMP_SCORE = 23,   // i32 what, i32 number (DeliverBattleFieldTaskScore)
 };
 
@@ -140,7 +143,6 @@ bool tasks_ready();
 bool tasks_load(int64_t role, const unsigned char* data, size_t n, const TaskSnap& snap);
 void tasks_drop(int64_t role);
 bool tasks_has(int64_t role);
-void tasks_flight(int64_t role, bool on);  // on a route of ForceMove: nothing is handed in
 int tasks_state(int64_t role, unsigned quest);  // bit 0 HasTask, bit 1 IsFinishedSuccess, -1: no quests loaded
 
 // S2C task_data (115) for C2S get_task_data: PlayerTaskData::SaveForClient.

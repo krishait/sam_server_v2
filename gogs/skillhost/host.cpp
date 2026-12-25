@@ -543,8 +543,10 @@ static bool notShared(const ActiveImpl* mon, ActiveImpl* other) {
   if (mon->shareMode == 3) return !mon->shareLeague || p->pk.league != mon->shareLeague;
   return true;
 }
-// an NPC with an exclusive owner (NPCImpl::GetExclusiveOwner type 2) and
-// another player's side have nothing to do with each other
+// an NPC with an exclusive owner (NPCImpl::GetExclusiveOwner type 2) is not for
+// another player's side. ActiveImpl::TargetIsEnemyObject asks only the NPC that
+// is hit (GetAttackRule bit 1): what the NPC does around itself reaches everybody
+// there, so the bubbles of a hugging couple are for both.
 bool strangers(ActiveImpl* a, ActiveImpl* b) {
   int64_t oa = 0, ob = 0;
   ActiveImpl* n = a->subobj ? findID(a->subOwner.id) : a;
@@ -552,9 +554,9 @@ bool strangers(ActiveImpl* a, ActiveImpl* b) {
   if (n) oa = n->onlyFor;
   ob = b->onlyFor;
   if (oa == ob) return false;
-  if (oa && ob) return true;
-  ActiveImpl* p = playerOf(oa ? b : a);
-  return p && p->id.id != (oa ? oa : ob);
+  if (oa) return ob != 0;
+  ActiveImpl* p = playerOf(a);
+  return p && p->id.id != ob;
 }
 // ActiveImpl::TargetIsEnemyObject of a monster: the factions decide, for players
 // (bit 0) and for other monsters.
@@ -1760,7 +1762,7 @@ uint64_t host_now_ms() { return g_now; }
 // i64 spouse, i32 marry status, i64 league, i32 league caste, u16 n, n x {u32 tid,
 // u32 count, u8 location}, 10 x u32 equipment tid, u16 n, n x i32 title,
 // i64 npc, u32 npc tid, i32 npc world, f32 npc x, y, z, u32 achievement points,
-// u32 fight value, i32 faction, u16 n, reputation_data.
+// u32 fight value, i32 faction, u16 n, reputation_data, i32 intimacy, u8 bind.
 static TaskSnap getSnap(In& in) {
   TaskSnap s;
   s.female = in.get<uint8_t>() != 0;
@@ -1792,6 +1794,8 @@ static TaskSnap getSnap(In& in) {
   s.faction = in.get<int32_t>();
   n = in.get<uint16_t>();
   if (const unsigned char* r = in.bytes(n)) s.repu.assign(r, r + n);
+  s.intimacy = in.get<int32_t>();
+  s.bind = in.get<uint8_t>();
   return s;
 }
 
@@ -1953,12 +1957,6 @@ static void handle(uint8_t op, In& in) {
       sendFrame(0xA0, o);
       break;
     }
-    case 0x26: {  // a player on a route: {i64 role, u8 on} (gogs pathmove.go)
-      int64_t role = in.get<int64_t>();
-      bool on = in.get<uint8_t>() != 0;
-      if (!in.bad) tasks_flight(role, on);
-      break;
-    }
     case 0x25: {  // whose enemy a monster is: {i64 id, u32 faction, u32 enemies, u8 1: monsters may hit it} (npc_faction.go)
       ActiveImpl* a = findID(in.get<int64_t>());
       unsigned faction = in.get<uint32_t>(), enemies = in.get<uint32_t>();
@@ -2109,6 +2107,18 @@ static void handle(uint8_t op, In& in) {
       for (auto& camp : v)
         for (int& n : camp) n = in.get<int32_t>();
       if (!in.bad) memcpy(g_campRes, v, sizeof v);
+      break;
+    }
+    case 0x2D: {  // the skill of a couple (PlayerImpl::LoadCoupleSkill): {i64 role, u16 skill, i32 level, 0: none} (gogs couple.go)
+      ActiveImpl* a = findID(in.get<int64_t>());
+      uint16_t skill = in.get<uint16_t>();
+      int level = in.get<int32_t>();
+      if (in.bad || !a || a->npc || !skill) break;
+      ObjectInterface oi(a);
+      int had = a->skill.GetSkillLevel(skill);
+      a->skill.RemoveSkill(skill, oi);
+      if (level > 0) a->skill.InsertSkill(skill, level, oi, (SKILL_MASK)2);
+      LOGV("skillhost: %lld skill of the couple %u: %d -> %d\n", (long long)a->id.id, skill, had, a->skill.GetSkillLevel(skill));
       break;
     }
     case 0x21: {  // duel.h: {i64 role, i64 target, u8 what, i32 param, i32 level required, i32 seconds}

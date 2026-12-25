@@ -187,8 +187,8 @@ func TestFlights(t *testing.T) {
 	}
 }
 
-// TestFlightQuest: a quest of libtask starts the flight, and no quest is given
-// on the way.
+// TestFlightQuest: a quest of libtask starts the flight, and others can be
+// given on the way.
 func TestFlightQuest(t *testing.T) {
 	bin := os.Getenv("GOGS_SKILLHOST")
 	if bin == "" {
@@ -233,12 +233,7 @@ func TestFlightQuest(t *testing.T) {
 	}
 	s.npcs.mu.Unlock()
 	s.world.move(p, mapTid, at[0], at[1], at[2], 0)
-	if has() {
-		t.Fatal("a quest given in the air")
-	}
-	s.flightEnd(p, s.flightOf(1001), true)
-	s.world.move(p, mapTid, at[0], at[1], at[2], 0)
-	if !has() {
-		t.Fatal("no quest after the flight")
+	if !has() || s.flightOf(1001) == nil {
+		t.Fatal("no quest during the flight")
 	}
 }

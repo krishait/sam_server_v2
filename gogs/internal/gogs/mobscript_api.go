@@ -486,7 +486,9 @@ func (sc *mobScript) env() {
 	})
 	set("GetPortraitSkillList", func(L *lua.LState) int { return push(L, L.NewTable()) })
 	set("GetPortraitSkillLevel", ret(num(0)))
-	set("GetWeddingPlayerName", ret(lua.LString(""), lua.LString("")))
+	set("GetWeddingPlayerName", func(L *lua.LState) int { // cruise.go
+		return push(L, lua.LString(n.ext.wedding[0]), lua.LString(n.ext.wedding[1]))
+	})
 	set("IsPurgatoryWarDay", ret(lua.LFalse))
 	set("IsCampWarDay", ret(lua.LFalse))
 	set("HomeInfo", ret(num(0), num(0), lua.LFalse))

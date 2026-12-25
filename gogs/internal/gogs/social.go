@@ -274,7 +274,7 @@ func (s *Server) quickGoto(p *Player, world, line int32, x, y, z float32) {
 		world = at.WorldTid
 	}
 	fin := func(v float32) bool { return !math.IsNaN(float64(v)) && math.Abs(float64(v)) < 1e5 }
-	if s.instOfKey(at.WorldTid) != nil || s.isDead(p) || s.flightOf(p.RoleID) != nil || s.trans == nil || s.trans.types[world] != 1 || !fin(x) || !fin(y) || !fin(z) {
+	if s.instOfKey(at.WorldTid) != nil || s.isDead(p) || s.flightOf(p.RoleID) != nil || s.cruising(p.RoleID) || s.trans == nil || s.trans.types[world] != 1 || !fin(x) || !fin(y) || !fin(z) {
 		refuse(errQuickGotoPlace)
 		return
 	}

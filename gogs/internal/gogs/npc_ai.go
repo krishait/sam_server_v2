@@ -86,9 +86,10 @@ type npcAI struct {
 	target    int64     // current target
 	until     time.Time // aggro_time of the current target runs out
 
-	started    bool          // policy start-combat triggers ran
-	task       *npcSkillTask // policy skill to cast (SkillTask2)
-	taunt      int64         // BeTaunted: forced target until tauntUntil
+	started    bool            // policy start-combat triggers ran
+	task       *npcSkillTask   // policy skill to cast (SkillTask2)
+	next       []*npcSkillTask // the ones after it (AIPolicy::AddTask)
+	taunt      int64           // BeTaunted: forced target until tauntUntil
 	tauntUntil time.Time
 	flee       *[2]float32 // trigger op 10: runs there first
 }
@@ -105,7 +106,7 @@ type npcSkillTask struct {
 // npcAIParams are the MONSTER_CONFIG values the fight needs.
 type npcAIParams struct {
 	aggressive bool
-	attacks    bool // attack_player and a normal attack skill
+	attacks    bool // attack_player; without a normal attack (traps, bubbles) it still fights: its policy does the rest
 	sight      float32
 	ignore     float32 // aggro_range
 	follow     float32 // attack_follow_range
@@ -128,7 +129,7 @@ func npcAIParamsOf(raw []byte) npcAIParams {
 		aggroTime: time.Duration(f(268) * float32(time.Second)),
 		atk:       int32(le32(raw, 704)), passive: int32(le32(raw, 1028)), passiveLvl: int32(le32(raw, 1032)),
 		size: f(36), helpMode: le32(raw, 244), helpRange: f(248)}
-	p.attacks = raw[1048] != 0 && p.atk > 0
+	p.attacks = raw[1048] != 0
 	if p.ignore <= 0 {
 		p.ignore = npcAIDefaultLeash
 	}
@@ -770,10 +771,17 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 		ai.flee = nil
 	}
 	if t := ai.task; t != nil { // policy skill (SkillTask2)
+		if t.at.IsZero() { // it waited for another one
+			t.at = now
+		}
 		if _, ok := ai.aggro[t.target]; (!ok && t.target != o.ID) || now.Sub(t.at) > npcTaskTimeout {
 			o.skillDone(t)
 		} else if t.sent {
 			return nil // skillhost answers (0x8A)
+		} else if t.target == o.ID {
+			t.sent = true
+			out.casts = append(out.casts, npcCastReq{npc: o.ID, target: t.target, skill: t.skill, level: t.level})
+			return nil
 		} else if tp, ok := players[t.target]; ok {
 			d := dist2D(o.X, o.Z, tp.x, tp.z)
 			if t.rng <= 0 || d <= t.rng {
@@ -810,7 +818,9 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 		if ai.moved {
 			msgs = append(msgs, n.aiStop(o, p))
 		}
-		out.attacks = append(out.attacks, [2]int64{o.ID, target})
+		if p.atk > 0 {
+			out.attacks = append(out.attacks, [2]int64{o.ID, target})
+		}
 		return msgs
 	}
 	if p.run <= 0 { // cannot move: waits for the target to come near
@@ -827,7 +837,7 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 func (n *npcSystem) startHome(w *npcWorld, o *NPC, p npcAIParams, out *npcAIOut) []npcMoveMsg {
 	o.ai.returning = true
 	o.ai.aggro, o.ai.order, o.ai.target = map[int64]int32{}, nil, 0
-	o.ai.task, o.ai.taunt = nil, 0
+	o.ai.task, o.ai.next, o.ai.taunt = nil, nil, 0
 	if o.ai.started { // AIPolicy::EnableCombat(false)
 		n.polEndCombat(&aiCtx{w: w, o: o, now: n.now()})
 	}

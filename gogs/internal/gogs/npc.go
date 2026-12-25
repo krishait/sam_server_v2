@@ -122,10 +122,12 @@ type npcWorld struct {
 	names    map[int32]int64             // mobscript.go: RegisterNameID -> NPC
 	regions  []*regionState              // region.go
 	alone    map[int32]*gamedata.NPCArea // exclusive.go: the areas for one player, by id
+	spots    map[int32]*gamedata.NPCArea // more places of an area (NPCArea.Attach)
 	varsSent map[int32]int32             // commander.go: scene data the clients have
 	varsAt   time.Time
 	paths    map[int32][][3]float32 // npc_path.go
 	flights  map[int32][]pathSample // pathmove.go
+	parade   [][3]float32           // cruise.go: the way of the wedding car, by seconds
 
 	inst *npcInstWorld // instance.go: set for an instance copy (tid is then its key)
 }
@@ -422,7 +424,8 @@ func (n *npcSystem) objGen(tid int32) *gamedata.ObjGen {
 	return g
 }
 
-// genPos is BaseSpawner's position generator for one NPC of an area.
+// genPos is BaseSpawner's position generator for one NPC of an area. An area
+// with attached ones (BaseSpawnerTmpl::GenPos) takes any of these places.
 // onTerrain: y is the terrain height (+ offset), so moves follow the terrain.
 func (n *npcSystem) genPos(w *npcWorld, a *gamedata.NPCArea, offset float32) (x, y, z float32, onTerrain bool) {
 	rnd := func(c, e float32) float32 {
@@ -430,6 +433,11 @@ func (n *npcSystem) genPos(w *npcWorld, a *gamedata.NPCArea, offset float32) (x,
 			return c
 		}
 		return c - e/2 + e*n.rnd.Float32()
+	}
+	if l := len(a.Attach); l > 0 {
+		if i := n.rnd.Intn(l + 1); i > 0 && w.spots[a.Attach[i-1]] != nil {
+			a = w.spots[a.Attach[i-1]]
+		}
 	}
 	x, y, z = rnd(a.Pos[0], a.Ext[0]), a.Pos[1], rnd(a.Pos[2], a.Ext[2])
 	if a.Type == 1 { // BoxPosGen

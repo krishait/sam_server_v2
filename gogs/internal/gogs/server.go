@@ -140,6 +140,7 @@ type Server struct {
 	redPacket  redPacketConf // redpacket.go
 	league     leagueState   // league.go
 	pk         pkState       // pvp.go
+	couples    coupleTable   // couple.go, cruise.go, bind.go
 
 	flightMu sync.Mutex // pathmove.go
 	flights  map[int64]*flight
@@ -357,7 +358,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		}
 	case uproto.TypeKeepAlive:
 	default:
-		if !s.onInstanceCtrl(typeID, payload) && !s.onPlatformCtrl(typeID, payload) && !s.onTeamCtrl(typeID, payload) && !s.onMailCtrl(typeID, payload) && !s.onSocialCtrl(typeID, payload) && !s.onLeagueCtrl(typeID, payload) && !s.onRedPacketCtrl(typeID, payload) && !s.onCampCtrl(typeID, payload) { // instance.go, team.go, mail.go, social.go, league.go, redpacket.go, camp.go
+		if !s.onInstanceCtrl(typeID, payload) && !s.onPlatformCtrl(typeID, payload) && !s.onTeamCtrl(typeID, payload) && !s.onMailCtrl(typeID, payload) && !s.onSocialCtrl(typeID, payload) && !s.onLeagueCtrl(typeID, payload) && !s.onRedPacketCtrl(typeID, payload) && !s.onCampCtrl(typeID, payload) && !s.onCoupleCtrl(typeID, payload) { // instance.go, team.go, mail.go, social.go, league.go, redpacket.go, camp.go, couple.go
 			s.count(fmt.Sprintf("ctrl.%d", typeID))
 		}
 	}
@@ -426,6 +427,10 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 func (s *Server) leave(roleID int64) {
 	s.syncClose(roleID) // mail.go: attachments on their way are saved too
 	defer s.syncOpen(roleID)
+	if p := s.world.Get(roleID); p != nil { // while the others still see him
+		s.bindLeave(p)   // bind.go
+		s.cruiseLeave(p) // cruise.go
+	}
 	p, watchers := s.world.remove(roleID)
 	if p == nil {
 		return
@@ -456,6 +461,7 @@ func (s *Server) leave(roleID int64) {
 	s.teamLeave(roleID)   // team.go
 	s.pkLeave(roleID)     // pvp.go
 	s.flightLeave(roleID) // pathmove.go
+	s.coupleLeave(roleID) // couple.go
 	s.mineLeave(roleID)   // mine.go
 	s.exchLeave(roleID)
 	s.instLeave(roleID)
@@ -530,6 +536,7 @@ func (s *Server) roleValue(p *Player, all bool) roleData {
 	s.buffSave(p, &v)                                       // buff.go: buffs (RoleDetail.BuffData)
 	s.skillSave(p, &v)                                      // learn.go: skills (RoleDetail.SkillData)
 	s.mazeSave(p, &v)                                       // maze.go: apocalypse_maze_data
+	s.coupleSave(p, &v)                                     // couple.go: the cooldown of the jump to the other one
 	if all {
 		s.taskKeep(p, &v)   // task.go
 		s.combatKeep(p, &v) // combat.go
@@ -707,6 +714,9 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	s.count("c2s." + name)
 	switch name {
 	case "player_move":
+		if s.carried(p.RoleID) { // bind.go: another one moves him
+			return
+		}
 		info, _ := msg.Fields.Get("info")
 		f, _ := info.(gsproto.Obj)
 		x, y, z := fval(f, "pos_x"), fval(f, "pos_y"), fval(f, "pos_z")
@@ -716,8 +726,10 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		speed, _ := f.Int("speed")
 		dir, _ := f.Int("face_dir")
 		d := s.world.move(p, s.clientWorld(p, int32(world)), x, y, z, uint8(dir)) // instance.go: map tid -> key
-		s.applyDiff(p, d, map[string]any{"id": p.RoleID, "x": x, "y": y, "z": z,
-			"flags": flags, "use_time": useTime, "speed": speed, "face_dir": dir})
+		step := map[string]any{"id": p.RoleID, "x": x, "y": y, "z": z,
+			"flags": flags, "use_time": useTime, "speed": speed, "face_dir": dir}
+		s.applyDiff(p, d, step)
+		s.bindFollow(p, step)
 		s.refreshNPCs(p)
 		s.gatherMoved(p) // mine.go
 	case "get_all_data":
@@ -725,6 +737,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.taskAllData(p, m.Data) // task.go: task_data
 		s.shopAllData(p)         // shop.go: VIP, random stores, midas
 		s.exchAllData(p)         // exchange.go: long_cooldown_data
+		s.coupleAllData(p)       // couple.go: cooldown_data
 		s.instAllData(p)         // instance.go: instance times and grades
 		s.mazeAllData(p)         // maze.go
 		s.growAllData(p)         // growth_role.go
@@ -736,7 +749,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	case "query_player_info":
 		s.handleQueryPlayerInfo(p, m.Data) // appear.go
 	default:
-		if !s.handleTaskCmd(p, name, m.Data) && !s.handleFlightCmd(p, name, msg.Fields) && !s.handleProfCmd(p, name, m.Data) && !s.handleGrowCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTowerCmd(p, name, m.Data) && !s.handleDuelCmd(p, name, m.Data) && !s.handleSocialCmd(p, name, m.Data) && !s.handleLeagueCmd(p, name, m.Data) && !s.handleWarCmd(p, name, m.Data) && !s.handleCampCmd(p, name, m.Data) && !s.handleRedPacketCmd(p, name, m.Data) && !s.handleLadderCmd(p, name, m.Data) && !s.handleBloodCmd(p, name, m.Data) && !s.handleAnimusCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMailCmd(p, name, m.Data) && !s.handleAuctionCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
+		if !s.handleTaskCmd(p, name, m.Data) && !s.handleFlightCmd(p, name, msg.Fields) && !s.handleProfCmd(p, name, m.Data) && !s.handleGrowCmd(p, name, m.Data) && !s.handleServiceCmd(p, name, m.Data) && !s.handleMineCmd(p, name, m.Data) && !s.handleExchangeCmd(p, name, m.Data) && !s.handleShopCmd(p, name, m.Data) && !s.handleUseItemCmd(p, name, m.Data) && !s.handleLearnCmd(p, name, m.Data) && !s.handleInstanceCmd(p, name, m.Data) && !s.handleMazeCmd(p, name, m.Data) && !s.handleTowerCmd(p, name, m.Data) && !s.handleDuelCmd(p, name, m.Data) && !s.handleSocialCmd(p, name, m.Data) && !s.handleLeagueCmd(p, name, m.Data) && !s.handleWarCmd(p, name, m.Data) && !s.handleCampCmd(p, name, m.Data) && !s.handleCoupleCmd(p, name, msg.Fields, m.Data) && !s.handleRedPacketCmd(p, name, m.Data) && !s.handleLadderCmd(p, name, m.Data) && !s.handleBloodCmd(p, name, m.Data) && !s.handleAnimusCmd(p, name, m.Data) && !s.handleTeamCmd(p, name, m.Data) && !s.handleInvCmd(p, name, m.Data) && !s.handleMailCmd(p, name, m.Data) && !s.handleAuctionCmd(p, name, m.Data) && !s.handleMountCmd(p, name, msg.Fields) && !s.handleCombatCmd(p, name, msg.Fields) { // inventory.go, mount.go, combat.go
 			s.handleNPCCmd(p, name, msg.Fields) // npc.go
 		}
 	}

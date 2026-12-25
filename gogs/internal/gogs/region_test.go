@@ -50,7 +50,13 @@ func TestTaskRegionSkillhost(t *testing.T) {
 	s.world.markReady(p)
 	s.combatEnter(p)
 	waitFor(t, "quests loaded", func() bool { return s.Stats()["task.loaded"] > 0 })
-	time.Sleep(2 * time.Second)
+	for last, quiet := -1, 0; quiet < 3; time.Sleep(time.Second) { // the packets of the login are over
+		if n := s.Stats()["s2c.task_var_data"]; n == last {
+			quiet++
+		} else {
+			last, quiet = n, 0
+		}
+	}
 	// the quest data the client gets (task_data / task_var_data) tells
 	// whether the quest was given
 	try := func(x, z float32) int {

@@ -46,6 +46,7 @@ func (n *npcSystem) loadPaths(w *npcWorld, file string) {
 		return
 	}
 	vec := func() [3]float32 { return [3]float32{r.f32(), r.f32(), r.f32()} }
+	couple := parseCouple(n.elems) // couple.go
 	for ; cnt > 0 && !r.bad; cnt-- {
 		id := r.i32()
 		r.text()
@@ -66,6 +67,7 @@ func (n *npcSystem) loadPaths(w *npcWorld, file string) {
 			}
 		}
 		var out [][3]float32
+		var segs []bezSeg
 		for k := r.i32(); k > 0 && !r.bad; k-- {
 			c1, c2 := vec(), vec()
 			head, tail, length := int(r.i32()), int(r.i32()), r.f32()
@@ -73,6 +75,7 @@ func (n *npcSystem) loadPaths(w *npcWorld, file string) {
 				continue
 			}
 			out = append(out, bezier(pts[head], c1, c2, pts[tail], length, len(out) == 0)...)
+			segs = append(segs, bezSeg{pts[head], c1, c2, pts[tail], length})
 		}
 		if ver > 1 {
 			if l := readFlight(r); len(l) > 1 && !r.bad { // only routes of players have them
@@ -82,6 +85,9 @@ func (n *npcSystem) loadPaths(w *npcWorld, file string) {
 		}
 		if !r.bad && len(out) > 0 {
 			w.paths[id] = out
+			if couple != nil && id == couple.route {
+				w.parade = paradeWay(segs, couple.speed) // cruise.go
+			}
 		}
 	}
 	if r.bad {

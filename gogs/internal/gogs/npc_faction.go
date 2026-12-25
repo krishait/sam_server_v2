@@ -118,7 +118,7 @@ func (n *npcSystem) changeFaction(w *npcWorld, o *NPC, f int) {
 	}
 	o.Faction = mask
 	if o.ai != nil {
-		o.ai.aggro, o.ai.order, o.ai.target, o.ai.task, o.ai.taunt = map[int64]int32{}, nil, 0, nil, 0
+		o.ai.aggro, o.ai.order, o.ai.target, o.ai.task, o.ai.next, o.ai.taunt = map[int64]int32{}, nil, 0, nil, nil, 0
 	}
 	if o.sc != nil {
 		o.sc.clearTasks()

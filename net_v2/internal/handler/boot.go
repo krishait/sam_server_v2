@@ -65,6 +65,9 @@ func (h *Handler) onDBTemplRegister(_ gnetsrv.Session, payload []byte) error {
 	if len(p.VipConfig.CashAddRequired) > 0 {
 		h.homeVipCfg = p.VipConfig
 	}
+	if len(p.CoupleConfig.AwardRepuWedding) > 0 {
+		h.coupleCfg = p.CoupleConfig
+	}
 	h.mu.Unlock()
 	return nil
 }

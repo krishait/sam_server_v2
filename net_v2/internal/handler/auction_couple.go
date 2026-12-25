@@ -24,7 +24,7 @@ const (
 	itemNoAuction       = 0x210 // bound
 	auctionLotSec int64 = 259200
 
-	coupleCooldownSec int64 = 24 * 3600
+	coupleCooldownSec int64 = 72 * 3600 // COUPLE_CONFIG of the game; DBTemplRegister brings it (couple.go)
 )
 
 var (
@@ -994,7 +994,7 @@ func (h *Handler) onDBPutCouples(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 			}
 			cm.MarryStatus = 2
 			cm.RemoveEngSponser = sponsor
-			cm.RemoveEngTimeout = int64(now) + coupleCooldownSec
+			cm.RemoveEngTimeout = int64(now) + h.coupleTimeout(false)
 			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
 				res.Retcode = uproto.ErrDBUnknown
 				return err
@@ -1042,7 +1042,12 @@ func (h *Handler) onDBPutCouples(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 				res.Retcode = uproto.ErrMarryStatus
 				return nil
 			}
+			if cm.WeddingIndex < 0 { // no wedding chosen
+				res.Retcode = uproto.ErrMarryID
+				return nil
+			}
 			cm.MarryStatus = 3
+			cm.Intimacy = h.weddingIntimacy(cm.WeddingIndex) // the first intimacy
 			cm.RemoveEngSponser = 0
 			cm.RemoveEngTimeout = 0
 			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
@@ -1103,7 +1108,7 @@ func (h *Handler) onDBPutCouples(_ gnetsrv.Session, _ uint32, body []byte) ([]by
 			}
 			cm.MarryStatus = 4
 			cm.DivorceSponser = sponsor
-			cm.DivorceTimeout = int64(now) + coupleCooldownSec
+			cm.DivorceTimeout = int64(now) + h.coupleTimeout(true)
 			if err := tx.Put("couple", uproto.KeyI64(mid), encodeMsg(&cm)); err != nil {
 				res.Retcode = uproto.ErrDBUnknown
 				return err
@@ -1285,26 +1290,33 @@ func (h *Handler) onDBWeddingInvitation(_ gnetsrv.Session, _ uint32, body []byte
 			res.Retcode = uproto.ErrDBDecode
 			return nil
 		}
+		// The first invitation of each of the two is free.
 		var first int32
 		if req.Roleid == cm.Husband {
 			if cm.HusbandFirst == 0 {
-				first = 1
-				cm.HusbandFirst = 1
+				first, cm.HusbandFirst = 1, 1
 			}
 			cm.HusbandTime = req.Time
 		} else if req.Roleid == cm.Wife {
 			if cm.WifeFirst == 0 {
-				first = 1
-				cm.WifeFirst = 1
+				first, cm.WifeFirst = 1, 1
 			}
 			cm.WifeTime = req.Time
+		} else {
+			return nil
 		}
-		if req.CostNum > 0 {
+		if req.CostNum > 0 && first == 0 {
 			if rc := deductGoldOrBindCash(tx, req.Roleid, &req.Vdata, &res.Vdata, req.CostNum, true); rc != uproto.ErrSuccess {
 				res.Retcode = rc
 				return nil
 			}
 		}
+		headers, err := h.inviteGuests(tx, &req, &cm) // couple.go
+		if err != nil {
+			res.Retcode = uproto.ErrDBUnknown
+			return err
+		}
+		res.Headers = headers
 		if err := tx.Put("couple", key, encodeMsg(&cm)); err != nil {
 			res.Retcode = uproto.ErrDBUnknown
 			return err

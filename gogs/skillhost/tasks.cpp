@@ -141,6 +141,11 @@ struct TaskInterface {
   int GetLeagueCaste();
   bool HasLeagueOwnMap();
   int GetMarryStatus();
+  int GetIntimacy();
+  void DeliverIntimacy(int);
+  bool IsPlayerHugging();
+  bool IsPlayerActiveHug();
+  bool IsPlayerPassiveHug();
   int GetGlobalValue(int);
   void PutGlobalValue(int, int);
   void ModifyGlobalValue(int, int);
@@ -262,7 +267,6 @@ struct TaskCtx {
   alignas(16) unsigned char pt[48];  // gs player_task (PlayerTaskData + save buffer)
   bool ptBuilt = false;
   bool loaded = false;
-  bool flying = false;  // tasks_flight
   int64_t role = 0;
   TaskSnap snap;
   std::vector<unsigned char> out;  // actions
@@ -427,8 +431,8 @@ void TaskInterface::OnTaskEvent(TaskEvent e, unsigned task) {
   }
 }
 
-// PlayerImpl::IsDeliverLegal: normal state (not dead, bound or on a path move)
-bool TaskInterface::IsDeliverLegal() { return !CTX->flying && !CTX->snap.dead && !host_player_dead(CTX->role); }
+// PlayerImpl::IsDeliverLegal: not dead; one bound to another or on a path move may
+bool TaskInterface::IsDeliverLegal() { return !CTX->snap.dead && !host_player_dead(CTX->role); }
 bool TaskInterface::IsDead() { return CTX->snap.dead || host_player_dead(CTX->role); }
 bool TaskInterface::IsMale() { return !CTX->snap.female; }
 bool TaskInterface::IsFemale() { return CTX->snap.female; }
@@ -693,6 +697,17 @@ int64_t TaskInterface::GetLeagueID() { return CTX->snap.league; }
 int TaskInterface::GetLeagueCaste() { return CTX->snap.leagueCaste; }
 bool TaskInterface::HasLeagueOwnMap() { return host_league_owner(CTX->role); }
 int TaskInterface::GetMarryStatus() { return CTX->snap.marryStatus; }
+int TaskInterface::GetIntimacy() { return CTX->snap.intimacy; }
+// gs: PlayerImpl::DeliverIntimacy (gogs couple.go)
+void TaskInterface::DeliverIntimacy(int n) {
+  TaskCtx* c = CTX;
+  act(c, TACT_INTIMACY);
+  put<int32_t>(c->out, n);
+}
+// gs: PlayerBind types 1 and 2, not a shared mount
+bool TaskInterface::IsPlayerHugging() { return CTX->snap.bind == 1 || CTX->snap.bind == 2; }
+bool TaskInterface::IsPlayerActiveHug() { return CTX->snap.bind == 1; }
+bool TaskInterface::IsPlayerPassiveHug() { return CTX->snap.bind == 2; }
 int TaskInterface::GetGlobalValue(int k) { return g_global[k]; }
 void TaskInterface::PutGlobalValue(int k, int v) { g_global[k] = v; }
 void TaskInterface::ModifyGlobalValue(int k, int v) { g_global[k] += v; }
@@ -878,7 +893,7 @@ void TaskInterface::DeliverBuff(unsigned id, unsigned) {
 // gs PlayerImpl::IsDeliverLegal, called by the gs TaskInterface logic with _imp.
 static bool ourIsDeliverLegal(PlayerImpl* imp) {
   TaskCtx* c = (TaskCtx*)imp;
-  return !c->flying && !c->snap.dead && !host_player_dead(c->role);
+  return !c->snap.dead && !host_player_dead(c->role);
 }
 
 // ------------------------------------------------------------------ wiring
@@ -1373,11 +1388,6 @@ bool tasks_load(int64_t role, const unsigned char* data, size_t n, const TaskSna
   if (!c->loaded) host_log(false, "skillhost tasks: role %lld quest data (%zu bytes) did not load, not saved\n", (long long)role, n);
   flush(c);
   return c->loaded;
-}
-
-void tasks_flight(int64_t role, bool on) {
-  auto it = g_ctx.find(role);
-  if (it != g_ctx.end()) it->second->flying = on;
 }
 
 int tasks_state(int64_t role, unsigned quest) {

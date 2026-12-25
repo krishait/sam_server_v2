@@ -404,7 +404,7 @@ func (n *npcSystem) summonBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlaye
 			ai.order = append(ai.order, target.ID)
 		}
 	}
-	if target != nil && p.attacks && o.cb.reg {
+	if target != nil && p.attacks && p.atk > 0 && o.cb.reg {
 		ai.target = target.ID
 		rng := o.cb.atkRange
 		if rng <= 0 {

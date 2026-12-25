@@ -138,6 +138,7 @@ func (s *Server) onExtRenameRole(roleID int64, newName []byte) {
 func (s *Server) onExtRoleDataSync(msg *uproto.SyncRoleData, gender uint8) {
 	go s.ext.tower.OnRoleChanged(msg.Roleid, nil, int(msg.Prof))
 	s.ext.spread.OnRoleDataSync(msg.Roleid, msg.Level, msg.Prof, gender)
+	s.couples.OnRoleDataSync(msg.Roleid, msg.Level, msg.Prof) // couple_templ.go
 	s.hestiaOnRoleData(msg) // hestia_sdk.go
 }
 

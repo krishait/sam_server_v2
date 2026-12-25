@@ -593,7 +593,13 @@ struct Gamer {
     userlogin_t ul;
     memset(&ul, 0, sizeof ul);
     ul.player = player; ul.plane = world; ul.rid = at<int64_t>(base, 0); ul.auth = ""; 
+    // Load gives or takes the title of a couple and tells nobody (runCall 23
+    // does it with the packet): it sees "engaged", then the real state is back
+    int8_t& married = at<int8_t>(base, 0x148);
+    int8_t status = married;
+    married = 1;
     sym<void (*)(void*, void*, void*, void*)>("_ZN10PlayerImpl4LoadEPKN3GDB9base_infoEPKNS0_7vecdataERK11userlogin_t")(imp, base, vec, &ul);
+    married = at<int8_t>(player, 0x348) = status;
     at<int>(player, 0x36c) = 2;
     vcall<void>(imp, 0x8c0, &ul);  // PostLogin
     return true;
@@ -833,6 +839,13 @@ int32_t runCall(Gamer& g, In in) {
     }
     if (item2 > 0 && n2 > 0) give(item2, n2);
     return got;
+  }
+  if (which == 23) {  // marry_info_notify: the title of a married couple, with the packet for the client
+    int status = in.get<int32_t>();
+    if (in.bad) return -1;
+    at<int8_t>(sym<void* (*)(void*)>("_ZNK10PlayerImpl9GetParentEv")(g.imp), 0x348) = (int8_t)status;
+    sym<void (*)(void*)>("_ZN10PlayerImpl17UpdateCoupleTitleEv")(g.imp);
+    return 0;
   }
   if (which == 22) {
     int inst = in.get<int32_t>(), section = in.get<int32_t>(), n = in.get<uint8_t>();

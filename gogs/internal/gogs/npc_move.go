@@ -280,6 +280,8 @@ func (s *Server) npcMoveBeat() {
 	s.npcs.spawnBeat(s.npcs.now()) // spawner.go
 	s.regionBeat()                 // region.go
 	s.flightBeat(time.Now())       // pathmove.go
+	s.cruiseBeat(time.Now())       // cruise.go
+	s.bindBeat(time.Now())         // bind.go
 	s.sceneBeat()                  // commander.go
 	defer s.npcFlush()
 	for role, msgs := range s.npcs.moveTick() {

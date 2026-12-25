@@ -37,7 +37,7 @@ import (
 // its kind.
 //
 // Not here: the shadow fighters' own calls (portrait skills, moves while
-// casting), weddings, houses, league calls, OnSkillAttacked, OnTriggerQte.
+// casting), houses, league calls, OnSkillAttacked, OnTriggerQte.
 //
 // A script that runs longer than scriptMaxRun in one call is switched off for
 // that monster.
@@ -377,7 +377,7 @@ func (s *Server) scriptKill(killer, victim int64) {
 func (sc *mobScript) clearTasks() {
 	sc.task, sc.queue = nil, nil
 	if sc.o != nil && sc.o.ai != nil {
-		sc.o.ai.task = nil
+		sc.o.ai.task, sc.o.ai.next = nil, nil
 	}
 }
 

@@ -73,7 +73,7 @@ type spawnMine struct {
 // Caller holds n.mu.
 func (n *npcSystem) loadSpawners(w *npcWorld, g *gamedata.ObjGen) {
 	w.ctrls = map[int32]*spawnCtrl{}
-	w.alone = map[int32]*gamedata.NPCArea{}
+	w.alone, w.spots = map[int32]*gamedata.NPCArea{}, map[int32]*gamedata.NPCArea{}
 	byID := map[int32]*spawnCtrl{}
 	var order []*spawnCtrl
 	for _, c := range g.Controllers {
@@ -99,6 +99,9 @@ func (n *npcSystem) loadSpawners(w *npcWorld, g *gamedata.ObjGen) {
 	}
 	for i := range g.Areas {
 		a := &g.Areas[i]
+		if a.AttachID != 0 {
+			w.spots[a.AttachID] = a
+		}
 		if len(a.Gens) == 0 {
 			continue
 		}

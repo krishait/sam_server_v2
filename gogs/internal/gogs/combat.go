@@ -241,13 +241,14 @@ func (c *combatSys) addPlayer(p *Player) {
 	if t := c.s.teamOf(p.RoleID); t != 0 { // team.go: skillhost op 0x17
 		c.link.send(0x17, (&skillW{}).i64(p.RoleID).i64(t))
 	}
-	c.s.pkSend(p, isNew) // pvp.go
-	c.s.mazeBuffsOn(p)   // maze.go
-	c.s.ladderEnter(p)   // ladder.go
-	c.s.battleEnter(p)   // battle.go
-	c.s.campEnter(p)     // camp.go
-	c.s.regionEnter(p)   // region.go
-	c.s.taskLoad(p)      // task.go: the quests after the actor
+	c.s.pkSend(p, isNew)     // pvp.go
+	c.s.mazeBuffsOn(p)       // maze.go
+	c.s.ladderEnter(p)       // ladder.go
+	c.s.battleEnter(p)       // battle.go
+	c.s.campEnter(p)         // camp.go
+	c.s.regionEnter(p)       // region.go
+	c.s.taskLoad(p)          // task.go: the quests after the actor
+	c.s.coupleSkill(p, true) // couple.go
 }
 
 func (c *combatSys) remove(id int64) {
@@ -606,6 +607,7 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onHP(id)
 		if dmg > 0 && attacker != 0 && attacker != id && !isNPCID(id) {
 			s.gatherHit(id) // mine.go
+			s.bindHit(id)   // bind.go
 		}
 		if dmg > 0 && attacker != 0 && attacker != id {
 			s.battleHurt(attacker, id, dmg)
@@ -782,6 +784,7 @@ func (s *Server) playerDie(id, killer int64) {
 	}
 	deaths, wait := a.deaths, a.reviveWait
 	c.mu.Unlock()
+	s.bindHit(id) // bind.go
 	// gs PlayerDispatcher::on_death: player_be_killed (client HOST_DIED, the
 	// only packet that marks the host dead) to self, player_dead to others.
 	v := s.world.snap(p)

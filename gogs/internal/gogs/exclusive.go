@@ -89,6 +89,7 @@ func (s *Server) onQuestStates(r *skillR) {
 		if r.bad {
 			break
 		}
+		s.questAnswered(role, q, v) // couple.go
 		if old, ok := n.quests[role][q]; ok && old == v {
 			continue
 		}

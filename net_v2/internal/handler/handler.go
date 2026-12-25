@@ -33,6 +33,7 @@ type Handler struct {
 	homeTempl   uproto.HomeTemplate
 	hasHomeTemp bool
 	homeVipCfg  uproto.VIPConfig // DBTemplRegister VIP thresholds (home_rpc.go)
+	coupleCfg   uproto.CoupleConfig
 }
 
 func New(cfg config.Config, st *store.Store) *Handler {

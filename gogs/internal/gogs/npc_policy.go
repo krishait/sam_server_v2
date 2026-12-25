@@ -60,6 +60,7 @@ const (
 
 	aiPolicyBeat   = time.Second
 	npcTaskTimeout = 6 * time.Second
+	npcTaskQueue   = 3 // AIPolicy::AddTask: more are dropped
 	aiHelpMax      = 5 // NPCImpl::AskForHelp sends at most 5 aggro entries
 )
 
@@ -209,6 +210,7 @@ type npcPolicy struct {
 type npcExt struct {
 	pol     *aiPolicies
 	states  map[int64]*npcPolicy // NPC id -> policy (nil: none)
+	wedding [2]string            // cruise.go: the names of the last pair
 	scene   map[int32]map[int32]int32
 	common  map[int32]int32
 	casts   []npcCastReq // to skillhost (0x0B) at the next AI beat
@@ -466,6 +468,12 @@ func (n *npcSystem) polOp(c *aiCtx, st *npcPolicy, ts *aiTrigState, op aiOp) boo
 		if lvl <= 0 {
 			lvl = 1
 		}
+		if op.op == 1 && o.ai != nil && o.ai.task != nil && !o.ai.returning { // after the ones it has
+			if len(o.ai.next) < npcTaskQueue {
+				o.ai.next = append(o.ai.next, &npcSkillTask{skill: int32(op.p[0]), level: lvl, target: target})
+			}
+			return true
+		}
 		if target == o.ID || op.op == 2 || o.ai == nil {
 			x.casts = append(x.casts, npcCastReq{npc: o.ID, target: target, skill: int32(op.p[0]), level: lvl})
 			return true
@@ -700,6 +708,9 @@ func (n *npcSystem) onPolicyCast(id int64, skill, ret int32, rng float32) {
 // the next skill there.
 func (o *NPC) skillDone(t *npcSkillTask) {
 	o.ai.task = nil
+	if l := o.ai.next; len(l) > 0 {
+		o.ai.task, o.ai.next = l[0], l[1:]
+	}
 	if o.sc != nil {
 		o.sc.ended = t.skill
 	}

@@ -52,6 +52,8 @@ type CoupleManager struct {
 	pendingOps   map[int64]time.Time
 	weddingCosts map[int32]WeddingCost
 	nowFunc      func() int64
+
+	templOnce sync.Once // COUPLE_CONFIG -> weddingCosts (couple_templ.go)
 }
 
 func newCoupleManager(srv *Server) *CoupleManager {
@@ -711,17 +713,17 @@ func (m *CoupleManager) HandleDivorce(gatePeer *PeerConn, body []byte) {
 	}
 }
 
-func (m *CoupleManager) weddingCostFor(oldIdx, newIdx int32) (costType, costNum int32) {
-	m.mu.RLock()
-	cfg, ok := m.weddingCosts[newIdx]
-	m.mu.RUnlock()
+// weddingCostFor is CoupleMgr::GetWeddingCost; false: there is no such wedding
+// (or no COUPLE_CONFIG to take the price from).
+func (m *CoupleManager) weddingCostFor(oldIdx, newIdx int32) (costType, costNum int32, ok bool) {
+	cfg, ok := m.weddingCost(newIdx)
 	if !ok {
-		return 0, 0
+		return 0, 0, false
 	}
 	if oldIdx < 0 {
-		return cfg.CostType, cfg.CostNum
+		return cfg.CostType, cfg.CostNum, true
 	}
-	return cfg.UpgradeType, cfg.UpgradeNum
+	return cfg.UpgradeType, cfg.UpgradeNum, true
 }
 
 // HandleSelectWedding handles GS->Ctrl SelectWedding (880). Run in goroutine.
@@ -739,7 +741,11 @@ func (m *CoupleManager) HandleSelectWedding(linePeer *PeerConn, body []byte) {
 		m.sendVDataEndSync(linePeer, msg.Roleid, uproto.ErrCommunication, msg.Vdata)
 		return
 	}
-	costType, costNum := m.weddingCostFor(cm.WeddingIndex, msg.Index)
+	costType, costNum, ok := m.weddingCostFor(cm.WeddingIndex, msg.Index)
+	if !ok || msg.Index <= cm.WeddingIndex {
+		m.sendVDataEndSync(linePeer, msg.Roleid, uproto.ErrNoSelectWedding, msg.Vdata)
+		return
+	}
 	resBytes, err := m.srv.db.CallRPCSync(uproto.TypeDBSelectWedding, &uproto.DBSelectWeddingReq{
 		Roleid:   msg.Roleid,
 		MarryId:  cm.MarryId,
@@ -797,9 +803,13 @@ func (m *CoupleManager) HandleWeddingInvitation(peer *PeerConn, body []byte) {
 		return
 	}
 
-	m.mu.RLock()
-	cfg := m.weddingCosts[cm.WeddingIndex]
-	m.mu.RUnlock()
+	cfg, ok := m.weddingCost(cm.WeddingIndex)
+	if !ok {
+		if hasVdata {
+			m.sendVDataEndSync(peer, msg.Roleid, uproto.ErrNoSelectWedding, vdata)
+		}
+		return
+	}
 
 	resBytes, err := m.srv.db.CallRPCSync(uproto.TypeDBWeddingInvitation, &uproto.DBWeddingInvitationReq{
 		Roleid:  msg.Roleid,
@@ -836,10 +846,11 @@ func (m *CoupleManager) HandleWeddingInvitation(peer *PeerConn, body []byte) {
 			})
 		}
 		m.syncToBoth(&res.Member, coupleHandleMail)
-		if msg.Receiver > 0 {
-			if recOn, on := m.srv.roles.GetOnline(msg.Receiver); on && recOn.GateSID != 0 {
+		for i := range res.Headers { // PostOffice::AddNewMail for every guest
+			to := res.Headers[i].Receiver
+			if recOn, on := m.srv.roles.GetOnline(to); on && recOn.GateSID != 0 {
 				_ = m.srv.gates.SendProtoToGate(recOn.GateSID, uproto.TypeAnnounceNewMail, &uproto.AnnounceNewMail{
-					Roleid:     msg.Receiver,
+					Roleid:     to,
 					UclientSid: recOn.UclientSid,
 				})
 			}

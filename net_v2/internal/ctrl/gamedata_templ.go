@@ -108,6 +108,7 @@ func (s *Server) buildTemplRegister() (*uproto.DBTemplRegister, error) {
 	}
 	m := &uproto.DBTemplRegister{}
 	m.SpreadConfig, m.VipConfig = spreadTemplates(el)
+	m.CoupleConfig = coupleDBTemplate(el) // couple_templ.go
 	m.HomeTemplate = s.homeDBTemplate(el)
 	return m, nil
 }

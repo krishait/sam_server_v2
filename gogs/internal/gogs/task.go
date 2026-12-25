@@ -73,6 +73,7 @@ const (
 	tactUnsummon  = 21
 	tactGuildRepu = 22 // league.go
 	tactCampScore = 23 // camp.go
+	tactIntimacy  = 24 // couple.go
 
 	s2cObtainItem   = 77
 	s2cSpendMoney   = 84
@@ -148,11 +149,11 @@ func (s *Server) taskSnap(p *Player, w *skillW, npc int64, npcTid uint32, npcWor
 	if a, ok := s.combat.actor(p.RoleID); ok && a.dead {
 		dead = 1
 	}
-	var create, rename, marry, caste int32
-	var spouse, league int64
+	var create, rename, caste int32
+	var league int64
+	couple, bind := s.coupleOf(p), s.bindOf(p.RoleID).typ // couple.go, bind.go
 	if p.info != nil {
 		create, rename = p.info.CreateTime, int32(p.info.RenameTime)
-		spouse, marry = p.info.SpouseId, int32(p.info.MarryStatus)
 		league, caste = p.info.LeagueId, int32(p.info.LeagueCaste)
 	}
 	vip, _ := s.vipOf(p) // shop.go
@@ -160,7 +161,7 @@ func (s *Server) taskSnap(p *Player, w *skillW, npc int64, npcTid uint32, npcWor
 	b.mu.Lock()
 	w.u8(female).u8(dead).i32(s.mapTid(v.WorldTid)).f32(v.X).f32(v.Y).f32(v.Z).i32(s.cfg.LineID)
 	w.i64(b.money).i32(b.cash).i32(b.bindCash).i32(vip)
-	w.i32(create).i32(rename).i64(spouse).i32(marry).i64(league).i32(caste)
+	w.i32(create).i32(rename).i64(couple.spouse).i32(int32(couple.status)).i64(league).i32(caste)
 	n := 0
 	for loc := invNormal; loc <= invServant; loc++ {
 		n += b.inv[loc].used()
@@ -191,7 +192,7 @@ func (s *Server) taskSnap(p *Player, w *skillW, npc int64, npcTid uint32, npcWor
 	t := s.taskRole(p)
 	st := s.taskSt()
 	st.mu.Lock()
-	w.u32(t.achieve).u32(t.fight).i32(t.faction).u16(uint16(len(t.repu))).raw(t.repu)
+	w.u32(t.achieve).u32(t.fight).i32(t.faction).u16(uint16(len(t.repu))).raw(t.repu).i32(couple.intimacy).u8(uint8(bind))
 	st.mu.Unlock()
 }
 
@@ -607,6 +608,11 @@ func (s *Server) onTaskActions(r *skillR) {
 			what, num := r.i32(), r.i32()
 			if p != nil && !r.bad {
 				s.campScore(p, what, num)
+			}
+		case tactIntimacy: // DeliverIntimacy (couple.go)
+			num := r.i32()
+			if p != nil && !r.bad {
+				s.intimacyAdd(p, num)
 			}
 		case tactUseItem: // useitem.go
 			where, idx, tid, res := r.u8(), r.u16(), r.i32(), r.i32()

@@ -339,6 +339,14 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 	)
 	seedAuctionRole(t, e, romeoID, []byte("acc_romeo"), "Romeo", 5000, 100000, nil)
 	seedAuctionRole(t, e, julietID, []byte("acc_juliet"), "Juliet", 5000, 100000, nil)
+	const friendID int64 = 400003 // a friend of Romeo, the guest
+	seedAuctionRole(t, e, friendID, []byte("acc_mercutio"), "Mercutio", 0, 0, nil)
+	if err := e.st.WriteTx(func(tx *store.Tx) error {
+		return tx.Put("friends", uproto.KeyI64(romeoID), encodeAuctionTestProto(&uproto.FriendList{
+			Friends: []uproto.FriendInfo{{Roleid: friendID}, {Roleid: julietID}}}))
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Mark Romeo male (Gender=0), Juliet female (Gender=1).
 	e.ctrl.roles.mu.Lock()
@@ -349,7 +357,7 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 	fakeNow := time.Now().Unix()
 	e.ctrl.couples.nowFunc = func() int64 { return fakeNow }
 	e.ctrl.couples.mu.Lock()
-	e.ctrl.couples.weddingCosts[2] = WeddingCost{CostType: 3, CostNum: 500, InviteCost: 50}
+	e.ctrl.couples.weddingCosts[1] = WeddingCost{CostType: 3, CostNum: 500, InviteCost: 50}
 	e.ctrl.couples.mu.Unlock()
 
 	// 1. Target refuses engagement RPC (872 -> Retcode=1) => ErrEngagementRefuse (450).
@@ -405,10 +413,10 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 		t.Fatalf("expected ErrNoSelectWedding (467), got %+v", noWed)
 	}
 
-	// 4. SelectWedding (880, Index=2) deducts gold diamonds, sends VDataEndSync + SyncSelectWedding + GetWeddingIndex.
+	// 4. SelectWedding (880, Index=1) deducts gold diamonds, sends VDataEndSync + SyncSelectWedding + GetWeddingIndex.
 	_ = e.line.pc.SendProto(uproto.TypeSelectWedding, &uproto.SelectWedding{
 		Roleid: romeoID,
-		Index:  2,
+		Index:  1,
 		Vdata: uproto.VitalRoleData{
 			Accountid: []byte("acc_romeo"),
 			CashTotal: 5000,
@@ -436,33 +444,66 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 	wiFr := e.waitLine(t, uproto.TypeGetWeddingIndexRe)
 	var wiRe uproto.GetWeddingIndexRe
 	_ = wiRe.Decode(gnet.NewReader(wiFr.payload))
-	if wiRe.WeddingIndex != 2 {
-		t.Fatalf("expected WeddingIndex=2, got %+v", wiRe)
+	if wiRe.WeddingIndex != 1 {
+		t.Fatalf("expected WeddingIndex=1, got %+v", wiRe)
 	}
 
-	// 5. WeddingInvitation (890) with Vdata updates first flag and sends SyncWeddingInvitation (898).
+	// 4b. The same wedding again, or one that does not exist, is refused.
+	for _, index := range []int32{1, 2} {
+		_ = e.line.pc.SendProto(uproto.TypeSelectWedding, &uproto.SelectWedding{Roleid: romeoID, Index: index})
+		fr := e.waitLine(t, uproto.TypeVDataEndSync)
+		var m uproto.VDataEndSync
+		_ = m.Decode(gnet.NewReader(fr.payload))
+		if m.Retcode != uproto.ErrNoSelectWedding {
+			t.Fatalf("wedding %d chosen again: %+v", index, m)
+		}
+	}
+
+	// 5. WeddingInvitation (890) with Vdata: the first one is free, the second
+	// is paid; the guests get a mail, the spouse does not.
 	vdBuf := encodeAuctionTestProto(&uproto.VitalRoleData{
 		Accountid: []byte("acc_romeo"),
 		CashTotal: 4500,
 		Bag:       uproto.RoleBag{NormalCapacity: 24, BindCash: 100},
 	})
-	_ = e.line.pc.SendProto(uproto.TypeWeddingInvitation, &uproto.WeddingInvitation{
-		Roleid: romeoID,
-		Title:  uproto.EncodeUTF16LE("Wedding"),
-		Time:   fakeNow + 3600,
-		Vdata:  vdBuf,
-	})
-	invSyncFr := e.waitLine(t, uproto.TypeVDataEndSync)
-	var invSync uproto.VDataEndSync
-	_ = invSync.Decode(gnet.NewReader(invSyncFr.payload))
-	if invSync.Retcode != uproto.ErrSuccess || invSync.Vdata.Bag.BindCash != 50 {
-		t.Fatalf("expected BindCash=50 after invite cost, got %+v", invSync)
+	for i, left := range []int32{100, 50} {
+		_ = e.line.pc.SendProto(uproto.TypeWeddingInvitation, &uproto.WeddingInvitation{
+			Roleid:  romeoID,
+			Title:   uproto.EncodeUTF16LE("1"),
+			Context: uproto.EncodeUTF16LE("Come"),
+			Time:    fakeNow + 3600,
+			Vdata:   vdBuf,
+		})
+		invSyncFr := e.waitLine(t, uproto.TypeVDataEndSync)
+		var invSync uproto.VDataEndSync
+		_ = invSync.Decode(gnet.NewReader(invSyncFr.payload))
+		if invSync.Retcode != uproto.ErrSuccess || invSync.Vdata.Bag.BindCash != left {
+			t.Fatalf("invitation %d: expected BindCash=%d, got %+v", i+1, left, invSync)
+		}
+		_ = e.waitLine(t, uproto.TypeSyncWeddingInvitation)
+		_ = e.waitLine(t, uproto.TypeMarryInfoNotify)
+		_ = e.waitLine(t, uproto.TypeMarryInfoNotify)
+		_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
+		_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
+		var ann uproto.AnnounceNewMail
+		_ = ann.Decode(gnet.NewReader(e.waitGate(t, uproto.TypeAnnounceNewMail).payload))
+		if ann.Roleid != friendID {
+			t.Fatalf("invitation %d announced to %d", i+1, ann.Roleid)
+		}
 	}
-	_ = e.waitLine(t, uproto.TypeSyncWeddingInvitation)
-	_ = e.waitLine(t, uproto.TypeMarryInfoNotify)
-	_ = e.waitLine(t, uproto.TypeMarryInfoNotify)
-	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
-	_ = e.waitGate(t, uproto.TypeSyncCoupleInfoToClient)
+	_ = e.st.ReadTx(func(tx *store.Tx) error {
+		var mb uproto.MailBox
+		raw, _, _ := tx.Get("mailbox", uproto.KeyI64(friendID))
+		_ = decodeProto(raw, &mb)
+		if len(mb.SysMails) != 2 || mb.SysMails[0].Header.Sender != 8358 || mb.SysMails[0].Header.SenderType != 3 ||
+			string(mb.SysMails[0].Context) != string(uproto.EncodeUTF16LE("Come")) {
+			t.Errorf("mails of the guest: %+v", mb.SysMails)
+		}
+		if _, ok, _ := tx.Get("mailbox", uproto.KeyI64(julietID)); ok {
+			t.Error("the bride got an invitation")
+		}
+		return nil
+	})
 
 	// 6. GetMarriedRequest (883) -> RPC accept -> GS GetMarried (885) -> MarryStatus=3 + FormMarriageRelation (886).
 	_ = e.line.pc.SendProto(uproto.TypeGetMarriedRequest, &uproto.GetMarriedRequest{
@@ -492,7 +533,7 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 	if err := form.Decode(gnet.NewReader(formFr.payload)); err != nil {
 		t.Fatal(err)
 	}
-	if form.MarryId != mNot.MarryId || form.MarryStatus != marryStateMarried || form.Roleid != romeoID || form.SpouseId != julietID || form.WeddingIndex != 2 {
+	if form.MarryId != mNot.MarryId || form.MarryStatus != marryStateMarried || form.Roleid != romeoID || form.SpouseId != julietID || form.WeddingIndex != 1 {
 		t.Fatalf("unexpected FormMarriageRelation: %+v (expected marryID=%d)", form, mNot.MarryId)
 	}
 
@@ -604,7 +645,7 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 		t.Fatalf("expected ErrDivorceNotTimeout (463), got %+v", divEarly)
 	}
 
-	// Other spouse (Juliet) confirms mutual divorce (Flag=2) immediately before 24h -> MarryStatus=0 & couple removed.
+	// Other spouse (Juliet) confirms mutual divorce (Flag=2) immediately before the time is out -> MarryStatus=0 & couple removed.
 	_ = e.gate.pc.SendProto(uproto.TypeDivorce, &uproto.Divorce{Roleid: julietID, Flag: 2, UclientSid: uint32(julietID)})
 	divConfFr := e.waitGate(t, uproto.TypeDivorceRe)
 	var divConf uproto.DivorceRe
@@ -625,7 +666,7 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 		t.Fatalf("expected 0 cached couples after divorce, got %d", e.ctrl.couples.Count())
 	}
 
-	// 9. Engage again + RemoveEngagement sponsor -> non-sponsor cancel rejected -> early sponsor confirm rejected -> after 24h confirm.
+	// 9. Engage again + RemoveEngagement sponsor -> non-sponsor cancel rejected -> early sponsor confirm rejected -> after the time confirm.
 	_ = e.line.pc.SendProto(uproto.TypeGetEngagedRequest, &uproto.GetEngagedRequest{Requestor: romeoID, Target: julietID})
 	replyProxyRPCOnPeer(t, e.gate, &e.stashG, uproto.TypeGetEngagedNotify, 0)
 	replyProxyRPCOnPeer(t, e.line, &e.stashL, uproto.TypeGetEngage, 1)
@@ -663,7 +704,7 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 		t.Fatalf("expected ErrRemoveEngagementNotTimeout (454), got %+v", rmEarly)
 	}
 
-	fakeNow += 25 * 3600
+	fakeNow += 73 * 3600
 	_ = e.gate.pc.SendProto(uproto.TypeRemoveEngagement, &uproto.RemoveEngagement{Roleid: romeoID, Flag: 2, UclientSid: uint32(romeoID)})
 	rmCFr := e.waitGate(t, uproto.TypeRemoveEngagementRe)
 	var rmC uproto.RemoveEngagementRe

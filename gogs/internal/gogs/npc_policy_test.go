@@ -184,6 +184,54 @@ func TestNPCPolicyTimersSkills(t *testing.T) {
 	}
 }
 
+// TestNPCPolicyQueue: skills asked for while another one is being cast come
+// after it, in their order, three at most; also those on the monster itself.
+// A monster without a normal attack (a trap) lives on its policy alone.
+func TestNPCPolicyQueue(t *testing.T) {
+	n, o := testPolicyMonster(t)
+	binary.LittleEndian.PutUint32(o.cb.raw[300:], 0) // no policy: the test asks itself
+	binary.LittleEndian.PutUint32(o.cb.raw[704:], 0) // no normal attack
+	now := time.Now()
+	pl := map[int64]npcAIPlayer{7: {world: 2, x: 1, hp: 50}}
+	n.aiTick(pl, now)
+	n.mu.Lock()
+	n.addAggro(o, 7, 10, now)
+	c := &aiCtx{o: o, w: n.worlds[2], now: now, players: pl}
+	st := &npcPolicy{}
+	for i := range 6 {
+		op := aiOp{op: 1, p: [6]float64{float64(10 + i), 1}}
+		if i == 2 {
+			op.tgt = 6 // itself
+		}
+		n.polOp(c, st, nil, op)
+	}
+	n.mu.Unlock()
+	var got []npcCastReq
+	for i := 1; i < 12; i++ {
+		out := n.aiTick(pl, now.Add(time.Duration(i)*time.Second))
+		for _, c := range out.casts {
+			got = append(got, c)
+			n.onPolicyCast(o.ID, c.skill, 0, 3)
+		}
+		if len(out.attacks) != 0 {
+			t.Fatalf("beat %d: a normal attack %v", i, out.attacks)
+		}
+	}
+	if len(got) != 1+npcTaskQueue {
+		t.Fatalf("casts %+v", got)
+	}
+	for i, c := range got {
+		want := npcCastReq{npc: o.ID, target: 7, skill: int32(10 + i), level: 1}
+		if i == 2 {
+			want.target = o.ID
+		}
+		if c != want {
+			t.Errorf("cast %d: %+v, want %+v", i, c, want)
+		}
+	}
+
+}
+
 // TestNPCPolicyTaskRange: a task too far for the skill chases first.
 func TestNPCPolicyTaskRange(t *testing.T) {
 	n, o := testPolicyMonster(t)
