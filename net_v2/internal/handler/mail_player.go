@@ -11,10 +11,13 @@ import (
 
 const (
 	errMailBoxFull     int32 = 0x132 // 306: no free mail id for the receiver
+	errMailInactive    int32 = 0x130 // 304: receiver mailbox & login inactive > 30 days
 	errMailBlacklisted int32 = 0x152 // 338: the receiver has blocked the sender
 	errMailItemBound   int32 = 0x153 // 339: the item cannot be mailed
 
-	maxPlayerMails = 100 // MailHelper::AllocMailID, sender type 0
+	maxPlayerMails   = 100 // MailHelper::AllocMailID, sender type 0
+	maxSysMails      = 99
+	mailInactiveSecs = 30 * 86400
 
 	itemBound        = 0x10
 	itemNoMail       = 0x12 // bound in one of the two ways

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"samnet/internal/gamedata"
 	"samnet/internal/gnet"
 	"samnet/internal/gsproto"
 	"samnet/internal/handler"
@@ -384,5 +385,81 @@ func TestMailSkillhost(t *testing.T) {
 	}
 	if s.repuOf(p, 58) != 9 {
 		t.Fatalf("reputation %d", s.repuOf(p, 58))
+	}
+}
+
+func TestDamageAwardConfigAndDispatch(t *testing.T) {
+	basePath := filepath.Join("..", "..", "..", "gogs_server", "config", "data_base.bytes")
+	el, err := gamedata.LoadElements(basePath)
+	if err != nil {
+		t.Fatalf("LoadElements: %v", err)
+	}
+	check := func(id uint32, wantMail int32, tierIdx int, wantRank, wantTid, wantCnt int32) {
+		t.Helper()
+		r, err := el.GetByName("DAMAGE_AWARD_CONFIG", id)
+		if err != nil || r == nil {
+			t.Fatalf("DAMAGE_AWARD_CONFIG %d missing: %v", id, err)
+		}
+		mailTid, tiers := parseDamageAward(r.Raw)
+		if mailTid != wantMail {
+			t.Fatalf("%d mailTid=%d, want %d", id, mailTid, wantMail)
+		}
+		if len(tiers) <= tierIdx || tiers[tierIdx].rankMax != wantRank ||
+			tiers[tierIdx].items[0][0] != wantTid || tiers[tierIdx].items[0][1] != wantCnt {
+			t.Fatalf("%d tier[%d]=%+v, want rank=%d item=%dx%d", id, tierIdx, tiers[tierIdx], wantRank, wantTid, wantCnt)
+		}
+	}
+	check(6578, 6246, 0, 1, 1890, 360)
+	check(6579, 6580, 0, 1, 2074, 5)
+	check(24030, 24033, 4, 100, -2, 10000)
+
+	// Verify second item on 6578 tier 0.
+	r6578, _ := el.GetByName("DAMAGE_AWARD_CONFIG", 6578)
+	_, tiers6578 := parseDamageAward(r6578.Raw)
+	if tiers6578[0].items[1] != [2]int32{1891, 30} {
+		t.Fatalf("6578 tier[0].items[1] = %v, want [1891 30]", tiers6578[0].items[1])
+	}
+
+	// Verify dispatchDamageAward ranking, tie-break, item & money mail attachments.
+	s := New(DefaultConfig())
+	s.npcs = &npcSystem{elems: el, worlds: map[int32]*npcWorld{}}
+	s.bagInit()
+	var sent []*uproto.SystemSendMail
+	s.mail.out = func(m *uproto.SystemSendMail) error {
+		sent = append(sent, m)
+		return nil
+	}
+	// Tie between role 20 and role 10 at 500 dmg -> role 10 gets rank 1 (lower ID first), role 20 gets rank 2.
+	s.dispatchDamageAward(6578, map[int64]int64{20: 500, 10: 500})
+	if len(sent) != 2 {
+		t.Fatalf("expected 2 mails for 6578, got %d", len(sent))
+	}
+	if sent[0].Mail.Header.Receiver != 10 || sent[0].Mail.Header.Sender != 6246 || len(sent[0].Mail.AttachObjs) == 0 {
+		t.Fatalf("rank 1 mail unexpected: %+v", sent[0].Mail)
+	}
+	if sent[1].Mail.Header.Receiver != 20 || sent[1].Mail.Header.Sender != 6246 {
+		t.Fatalf("rank 2 mail unexpected: %+v", sent[1].Mail)
+	}
+	// Money award on 24030 (rank 1 fits tier 4? No, rank 1 fits tier 0; verify tier 4 mail for rank 50).
+	sent = nil
+	dmgMap := map[int64]int64{}
+	for i := int64(1); i <= 25; i++ {
+		dmgMap[i] = 1000 - i
+	}
+	s.dispatchDamageAward(24030, dmgMap)
+	if len(sent) != 25 || sent[24].Mail.Header.Receiver != 25 || sent[24].Mail.AttachMoney != 10000 {
+		t.Fatalf("24030 money mail rank 25 unexpected: len=%d last=%+v", len(sent), sent[len(sent)-1].Mail)
+	}
+	// Verify goHome clears o.cb.dmg.
+	o := &NPC{ID: npcID(2, 1), TID: 5, World: 2}
+	o.cb = npcCombat{raw: testMonsterRaw(false, 20, 999, 999, 4, 3), dmg: map[int64]int64{10: 500}}
+	o.ai = &npcAI{aggro: map[int64]int32{}, returning: true}
+	n := testAIWorld(o)
+	n.mu.Lock()
+	var out npcAIOut
+	n.goHome(n.world(2), o, npcAIParamsOf(o.cb.raw), &out)
+	n.mu.Unlock()
+	if o.cb.dmg != nil {
+		t.Fatalf("goHome did not clear dmg: %v", o.cb.dmg)
 	}
 }

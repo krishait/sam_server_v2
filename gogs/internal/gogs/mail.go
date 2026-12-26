@@ -3,6 +3,7 @@ package gogs
 import (
 	"errors"
 	"log"
+	"sort"
 	"sync"
 	"time"
 
@@ -47,8 +48,8 @@ import (
 //     DB (MakeItemEntry). skillhost does it here (op 0x1A), for mail and for
 //     the bags at login.
 //
-// Not done: DispatchDamageAward (mails by the damage list of a boss), the
-// mails of expired mounts and wings and of the returning players' activity.
+// Not done: the mails of expired mounts and wings and of the returning
+// players' activity.
 
 const (
 	tevMail = 22 // tasks.h TEV_MAIL: u32 mail
@@ -796,4 +797,119 @@ func (s *Server) questMail(role int64, tid int32, items []*invItem) {
 	}
 	log.Printf("gogs: role %d: quest mail %d, %d items, money %d, bind cash %d, exp %d", role, tid, len(items), m.money, m.bind, m.exp)
 	s.count("mail.quest_sent")
+}
+
+// ---- boss damage-rank award mails (DAMAGE_AWARD_CONFIG) ----
+
+type damageAwardTier struct {
+	rankMax int32
+	items   [2][2]int32
+}
+
+// parseDamageAward reads DAMAGE_AWARD_CONFIG raw bytes:
+// @8 award_mail_tid, @12 + 20*i {rank_max, item0_tid, item0_cnt, item1_tid, item1_cnt}.
+func parseDamageAward(raw []byte) (mailTid int32, tiers []damageAwardTier) {
+	if len(raw) < 332 {
+		return 0, nil
+	}
+	mailTid = int32(le32(raw, 8))
+	for i := 0; i < 16; i++ {
+		off := 12 + 20*i
+		rm := int32(le32(raw, off))
+		if rm <= 0 {
+			break
+		}
+		tiers = append(tiers, damageAwardTier{
+			rankMax: rm,
+			items: [2][2]int32{
+				{int32(le32(raw, off+4)), int32(le32(raw, off+8))},
+				{int32(le32(raw, off+12)), int32(le32(raw, off+16))},
+			},
+		})
+	}
+	return mailTid, tiers
+}
+
+// dispatchDamageAward mails DAMAGE_AWARD_CONFIG rewards to players ranked by
+// descending damage dealt to a boss.
+func (s *Server) dispatchDamageAward(awardID int32, dmg map[int64]int64) {
+	el := s.elements()
+	if el == nil || awardID <= 0 || len(dmg) == 0 {
+		return
+	}
+	r, err := el.GetByName("DAMAGE_AWARD_CONFIG", uint32(awardID))
+	if err != nil || r == nil {
+		return
+	}
+	mailTid, tiers := parseDamageAward(r.Raw)
+	if mailTid <= 0 || len(tiers) == 0 {
+		return
+	}
+	type entry struct {
+		role int64
+		dmg  int64
+	}
+	var list []entry
+	for role, d := range dmg {
+		if d > 0 && isPlayerID(role) {
+			list = append(list, entry{role: role, dmg: d})
+		}
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].dmg != list[j].dmg {
+			return list[i].dmg > list[j].dmg
+		}
+		return list[i].role < list[j].role
+	})
+	for i, e := range list {
+		rank := int32(i + 1)
+		var tier *damageAwardTier
+		for k := range tiers {
+			if rank <= tiers[k].rankMax {
+				tier = &tiers[k]
+				break
+			}
+		}
+		if tier == nil {
+			continue
+		}
+		m := sysMail{role: e.role, tid: mailTid}
+		for _, pair := range tier.items {
+			tid, cnt := pair[0], pair[1]
+			if cnt <= 0 {
+				continue
+			}
+			if tid == -2 {
+				m.money += int64(cnt)
+				continue
+			}
+			if tid <= 0 {
+				continue
+			}
+			pile := int64(1)
+			if t := s.tmpl(tid); t != nil && t.pile > 0 {
+				pile = t.pile
+			}
+			loc := int32(s.bagLocOf(tid))
+			for rem := int64(cnt); rem > 0 && len(m.items) < mailMaxItems; {
+				stack := min(rem, pile)
+				m.items = append(m.items, &invItem{
+					tid:      tid,
+					count:    stack,
+					pile:     pile,
+					proc:     procNeedInit | procBind2,
+					raw:      true,
+					location: loc,
+				})
+				rem -= stack
+			}
+		}
+		if len(m.items) > 0 || m.money > 0 {
+			if err := s.sendSysMail(m); err == nil {
+				s.count("mail.damage_award")
+			} else {
+				log.Printf("gogs: damage award %d mail %d to role %d failed: %v", awardID, mailTid, e.role, err)
+			}
+		}
+	}
 }

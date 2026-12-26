@@ -874,6 +874,7 @@ func (n *npcSystem) goHome(w *npcWorld, o *NPC, p npcAIParams, out *npcAIOut) []
 	}
 	o.mv.moved = false
 	o.ai = nil
+	o.cb.dmg = nil
 	if o.cb.reg {
 		out.healed = append(out.healed, o.ID)
 	}

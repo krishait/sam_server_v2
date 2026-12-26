@@ -45,7 +45,7 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 | **Combat, Skills, Blood Runes, PvP & Duels** | `██████████` | ~95% | Done | `combat.go`, `learn.go`, `sneak.go`, `skillhost/` (`libskill.so` casts, blood runes, PvP/PK/duels, skill learning, invisibility/float, stop_charge, death/resurrect) |
 | **Buffs, Zone Buffs & Seals** | `██████████` | ~95% | Done | `buff.go`, `skillhost/buffs.cpp` (timed buffs/seals, zone buffs, saved on logout, quest & instance buffs) |
 | **Monster AI, Lua Policies, Waves & World Bosses** | `█████████░` | ~92% | Working | `npc_ai.go`, `npc_policy.go`, `npc_luatab.go`, `mobscript.go`, `spawner.go` (melee, aggro, help, Lua triggers, negative `common_strategy` scripts, scheduled world bosses & timed controllers) |
-| **Inventory, Equipment Swap, Stats & `use_item`** | `█████████░` | ~88% | Working | `inventory.go`, `equip.go`, `useitem.go`, `skillhost/items.cpp` (bags, slot unlock, `use_item` `TASKDICE_ESSENCE`, `NeedInit` generation; missing NPC buy/sell/buyback & item expiry timers) |
+| **Inventory, Equipment Swap, Stats & `use_item`** | `█████████░` | ~90% | Working | `inventory.go`, `equip.go`, `useitem.go`, `skillhost/items.cpp` (bags, slot unlock, expiry sweep, `use_item` `TASKDICE_ESSENCE`, `NeedInit` generation; missing NPC buy/sell/buyback) |
 | **EXP, Stage Bonus, Level-Up & Monster Drops** | `██████████` | ~95% | Done | `reward.go`, `skillhost/reward.cpp` (solo & team EXP/drops, stage exp bonus, auto-pickup, rare uncollected drop mail 5107) |
 | **Quests (`libtask.so`), Companions, Flights, Mines & Zones** | `██████████` | ~95% | Done | `task.go`, `npc_service.go`, `skillhost/tasks.cpp` (stages 1–4, team quests, companions, flights, quest buffs & mails, mines, world zones) |
 | **Crystals, VIP, Shops, Mail, Auction, Red Packets & Social** | `█████████░` | ~92% | Done | `cash.go`, `shop.go`, `mail.go`, `auction.go` (exchange, fast/random stores, midas, VIP & VIP gifts, `mail_op` 58, `auction_op` 60, red packets, social, `logd` logs; missing VIP titles) |
@@ -70,10 +70,10 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 ### `gogs` Remaining Gameplay Polish
 
 - [ ] **VIP titles (`gogs/internal/gogs/shop.go`):** Implement remaining VIP titles (`show_vip_title`).
-- [ ] **NPC trade & item expiry (`gogs/internal/gogs/inventory.go`, `useitem.go`):** NPC buy/sell/buyback and item expiry timers (note: `use_item` in this `gs` only applies to `TASKDICE_ESSENCE`).
+- [ ] **NPC trade (`gogs/internal/gogs/inventory.go`, `useitem.go`):** NPC buy/sell/buyback (note: `use_item` in this `gs` only applies to `TASKDICE_ESSENCE`; item expiry sweep is implemented).
 - [ ] **Active combat skill cooldown save (`gogs/internal/gogs/server.go`):** Persist active combat skill cooldowns in `PutRole` (`CooldownData` currently persists `cdGotoCouple`; HP/MP are saved).
 - [ ] **Evade invulnerability (`gogs/internal/gogs/npc_ai.go`):** Make returning monsters invulnerable while running back home.
-- [ ] **Remaining mail & charge-award rules (`gogs/internal/gogs/mail.go`, `charge_award.go`):** Boss damage-rank award mails (`DispatchDamageAward`), expired mount/wing mails, and first-charge exact-amount mail (`award_cond` 1, `param1` 1).
+- [ ] **Remaining mail & charge-award rules (`gogs/internal/gogs/mail.go`, `charge_award.go`):** Expired mount/wing mails and first-charge exact-amount mail (`award_cond` 1, `param1` 1). (`DispatchDamageAward` boss damage-rank mails are implemented.)
 - [ ] **Summon, transform & skill movement edge cases (`gogs/internal/gogs/summon.go`, `shape.go`, `skillhost/`):** `summon_prop_inherit_mask`, `VictimCreateMinors`, collection transformations (`MutantSet`), terrain trace check for `SkillMove`/`KnockBack`, and `contestforbid.txt` in 1v1 ladder (file missing in data).
 
 ### Live Testing & Migration
@@ -85,7 +85,7 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 ### `net_v2` & `sdk_v2` Polish
 
 - [ ] **Activity signal for same-IP trade ban (`net_v2/` + `gogs/`):** Send real role `activity` from `gogs` in `SyncRoleData` so same-IP auto trade-ban triggers accurately.
-- [ ] **Auction & player mail limits (`net_v2/`):** Auction trade/daily limits (`GetLimitSwitch`), player mail word filter, 20-char non-friend limit, and 30-day inactive reject.
+- [ ] **Auction & player mail limits (`net_v2/`):** Auction trade/daily limits (`GetLimitSwitch`) and player mail word filter. (20-char non-friend limit, 99 sys-mail cap, and 30-day inactive reject are implemented.)
 - [ ] **Expand live `e2etest` scenarios (`net_v2/cmd/e2etest/`):** Add automated checks for combat/skills/XP, quests, instance enter/leave/reconnect, and full auction open→buy→mail→claim flow.
 - [ ] **Admin panel telemetry (`net_v2/internal/admin/`):** Live server telemetry graphs and smoother multi-cluster management.
 

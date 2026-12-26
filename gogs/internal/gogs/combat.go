@@ -616,6 +616,9 @@ func (c *combatSys) onEvent(e skillEvent) {
 		if isNPCID(id) && attacker != 0 && !isNPCID(attacker) && hp < maxHP {
 			s.npcHurt(id, attacker, dmg) // npc_ai.go
 			if dmg > 0 {
+				if s.npcs != nil {
+					s.npcs.recordDamage(id, attacker, dmg) // mail.go: DispatchDamageAward
+				}
 				if p := s.world.Get(attacker); p != nil {
 					s.instPlayerHurt(attacker, s.world.snap(p).WorldTid, dmg) // instance_grade.go
 				}

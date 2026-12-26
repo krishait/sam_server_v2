@@ -370,3 +370,41 @@ func TestMailCostRealData(t *testing.T) {
 		t.Fatalf("a mail costs %d", c)
 	}
 }
+
+func TestPlayerSendMailNonFriendLimit(t *testing.T) {
+	ds := startDualClusterStack(t, 2, false, "")
+	ic := []byte("0123456789abcdef")
+	oc := []byte("fedcba9876543210")
+
+	const aliceID, bobID = int64(4201), int64(4202)
+	const uclientSID = uint32(2201)
+	seedCrossTestPlayer(t, ds.st, []byte("uid_a20"), aliceID, "Alice", 2)
+	seedCrossTestPlayer(t, ds.st, []byte("uid_b20"), bobID, "Bob", 2)
+	loginTestPlayer(t, ds, []byte("uid_a20"), aliceID, uclientSID, ic, oc)
+
+	longText := uproto.EncodeUTF16LE("123456789012345678901") // 21 chars = 42 bytes
+	sendMail := func() int32 {
+		_ = ds.line.pc.SendProto(uproto.TypePlayerSendMail, &uproto.PlayerSendMail{
+			Roleid:       aliceID,
+			UclientSid:   uclientSID,
+			Receiver:     bobID,
+			Context:      longText,
+			ReceiverName: uproto.EncodeUTF16LE("Bob"),
+		})
+		_ = waitCrossProto(t, ds.line, uproto.TypeVDataEndSync)
+		var re uproto.PlayerSendMailRe
+		_ = re.Decode(gnet.NewReader(waitCrossProto(t, ds.gate, uproto.TypePlayerSendMailRe).payload))
+		return re.Retcode
+	}
+
+	if code := sendMail(); code != 0x2b {
+		t.Fatalf("non-friend >20 chars: got %#x, want 0x2b", code)
+	}
+
+	ds.ctrl.roles.UpdateFriends(aliceID, func(fl *uproto.FriendList) {
+		fl.Friends = append(fl.Friends, uproto.FriendInfo{Roleid: bobID, Name: uproto.EncodeUTF16LE("Bob")})
+	})
+	if code := sendMail(); code != uproto.ErrSuccess {
+		t.Fatalf("friend >20 chars: got %#x, want 0", code)
+	}
+}

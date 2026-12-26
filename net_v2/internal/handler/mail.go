@@ -479,7 +479,8 @@ func (h *Handler) onDBSendMail(_ gnetsrv.Session, _ uint32, body []byte) ([]byte
 			return nil
 		}
 		recvKey := uproto.KeyI64(recvID)
-		if _, ok, _ := tx.Get("base", recvKey); !ok {
+		baseRaw, ok, _ := tx.Get("base", recvKey)
+		if !ok {
 			return nil
 		}
 		player := req.Mail.Header.SenderType == 0 && req.Mail.Header.Sender > 0
@@ -500,6 +501,13 @@ func (h *Handler) onDBSendMail(_ gnetsrv.Session, _ uint32, body []byte) ([]byte
 		}
 
 		if player {
+			if mb.Timestamp > 0 && int64(now)-mb.Timestamp > mailInactiveSecs {
+				var rb uproto.RoleBase
+				if decodeMsg(baseRaw, &rb) == nil && rb.LastLoginTime > 0 && int64(now)-int64(rb.LastLoginTime) > mailInactiveSecs {
+					res.Retcode = errMailInactive
+					return nil
+				}
+			}
 			if playerMails(&mb) >= maxPlayerMails {
 				res.Retcode = errMailBoxFull
 				return nil
@@ -531,6 +539,15 @@ func (h *Handler) onDBSendMail(_ gnetsrv.Session, _ uint32, body []byte) ([]byte
 		// MailHeader.Receiver holds the receive/read Unix timestamp used by the client for expiry.
 		m.Header.Receiver = int64(m.Header.SendTime)
 		if m.Header.SenderType != 0 {
+			for len(mb.SysMails) >= maxSysMails {
+				oldest := 0
+				for i := 1; i < len(mb.SysMails); i++ {
+					if mb.SysMails[i].Header.SendTime < mb.SysMails[oldest].Header.SendTime {
+						oldest = i
+					}
+				}
+				mb.SysMails = append(mb.SysMails[:oldest], mb.SysMails[oldest+1:]...)
+			}
 			m.Header.Id = nextFreeSysMailID(&mb)
 			mb.SysMails = append(mb.SysMails, m)
 		} else {

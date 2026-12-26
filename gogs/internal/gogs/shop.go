@@ -830,6 +830,12 @@ func (s *Server) shopBeat(now time.Time) {
 			s.instNewDay(p, day)
 		}
 	}
+	nowUnix := now.Unix()
+	for _, v := range s.world.Players() {
+		if p := s.world.Get(v.RoleID); p != nil && s.world.isReady(p) {
+			s.expireItems(p, nowUnix)
+		}
+	}
 }
 
 // newDay clears what counts per day (exchState locked).

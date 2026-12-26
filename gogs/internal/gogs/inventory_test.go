@@ -555,3 +555,49 @@ func TestInventoryEndToEnd(t *testing.T) {
 			rb.Money == 1234 && rb.BindCash == 5 && rb.NormalCapacity == 60 && len(rb.TempBackpack) == 1
 	})
 }
+
+func TestInventoryExpireItems(t *testing.T) {
+	s, sent := invTestServer(t, map[int32]*itemTmpl{
+		100: {pile: 99},
+		200: {pile: 99},
+		300: {pile: 99},
+	})
+	now := int64(1700000000)
+	bag := uproto.RoleBag{
+		NormalCapacity: 48,
+		NormalBackpack: []uproto.RoleItem{
+			{Id: 100, Pos: 0, TotalCount: 1, MaxCount: 99, ExpireDate: 0},              // permanent
+			{Id: 200, Pos: 1, TotalCount: 2, MaxCount: 99, ExpireDate: int32(now - 1)}, // expired
+			{Id: 300, Pos: 2, TotalCount: 1, MaxCount: 99, ExpireDate: int32(now + 60)}, // active
+		},
+	}
+	p := invPlayer(s, 77, bag)
+	b := s.bagOf(p)
+	b.dirty = false
+
+	s.expireItems(p, now)
+	if !b.dirty {
+		t.Fatal("expected bag dirty after expiring item")
+	}
+	if b.inv[invNormal].item(0) == nil || b.inv[invNormal].item(1) != nil || b.inv[invNormal].item(2) == nil {
+		t.Fatalf("unexpected slots after expiry: 0=%v 1=%v 2=%v",
+			b.inv[invNormal].item(0), b.inv[invNormal].item(1), b.inv[invNormal].item(2))
+	}
+	drops := pktsOf(*sent, s2cDropItem)
+	if len(drops) != 1 {
+		t.Fatalf("expected 1 player_drop_item packet, got %d", len(drops))
+	}
+	dec := s.spec.Decode(gsproto.S2C, drops[0])
+	if dec.Err != "" || dec.Name != "player_drop_item" {
+		t.Fatalf("bad drop packet: %+v", dec)
+	}
+	if dt, _ := dec.Fields.Int("drop_type"); dt != dropTypeExpire {
+		t.Fatalf("drop_type = %d, want %d", dt, dropTypeExpire)
+	}
+	if tid, _ := dec.Fields.Int("tid"); tid != 200 {
+		t.Fatalf("tid = %d, want 200", tid)
+	}
+	if s.Stats()["inv.expired"] != 1 {
+		t.Fatalf("inv.expired = %d, want 1", s.Stats()["inv.expired"])
+	}
+}

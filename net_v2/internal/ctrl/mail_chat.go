@@ -372,9 +372,15 @@ func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, fromLine bool, body []by
 		}
 	}
 	const errMailSendSelf int32 = 0x12f // 303: cannot send mail to self
+	const errMailNonFriendLen int32 = 0x2b
+	const maxNonFriendMailBytes = 40 // 20 UTF-16LE chars
 	if (msg.Receiver > 0 && msg.Receiver == msg.Roleid) ||
 		(len(senderName) > 0 && len(msg.ReceiverName) > 0 && bytes.Equal(senderName, msg.ReceiverName)) {
 		refuse(errMailSendSelf)
+		return
+	}
+	if len(msg.Context) > maxNonFriendMailBytes && !po.isFriend(msg.Roleid, msg.Receiver, msg.ReceiverName) {
+		refuse(errMailNonFriendLen)
 		return
 	}
 
@@ -442,6 +448,20 @@ func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, fromLine bool, body []by
 			go po.announceUnreadToGate(online.GateSID, online.RoleID, online.UclientSid)
 		}
 	}
+}
+
+func (po *PostOffice) isFriend(senderID, receiverID int64, receiverName []byte) bool {
+	fl, ok := po.srv.roles.GetFriendsCopy(senderID)
+	if !ok {
+		return false
+	}
+	for _, f := range fl.Friends {
+		if (receiverID > 0 && f.Roleid == receiverID) ||
+			(len(receiverName) > 0 && bytes.Equal(f.Name, receiverName)) {
+			return true
+		}
+	}
+	return false
 }
 
 // mailCost is PostOffice::GetSendMailCostMoney: what a mail to a player costs.

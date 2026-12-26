@@ -143,4 +143,51 @@ func TestPlayerMailWithItem(t *testing.T) {
 	if res := send(now, 0, 0, 0); res.Retcode != errMailBlacklisted {
 		t.Fatalf("blocked: %+v", res)
 	}
+
+	// receiver inactive (both mailbox and LastLoginTime > 30 days ago) -> 0x130
+	oldTs := h.Now() - mailInactiveSecs - 10
+	put("friends", bob, &uproto.FriendList{})
+	mb.Mails = nil
+	mb.Timestamp = int64(oldTs)
+	put("mailbox", bob, &mb)
+	_ = st.WriteTx(func(tx *store.Tx) error {
+		var rb uproto.RoleBase
+		raw, _, _ := tx.Get("base", uproto.KeyI64(bob))
+		_ = decodeMsg(raw, &rb)
+		rb.LastLoginTime = oldTs
+		return tx.Put("base", uproto.KeyI64(bob), encodeMsg(&rb))
+	})
+	if res := send(now, 0, 0, 0); res.Retcode != errMailInactive {
+		t.Fatalf("inactive: got %#x, want %#x", res.Retcode, errMailInactive)
+	}
+
+	// system mail eviction keeps maxSysMails (99) and drops the oldest SendTime
+	var sysMB uproto.MailBox
+	for i := 0; i < maxSysMails; i++ {
+		sysMB.SysMails = append(sysMB.SysMails, uproto.Mail{
+			Header: uproto.MailHeader{Id: uint16(1001 + i), SenderType: 2, SendTime: 2000 + int32(i)},
+		})
+	}
+	sysMB.SysMails[5].Header.SendTime = 100 // oldest
+	put("mailbox", bob, &sysMB)
+	rawRes, err := h.onDBSendMail(sess, uproto.TypeDBSendMail, encodeMsg(&uproto.DBSendMailReq{
+		Mail: uproto.Mail{Header: uproto.MailHeader{Receiver: bob, Sender: 1, SenderType: 2, SendTime: 9000}},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sysRes uproto.DBSendMailRes
+	if err := decodeMsg(rawRes, &sysRes); err != nil || sysRes.Retcode != uproto.ErrSuccess {
+		t.Fatalf("sysmail: %v %+v", err, sysRes)
+	}
+	var afterSys uproto.MailBox
+	get("mailbox", bob, &afterSys)
+	if len(afterSys.SysMails) != maxSysMails {
+		t.Fatalf("SysMails len=%d, want %d", len(afterSys.SysMails), maxSysMails)
+	}
+	for _, sm := range afterSys.SysMails {
+		if sm.Header.Id == 1006 {
+			t.Fatal("oldest system mail (id 1006, SendTime 100) was not evicted")
+		}
+	}
 }

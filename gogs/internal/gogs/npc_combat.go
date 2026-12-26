@@ -51,6 +51,8 @@ type npcCombat struct {
 	atkRange float32 // npc_ai.go: normal attack range from skillhost
 	seal     uint64  // buff.go: silent / root / idle seals
 	shape    int32   // shape.go: skill shape
+
+	dmg map[int64]int64 // mail.go: boss damage tracking for DispatchDamageAward
 }
 
 // spawnInfo keeps what the respawn needs. Caller holds n.mu.
@@ -139,6 +141,23 @@ func (n *npcSystem) setHP(id int64, hp int32) {
 	if _, o := n.find(id); o != nil && !o.cb.dead {
 		o.cb.hp = hp
 	}
+}
+
+// recordDamage accumulates player damage on monsters that carry id_damage_award.
+func (n *npcSystem) recordDamage(id, role int64, dmg int32) {
+	if dmg <= 0 {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	_, o := n.find(id)
+	if o == nil || o.cb.dead || len(o.cb.raw) < 1048 || int32(le32(o.cb.raw, 1044)) <= 0 {
+		return
+	}
+	if o.cb.dmg == nil {
+		o.cb.dmg = map[int64]int64{}
+	}
+	o.cb.dmg[role] += int64(dmg)
 }
 
 // curHP is the HP npc_info_00 shows.
@@ -302,7 +321,16 @@ func (s *Server) npcDie(id, killer int64) {
 	n.campNPCDied(w, o)             // camp.go
 	corpse := o.cb.corpse
 	world, tid := o.World, o.TID
+	var awardID int32
+	if len(o.cb.raw) >= 1048 {
+		awardID = int32(le32(o.cb.raw, 1044))
+	}
+	dmgSnap := o.cb.dmg
+	o.cb.dmg = nil
 	n.mu.Unlock()
+	if awardID > 0 && len(dmgSnap) > 0 {
+		s.dispatchDamageAward(awardID, dmgSnap)
+	}
 	s.instNPCDied(world, tid) // instance.go: the win monster
 	s.battleNPCKilled(killer, tid)
 	s.bloodFoeDied(world, id, killer)
@@ -354,7 +382,7 @@ func (s *Server) npcRespawn(old *NPC) {
 	if cb.serial == 0 {
 		cb.serial = 1
 	}
-	cb.dead, cb.reg, cb.hp, cb.shape, cb.seal = false, false, old.MaxHP, 0, 0
+	cb.dead, cb.reg, cb.hp, cb.shape, cb.seal, cb.dmg = false, false, old.MaxHP, 0, 0, nil
 	x, y, z, onTerrain := n.genPos(w, cb.area, cb.offset)
 	t := cb.tmpl
 	o := &NPC{ID: npcID(w.tid, cb.index) | int64(cb.serial)<<24, TID: old.TID, World: w.tid, X: x, Y: y, Z: z,

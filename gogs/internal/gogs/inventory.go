@@ -90,6 +90,7 @@ const (
 	s2cPlayerCash     = 125
 	s2cOwnMoney       = 126
 	dropTypeDestroyed = 3
+	dropTypeExpire    = 5
 )
 
 // invItem is one occupied slot.
@@ -889,4 +890,22 @@ func sortSlots(v *inventory, reqs []byte, total int) ([]*invItem, bool) {
 		return nil, false
 	}
 	return out, true
+}
+
+// expireItems removes expired items from the player's bags (normal..servant).
+func (s *Server) expireItems(p *Player, now int64) {
+	b := s.bagOf(p)
+	b.mu.Lock()
+	for loc := uint8(invNormal); loc <= invServant; loc++ {
+		v := b.inv[loc]
+		for idx, it := range v.slots {
+			if it != nil && it.expire > 0 && int64(it.expire) <= now {
+				v.slots[idx] = nil
+				b.dirty = true
+				s.invSend(p, newPkt(s2cDropItem).u8(loc).u16(uint16(idx)).u16(uint16(it.count)).i32(it.tid).u8(dropTypeExpire).i64(0))
+				s.count("inv.expired")
+			}
+		}
+	}
+	b.mu.Unlock()
 }
