@@ -582,6 +582,7 @@ func (s *Server) instMake(t *instTempl, team int64, n int, level int32, mob uint
 		ratio: t.mobRatio(n), level: level, difficulty: t.difficulty, mazeMob: mob,
 		commander: t.commander, members: int32(n), battle: inst.battle != nil}
 	if inst.battle != nil {
+		sys.insts[key].chaos = inst.battle.chaos != nil
 		sys.insts[key].blood = inst.battle.blood != nil
 		sys.insts[key].ratio, sys.insts[key].difficulty = mobRatio{1, 1, 1, 1}, 1
 	}
@@ -618,7 +619,10 @@ func (n *npcSystem) instMarker(w *npcWorld, sa *spawnArea) bool {
 	}
 	switch n.tmpl(tid, a.Gens[0].NPCType == 2).roleInWar {
 	case roleBornPlace:
-		if (w.inst.battle || w.inst.camp) && int32(tid) == w.inst.rebornTid {
+		if w.inst.chaos {
+			w.inst.entry, w.inst.entryDir, w.inst.hasEntry = a.Pos, sa.dir, true
+			w.inst.entries = append(w.inst.entries, place{0, a.Pos[0], a.Pos[1], a.Pos[2], sa.dir})
+		} else if (w.inst.battle || w.inst.camp) && int32(tid) == w.inst.rebornTid {
 			w.inst.foe, w.inst.foeDir, w.inst.hasFoe = a.Pos, sa.dir, true
 		} else if int32(tid) == w.inst.bornTid || w.inst.home {
 			w.inst.entry, w.inst.entryDir, w.inst.hasEntry = a.Pos, sa.dir, true

@@ -706,6 +706,13 @@ func (s *Server) centralHandleInstanceLeave(roleID int64, instID uint32) bool {
 	if ok {
 		delete(cm.byRole, roleID)
 	}
+	matchID := instID
+	if ok && rt.InstID != 0 {
+		matchID = rt.InstID
+	}
+	if match := cm.byInst[matchID]; match != nil {
+		delete(match.Roles, roleID)
+	}
 	cm.mu.Unlock()
 
 	var srcClusterID, platformType int32
@@ -749,11 +756,15 @@ func (s *Server) centralOnInstanceClosed(instID uint32) {
 	if match != nil {
 		delete(cm.byInst, instID)
 		for rid := range match.Roles {
+			stillRouted := false
 			if cur, ok := cm.byRole[rid]; ok && cur.InstID == instID {
 				delete(cm.byRole, rid)
+				stillRouted = true
 			}
-			if _, on := s.roles.GetOnline(rid); !on {
-				cm.closedRoles[rid] = cm.now()
+			if stillRouted {
+				if _, on := s.roles.GetOnline(rid); !on {
+					cm.closedRoles[rid] = cm.now()
+				}
 			}
 		}
 	}
@@ -809,6 +820,7 @@ func (s *Server) lookupCentralLoginRoute(roleID int64) (centralRoleRoute, centra
 	if !s.cfg.CentralCS {
 		return centralRoleRoute{}, routeNone
 	}
+	centralClosed := false
 	if s.centralInst != nil {
 		cm := s.centralInst
 		now := cm.now()
@@ -819,28 +831,42 @@ func (s *Server) lookupCentralLoginRoute(roleID int64) (centralRoleRoute, centra
 			}
 		}
 		rt, ok := cm.byRole[roleID]
-		closed := false
-		if !ok {
-			if _, hasClosed := cm.closedRoles[roleID]; hasClosed {
-				delete(cm.closedRoles, roleID)
-				closed = true
-			}
-		}
+		_, hasClosed := cm.closedRoles[roleID]
 		cm.mu.Unlock()
 		if ok && s.lines.HasLine(rt.LineID) {
+			if s.campInst != nil {
+				s.campInst.mu.Lock()
+				delete(s.campInst.closedRoles, roleID)
+				s.campInst.mu.Unlock()
+			}
 			return rt, routeFound
 		}
-		if closed || ok {
-			return centralRoleRoute{}, routeClosed
+		if ok || hasClosed {
+			centralClosed = true
 		}
 	}
+	campClosed := false
 	if s.campInst != nil {
-		if rt, state := s.campInst.lookupLoginRoute(roleID); state != routeNone {
-			if state == routeFound && !s.lines.HasLine(rt.LineID) {
-				return centralRoleRoute{}, routeClosed
+		rt, state := s.campInst.lookupLoginRoute(roleID)
+		if state == routeFound && s.lines.HasLine(rt.LineID) {
+			if s.centralInst != nil {
+				s.centralInst.mu.Lock()
+				delete(s.centralInst.closedRoles, roleID)
+				s.centralInst.mu.Unlock()
 			}
-			return rt, state
+			return rt, routeFound
 		}
+		if state != routeNone {
+			campClosed = true
+		}
+	}
+	if centralClosed || campClosed {
+		if s.centralInst != nil {
+			s.centralInst.mu.Lock()
+			delete(s.centralInst.closedRoles, roleID)
+			s.centralInst.mu.Unlock()
+		}
+		return centralRoleRoute{}, routeClosed
 	}
 	return centralRoleRoute{}, routeNone
 }

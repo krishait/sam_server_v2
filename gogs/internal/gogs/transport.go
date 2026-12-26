@@ -173,4 +173,8 @@ func (s *Server) handleTransport(p *Player, f gsproto.Obj) {
 		s.npcs.forget(p.RoleID) // the client dropped every object with the old scene
 	}
 	s.refreshNPCs(p)
+	if old.WorldTid != int32(world) {
+		s.regionBeat()
+		s.npcFlush()
+	}
 }

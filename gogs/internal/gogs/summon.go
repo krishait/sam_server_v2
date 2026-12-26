@@ -39,10 +39,12 @@ package gogs
 // fight back an attackable summon (MONSTER_CONFIG can_be_attack, and with
 // link_pk_mode_to_master 0 a faction they are enemies of). The summon goes
 // when its time is up, when the master leaves or changes
-// world (gs SummonManager::ClearAll runs only in NPCImpl::Reborn). Not
-// done: summon_prop_inherit_mask (properties of the master),
-// master_cast_skill_on_summon, extra UI, exclusive visibility, servant
-// summons (summon_param_servant_id). Units called by quests: questunit.go.
+// world (gs SummonManager::ClearAll runs only in NPCImpl::Reborn).
+// summon_prop_inherit_mask (ModifyPropFromMaster) and VictimCreateMinors
+// (0x99 with optional trailing radius for player or NPC victims) are
+// implemented with skillhost. Not done: master_cast_skill_on_summon, extra UI,
+// exclusive visibility, servant summons (summon_param_servant_id). Units
+// called by quests: questunit.go.
 
 import (
 	"encoding/binary"
@@ -74,6 +76,7 @@ type npcSummon struct {
 	killToMaster bool
 	attackable   bool // MONSTER_CONFIG can_be_attack
 	follow       bool // follow_on_summon
+	inheritMask  uint32
 }
 
 type summonCfg struct {
@@ -84,6 +87,7 @@ type summonCfg struct {
 	follow, logout, linkPK                  bool
 	category, dirType, angle                int32
 	kind                                    int32 // exclusive_mode (questunit.go), 3: the boss of a guild (leaguemine.go)
+	inheritMask                             uint32
 }
 
 func (n *npcSystem) summonCfg(id uint32) (summonCfg, bool) {
@@ -96,10 +100,14 @@ func (n *npcSystem) summonCfg(id uint32) (summonCfg, bool) {
 	}
 	b := r.Raw
 	i := func(off int) int32 { return int32(binary.LittleEndian.Uint32(b[off:])) }
+	var inherit uint32
+	if len(b) >= 120 {
+		inherit = binary.LittleEndian.Uint32(b[116:])
+	}
 	return summonCfg{id: int32(id), pack: i(8), num: i(12), levelMode: i(16), exist: i(20),
 		rng: math.Float32frombits(uint32(i(24))), rngType: i(28), rngAngle: i(32),
 		follow: i(36) != 0, logout: i(40) != 0, linkPK: i(68) != 0, kind: i(48), followAttack: i(44) != 0, killToMaster: i(64) != 0, specificPos: i(84) != 0,
-		category: i(88), dirType: i(92), angle: i(96)}, true
+		category: i(88), dirType: i(92), angle: i(96), inheritMask: inherit}, true
 }
 
 // summonMax is SUMMON_CATEGORY_CONFIG max_count[category] (NPCTemplateManager::GetMaxSummonCountByCategory).
@@ -156,11 +164,35 @@ func (n *npcSystem) summonsOf(master int64) []*NPC {
 	return out
 }
 
-// onSummon is skillhost event 0x99.
+// onSummon is skillhost event 0x99 (CreateMinors / VictimCreateMinors).
 func (s *Server) onSummon(r *skillR) {
 	master, pack, atPos := r.i64(), r.u32(), r.u8() != 0
 	pos := [3]float32{r.f32(), r.f32(), r.f32()}
 	if r.bad || s.npcs == nil {
+		return
+	}
+	var radius float32
+	if len(r.b)-r.off >= 4 {
+		radius = r.f32()
+	}
+	if isNPCID(master) {
+		n := s.npcs
+		n.mu.Lock()
+		w, o := n.find(master)
+		var made []*NPC
+		if o != nil && !o.cb.dead && w != nil {
+			at := &pos
+			if !atPos {
+				at = nil
+			}
+			made = n.createMinions(w, srcOf(o), int32(pack), at, radius)
+		}
+		n.mu.Unlock()
+		s.npcFlush()
+		if len(made) > 0 {
+			s.count("npc.summoned")
+			s.summonShow(made[0].World)
+		}
 		return
 	}
 	p := s.world.Get(master)
@@ -180,7 +212,7 @@ func (s *Server) onSummon(r *skillR) {
 	if !atPos || !cfg.specificPos {
 		at = nil
 	}
-	made := n.summonUnits(n.world(v.WorldTid), v, cfg, at, 0)
+	made := n.summonUnits(n.world(v.WorldTid), v, cfg, at, radius)
 	n.mu.Unlock()
 	s.npcFlush()
 	if len(made) == 0 {
@@ -275,7 +307,8 @@ func (n *npcSystem) summonUnits(w *npcWorld, v Player, cfg summonCfg, at *[3]flo
 		// with its own faction it is an enemy of monsters only if theirs says so
 		attackable := canHit != 0 && (cfg.linkPK || n.factionEnemies(monsterFaction)&t.faction != 0)
 		sm := &npcSummon{master: v.RoleID, pack: uint32(cfg.id), category: cfg.category, born: now, followAttack: cfg.followAttack,
-			aggressive: ap.aggressive, sight: ap.sight, killToMaster: cfg.killToMaster, attackable: attackable, follow: cfg.follow}
+			aggressive: ap.aggressive, sight: ap.sight, killToMaster: cfg.killToMaster, attackable: attackable, follow: cfg.follow,
+			inheritMask: cfg.inheritMask}
 		if sm.sight <= 0 {
 			sm.sight = summonAggroDefault
 		}

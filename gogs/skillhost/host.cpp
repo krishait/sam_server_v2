@@ -321,6 +321,15 @@ void ObjectInterface::CreateMinors(unsigned int pack, std::vector<long>* out, bo
   sendFrame(0x99, o);
   LOGV("skillhost: %lld summons pack %u\n", (long long)A->id.id, pack);
 }
+// gs ObjectInterface::VictimCreateMinors: calls CreateMinors at victim's pos with range.
+void ObjectInterface::VictimCreateMinors(const minor_param_t& p) {
+  if (!actor_ours(A) || p.summon_cfg_tid <= 0) return;
+  Vector3 pos = GetPos();
+  Out o;
+  o.i64(A->id.id).u32((uint32_t)p.summon_cfg_tid).u8(1).vec(pos).f32(p.range);
+  sendFrame(0x99, o);
+  LOGV("skillhost: %lld victim summons pack %d (r=%.1f)\n", (long long)A->id.id, p.summon_cfg_tid, p.range);
+}
 // gs: NPCImpl::GetDiversePrayTime for NPCs (i <= 3), else 0
 int ObjectInterface::GetDiversePrayTime(unsigned char i) const { return A->npc && i <= 3 ? A->pray[i] : 0; }
 // Aggro (gogs keeps the aggro lists). SkillInterface::BeAttacked (damage) and
@@ -421,17 +430,25 @@ static void skillMoved(ActiveImpl* a, const Vector3& pos, int ms, int type, floa
   sendS2C(S2C_AROUND, a->id, p);
 }
 // ObjectInterface::SkillMove: StepMove to pos, ClearNextSession, notify
-// unless type 0x7f
+// unless type 0x7f; traces terrain/convex hulls when moving to a new position.
 void ObjectInterface::SkillMove(const Vector3& pos, char type, short ms, unsigned short, float height) {
   if (!actor_ours(A) || A->dead) return;
   A->queued.clear();
-  skillMoved(A, pos, ms, type, height);
+  Vector3 to = pos;
+  if (type != 0x7f) {
+    Vector3 d{pos.x - A->pos.x, pos.y - A->pos.y, pos.z - A->pos.z};
+    if (d.x * d.x + d.y * d.y + d.z * d.z > 1e-6f) {
+      Vector3 traced = A->pos;
+      if (world_get_move_pos(A->world, A->pos, pos, traced)) to = traced;
+      else to = A->pos;
+    }
+  }
+  skillMoved(A, to, ms, type, height);
 }
 // PlayerImpl / NPCImpl::KnockBack: dist metres along from - pos (own
 // direction when from is the own place), notify type 0 with ms and height,
 // then a session of ms: no second knock back, an NPC is idle meanwhile.
-// gs traces the way through the terrain (GetKnockBackPos); skillhost has no
-// terrain, gogs puts an NPC onto the ground.
+// Traces the way through terrain/convex hulls (world_get_move_pos).
 void ObjectInterface::KnockBack(const Vector3& from, float dist, int ms, int height) {
   if (!actor_ours(A) || A->dead || A->knockUntil > g_now) return;
   Vector3 v{from.x - A->pos.x, 0, from.z - A->pos.z};
@@ -1570,6 +1587,38 @@ static void opEquip(In& in) {
   }
 }
 
+// gs ModifyPropFromMaster (0x5ba9cc..0x5bad9e): copies selected fields from
+// master->cur() (+0x2dc) into both npc->base() (+0x170) and npc->cur() (+0x2dc).
+static void applySummonInherit(ActiveImpl* npc, ActiveImpl* master, uint32_t mask) {
+  if (!npc || !master || !mask) return;
+  const unsigned char* mc = (const unsigned char*)master->cur();
+  unsigned char* nb = (unsigned char*)npc->base();
+  unsigned char* nc = (unsigned char*)npc->cur();
+  auto copyN = [&](int off, size_t n) {
+    memcpy(nb + off, mc + off, n);
+    memcpy(nc + off, mc + off, n);
+  };
+  if (mask & 0x00001) copyN(0xe4, 4);
+  if (mask & 0x00002) copyN(0xe8, 4);
+  if (mask & 0x00004) copyN(0x114, 4);
+  if (mask & 0x00008) copyN(0x118, 4);
+  if (mask & 0x00010) copyN(0xec, 4);
+  if (mask & 0x00020) copyN(0xf0, 4);
+  if (mask & 0x00040) copyN(0xf4, 4);
+  if (mask & 0x00080) {
+    copyN(0x00, 4);
+    npc->hp() = npc->maxHP();
+  }
+  if (mask & 0x00100) copyN(0x100, 4);
+  if (mask & 0x01000) copyN(0x104, 4);
+  if (mask & 0x02000) copyN(0x10c, 4);
+  if (mask & 0x04000) copyN(0x108, 4);
+  if (mask & 0x08000) copyN(0x110, 4);
+  if (mask & 0x10000) copyN(0x120, 4);
+  if (mask & 0x20000) copyN(0x30, 0x14);
+  if (mask & 0x80000) copyN(0x98, 0x3c);
+}
+
 static void opAddNPC(In& in) {
   int64_t id = in.get<int64_t>();
   int world = in.get<int32_t>();
@@ -1599,9 +1648,11 @@ static void opAddNPC(In& in) {
   int64_t npcExp = 0;  // optional: i64 kill exp, u8 exp_mode (reward)
   int expMode = 0;
   if (in.off + 9 <= in.n) { npcExp = in.get<int64_t>(); expMode = in.get<uint8_t>(); }
+  uint32_t inheritMask = 0;
   if (in.off + 9 <= in.n) {  // summon: master (0: none), u8 bit 0 link_kill_to_master, bit 1 not attackable,
                              // bit 2: no summon, the id is the only player it fights,
                              // bit 3: no summon, the id called it; then u8 mode, i64 team, i64 guild
+                             // bit 4: u32 summon_prop_inherit_mask follows
     a->master = in.get<int64_t>();
     int f = in.get<uint8_t>();
     a->killToMaster = f & 1;
@@ -1613,6 +1664,7 @@ static void opAddNPC(In& in) {
       a->shareTeam = in.get<int64_t>();
       a->shareLeague = in.get<int64_t>();
     }
+    if ((f & 16) && in.off + 4 <= in.n) inheritMask = in.get<uint32_t>();
   }
   freshProps(a);
   *(float*)(a->prop + 4804) = 20.f;
@@ -1620,6 +1672,10 @@ static void opAddNPC(In& in) {
   a->hp() = hp > 0 ? std::min(hp, a->maxHP()) : a->maxHP();
   a->mp() = a->maxMP();
   g_actors[id] = a;
+  if (inheritMask && a->master) {
+    applySummonInherit(a, findID(a->master), inheritMask);
+    if (inheritMask & 0x80) sendProps(a);
+  }
   memcpy(a->pray, pray, sizeof pray);
   a->exp() = npcExp > 0 ? npcExp : 0;
   a->expMode = expMode;

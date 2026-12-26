@@ -3,6 +3,7 @@ package gogs
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -73,5 +74,57 @@ func TestTaskRegionSkillhost(t *testing.T) {
 	}
 	if n := try(-106, 54); n == 0 {
 		t.Fatal("quest 519 not given inside its region")
+	}
+}
+
+// TestRegionS61ForestSurvivalDeedsAndTaskEvents verifies that s61's event
+// region 8710 (which has only a client env enter event) is tracked by deeds()
+// and triggers enter/leave callbacks so libtask receives OnTaskPlayerEnterRegion.
+func TestRegionS61ForestSurvivalDeedsAndTaskEvents(t *testing.T) {
+	path := os.Getenv("GAMEDATA_BASE")
+	if path == "" {
+		t.Skip("GAMEDATA_BASE not set")
+	}
+	regPath := filepath.Join(filepath.Dir(path), "s61", "region.bytes")
+	gs, err := loadRegions(regPath)
+	if err != nil {
+		t.Fatalf("loadRegions(%s): %v", regPath, err)
+	}
+	var reg8710 *mapRegion
+	for _, g := range gs {
+		if g.id == 8710 {
+			reg8710 = g
+		}
+	}
+	if reg8710 == nil {
+		t.Fatal("region 8710 missing from s61/region.bytes")
+	}
+	if !reg8710.deeds() {
+		t.Fatal("region 8710 deeds() = false, want true so OnTaskPlayerEnterRegion fires")
+	}
+	n := &npcSystem{
+		worlds: map[int32]*npcWorld{
+			61: {tid: 61, regions: []*regionState{{
+				g: reg8710, on: true,
+				inside: map[int64]bool{}, history: map[int64]bool{}, alone: map[int64][]*spawnArea{},
+			}}},
+		},
+	}
+	const role = int64(42)
+	// Enter s61 at the landing point inside region 8710.
+	n.regionTick(map[int64]npcAIPlayer{role: {world: 61, x: 43.5, y: 48.5, z: 18.5, level: 100}})
+	n.mu.Lock()
+	inAfterEnter := n.worlds[61].regions[0].inside[role]
+	n.mu.Unlock()
+	if !inAfterEnter {
+		t.Fatal("player inside s61 (43.5, 48.5, 18.5) was not attached to region 8710")
+	}
+	// Leave s61 -> detached from region 8710.
+	n.regionTick(map[int64]npcAIPlayer{role: {world: 4, x: -14, y: 14.4, z: -40, level: 100}})
+	n.mu.Lock()
+	inAfterLeave := n.worlds[61].regions[0].inside[role]
+	n.mu.Unlock()
+	if inAfterLeave {
+		t.Fatal("player leaving s61 was not detached from region 8710")
 	}
 }

@@ -1055,3 +1055,104 @@ func TestCrossFlag2SendDataAndIdentityReRemovesCrossAccount(t *testing.T) {
 		t.Fatalf("unexpected ChangeCSRe: %+v", ccs)
 	}
 }
+
+func TestCentralLeaveThenCloseDoesNotBlockCampLogin(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	cm := cross.ctrl.centralInstMgr()
+	camp := cross.ctrl.campInstMgr()
+	camp.setTestConfig(campBattleInstConfig{OpenAlways: true, PlayerLimit: 10, Ratio: 100, MinThreshold: 10})
+
+	roleID := int64(740001)
+	aid := []byte("uid_leave_then_camp")
+	const voidInstID uint32 = 1610612737
+	const campInstID uint32 = 1610612738
+
+	// 1. Player is in a cross team dungeon (type 0), leaves cleanly, then dungeon closes.
+	rt := centralRoleRoute{
+		PlatformType: PlatformTypeTeam,
+		TID:          4611,
+		LineID:       1,
+		InstID:       voidInstID,
+		SrcClusterID: 2,
+		LoginType:    loginTypeTeam,
+	}
+	cm.mu.Lock()
+	cm.byRole[roleID] = rt
+	cm.byInst[voidInstID] = &centralActiveMatch{
+		PlatformType: PlatformTypeTeam,
+		TID:          4611,
+		LineID:       1,
+		InstID:       voidInstID,
+		Roles:        map[int64]centralRoleRoute{roleID: rt},
+	}
+	cm.mu.Unlock()
+
+	if !cross.ctrl.centralHandleInstanceLeave(roleID, voidInstID) {
+		t.Fatal("centralHandleInstanceLeave returned false")
+	}
+	cross.ctrl.centralOnInstanceClosed(voidInstID)
+
+	cm.mu.RLock()
+	_, markedClosed := cm.closedRoles[roleID]
+	cm.mu.RUnlock()
+	if markedClosed {
+		t.Fatal("role that already left cleanly must not be added to centralInst.closedRoles on close")
+	}
+
+	// 2. Player enters camp war -> lookupCentralLoginRoute returns routeFound (loginTypeCamp).
+	camp.mu.Lock()
+	camp.lines[1] = map[uint32]*campInstInfo{
+		campInstID: {
+			Layer:  1,
+			LineID: 1,
+			InstID: campInstID,
+			Camp1:  map[int64]campRoleInfo{roleID: {Camp: 1, SrcCluster: 2}},
+			Camp2:  map[int64]campRoleInfo{},
+		},
+	}
+	camp.roleToInst[roleID] = campInstKey{LineID: 1, InstID: campInstID, ReservedAt: camp.now()}
+	camp.mu.Unlock()
+
+	// Even if a stale centralInst.closedRoles[roleID] entry existed, active camp route must win.
+	cm.mu.Lock()
+	cm.closedRoles[roleID] = cm.now()
+	cm.mu.Unlock()
+
+	gotRT, gotState := cross.ctrl.lookupCentralLoginRoute(roleID)
+	if gotState != routeFound || gotRT.LoginType != loginTypeCamp || gotRT.InstID != campInstID {
+		t.Fatalf("lookupCentralLoginRoute = (%+v, %v), want routeFound loginTypeCamp inst=%d", gotRT, gotState, campInstID)
+	}
+	cm.mu.RLock()
+	_, stillClosed := cm.closedRoles[roleID]
+	cm.mu.RUnlock()
+	if stillClosed {
+		t.Fatal("stale centralInst.closedRoles entry was not cleared when active camp route matched")
+	}
+
+	// 3. A failed non-switch PlayerLoginRe clears camp reservation immediately so retry is not rc=541.
+	cross.ctrl.roles.SetPending(&PendingLogin{
+		RoleID:    roleID,
+		AccountID: aid,
+		GateID:    1,
+		LineID:    1,
+		Flag:      1,
+	})
+	cross.ctrl.handlePlayerLoginRe(nil, 1, encodeMsgForTest(&uproto.PlayerLoginRe{
+		Result: 1,
+		Roleid: roleID,
+		GateID: 1,
+	}))
+	if cid := camp.getCampID(roleID); cid != 0 {
+		t.Fatalf("camp reservation remained after failed PlayerLoginRe: campID=%d", cid)
+	}
+	cross.ctrl.campInstHandleEnter(nil, &uproto.PlayerEnterCamp{
+		Roleid:    roleID,
+		Camp:      1,
+		ClusterID: 2,
+		Accountid: aid,
+		Level:     80,
+	})
+	if cid := camp.getCampID(roleID); cid != 1 {
+		t.Fatalf("re-entering camp after failed login did not assign camp 1, got %d", cid)
+	}
+}

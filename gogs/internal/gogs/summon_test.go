@@ -1,10 +1,14 @@
 package gogs
 
 import (
+	"encoding/binary"
+	"math/rand"
+	"os"
 	"sync"
 	"testing"
 	"time"
 
+	"samnet/internal/gamedata"
 	"samnet/internal/gsproto"
 	"samnet/internal/uproto"
 )
@@ -181,4 +185,140 @@ func waitLong(t *testing.T, d time.Duration, what string, cond func() bool) {
 		}
 	}
 	t.Fatalf("timeout waiting for %s", what)
+}
+
+func TestSummonInheritMaskEncodeAndHPUpdate(t *testing.T) {
+	raw := make([]byte, 1200)
+	w := &npcWorld{tid: 2, npcs: map[int64]*NPC{}, cells: map[cellKey][]*NPC{}}
+	n := &npcSystem{
+		worlds: map[int32]*npcWorld{2: w},
+		insts:  map[int32]*npcInstWorld{},
+		rnd:    rand.New(rand.NewSource(1)),
+	}
+	id := npcID(2, summonIndexBase+1)
+	o := &NPC{
+		ID: id, TID: 100, World: 2, Level: 10, MaxHP: 1000, Strong: 1,
+		cb: npcCombat{hp: 1000, raw: raw},
+		sm: &npcSummon{master: 42, killToMaster: true, attackable: true, inheritMask: 0x00080 | 0x00030},
+	}
+	w.npcs[id] = o
+
+	msg := n.regMsg(o).b
+	// Tail layout: master (8) + flags (1) + inheritMask (4) = 13 bytes.
+	if len(msg) < 13 {
+		t.Fatalf("regMsg too short: %d", len(msg))
+	}
+	tail := msg[len(msg)-13:]
+	if gotMaster := int64(binary.LittleEndian.Uint64(tail[0:8])); gotMaster != 42 {
+		t.Fatalf("master=%d, want 42", gotMaster)
+	}
+	if gotFlags := tail[8]; gotFlags != (1 | 16) {
+		t.Fatalf("flags=%d, want %d", gotFlags, 1|16)
+	}
+	if gotMask := binary.LittleEndian.Uint32(tail[9:13]); gotMask != 0xb0 {
+		t.Fatalf("inheritMask=0x%x, want 0xb0", gotMask)
+	}
+
+	// Without inheritMask: no bit 4 and no trailing uint32.
+	o.sm.inheritMask = 0
+	msgNoMask := n.regMsg(o).b
+	if len(msgNoMask) != len(msg)-4 {
+		t.Fatalf("regMsg without mask len=%d, want %d", len(msgNoMask), len(msg)-4)
+	}
+	if gotFlags := msgNoMask[len(msgNoMask)-1]; gotFlags != 1 {
+		t.Fatalf("flags without mask=%d, want 1", gotFlags)
+	}
+
+	// setHP updates both cb.hp and MaxHP when maxHP > 0 (inherited max_hp from skillhost).
+	n.setHP(id, 5000, 5000)
+	if o.cb.hp != 5000 || o.MaxHP != 5000 {
+		t.Fatalf("after setHP: hp=%d maxHP=%d, want 5000/5000", o.cb.hp, o.MaxHP)
+	}
+	if cur := n.curHP(o); cur != 5000 {
+		t.Fatalf("curHP=%d, want 5000", cur)
+	}
+}
+
+func TestVictimCreateMinorsNPCAndPlayer(t *testing.T) {
+	path := os.Getenv("GAMEDATA_BASE")
+	if path == "" {
+		t.Skip("GAMEDATA_BASE not set")
+	}
+	el, err := gamedata.LoadElements(path)
+	if err != nil {
+		t.Fatalf("LoadElements: %v", err)
+	}
+	w := &npcWorld{tid: 2, npcs: map[int64]*NPC{}, cells: map[cellKey][]*NPC{}}
+	n := &npcSystem{
+		elems:  el,
+		worlds: map[int32]*npcWorld{2: w},
+		insts:  map[int32]*npcInstWorld{},
+		tmpls:  map[uint32]npcTmpl{},
+		seen:   map[int64]map[int64]bool{},
+		rnd:    rand.New(rand.NewSource(7)),
+	}
+	s := New(DefaultConfig())
+	s.npcs = n
+
+	// Verify summonCfg parses inheritMask from offset 116 on a real record and find one that spawns.
+	var cfg summonCfg
+	var found bool
+	var withMask bool
+	dt := el.Schema.DataType("SUMMON_MONSTER_NPC_PACK_CONFIG")
+	for _, id := range el.IDs(dt) {
+		c, ok := n.summonCfg(id)
+		if !ok || c.num <= 0 || c.pack <= 0 {
+			continue
+		}
+		if r, err := el.Get(dt, id); err == nil && len(r.Raw) >= 120 {
+			wantMask := binary.LittleEndian.Uint32(r.Raw[116:])
+			if c.inheritMask != wantMask {
+				t.Fatalf("pack %d inheritMask=0x%x, want 0x%x", id, c.inheritMask, wantMask)
+			}
+			if wantMask != 0 {
+				withMask = true
+			}
+		}
+		if pr, err := el.GetByName("MONSTER_NPC_PACK_CONFIG", uint32(c.pack)); err == nil && len(pr.Raw) >= 76 {
+			// Pick a pack with guaranteed active_rate == 1 and valid monster id at slot 0.
+			mid := binary.LittleEndian.Uint32(pr.Raw[12:])
+			if mid > 0 && n.tmpl(mid, false).ok && !found {
+				if _, err := el.GetByName("MONSTER_CONFIG", mid); err == nil && n.summonMax(c.category) > 0 {
+					cfg = c
+					found = true
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no usable SUMMON_MONSTER_NPC_PACK_CONFIG found in data_base.bytes")
+	}
+	t.Logf("using pack %d (num=%d, inheritMask=0x%x, anyWithMask=%v)", cfg.id, cfg.num, cfg.inheritMask, withMask)
+
+	// NPC victim triggers VictimCreateMinors (0x99 with npc master, atPos=1, radius=3.0).
+	npcIDVal := npcID(2, 10)
+	victim := &NPC{ID: npcIDVal, TID: 1, World: 2, X: 100, Y: 10, Z: 100, Level: 20, MaxHP: 1000, Strong: 1}
+	w.npcs[npcIDVal] = victim
+	s.onSummon(&skillR{b: (&skillW{}).i64(npcIDVal).u32(uint32(cfg.id)).u8(1).f32(100).f32(10).f32(100).f32(3.0).b})
+	if got := s.Stats()["npc.summoned"]; got != 1 {
+		t.Fatalf("after NPC VictimCreateMinors: npc.summoned=%d, want 1", got)
+	}
+	if len(w.npcs) <= 1 {
+		t.Fatal("expected NPC VictimCreateMinors to spawn minion(s)")
+	}
+
+	// Player victim triggers VictimCreateMinors (0x99 with player master, atPos=1, radius=2.0).
+	p := &Player{RoleID: 9001, WorldTid: 2, Level: 50, X: 200, Y: 10, Z: 200, visible: map[int64]bool{}}
+	s.world.add(p)
+	s.onSummon(&skillR{b: (&skillW{}).i64(p.RoleID).u32(uint32(cfg.id)).u8(1).f32(200).f32(10).f32(200).f32(2.0).b})
+	n.mu.Lock()
+	sms := n.summonsOf(p.RoleID)
+	n.mu.Unlock()
+	if len(sms) == 0 {
+		t.Fatal("expected player VictimCreateMinors to spawn summon(s)")
+	}
+	if sms[0].sm.master != p.RoleID || sms[0].sm.inheritMask != cfg.inheritMask {
+		t.Fatalf("player summon mismatch: master=%d mask=0x%x, want master=%d mask=0x%x",
+			sms[0].sm.master, sms[0].sm.inheritMask, p.RoleID, cfg.inheritMask)
+	}
 }

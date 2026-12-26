@@ -73,6 +73,8 @@ enum TaskEv {
   TEV_NAMED = 23,         // u8 n, name of an OnTask... function, u32 a, b, c: what growthhost saw gs call
   TEV_ACTIVE = 25,        // u32 task: does the player have it (the answer is TACT_ACTIVE)
   TEV_MAIL = 22,          // u32 mail: PlayerImpl::DeliverMail (the answer is TACT_MAIL)
+  TEV_ENTER_REGION = 26,  // u32 region_id: OnTaskPlayerEnterRegion
+  TEV_LEAVE_REGION = 27,  // u32 region_id: OnTaskPlayerLeaveRegion
 };
 
 // Actions (skillhost -> gogs, in 0x90 {i64 role, u16 n, actions}).

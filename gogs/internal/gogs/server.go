@@ -374,6 +374,14 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 	}
 }
 
+const (
+	newbieWorldTid     int32   = 7
+	newbiePosX         float32 = 105.0
+	newbiePosY         float32 = 0.0022
+	newbiePosZ         float32 = -91.0
+	maxGeneralWorldTid int32   = 100
+)
+
 func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	re := &uproto.PlayerLoginRe{Roleid: m.Roleid, SrcLineID: s.cfg.LineID, UclientSid: m.UclientSid, GateID: m.GateID, Flag: m.Flag}
 	if s.world.Get(m.Roleid) != nil {
@@ -413,8 +421,21 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 			p.WorldTid, p.X, p.Y, p.Z, from = d.WorldTid, d.Posx, d.Posy, d.Posz, "db, instance gone"
 		}
 	}
-	if p.WorldTid == 0 {
-		p.WorldTid, p.X, p.Y, p.Z = s.cfg.DefaultWorld, s.cfg.DefaultX, s.cfg.DefaultY, s.cfg.DefaultZ
+	if from != "instance" {
+		if p.WorldTid > maxGeneralWorldTid && (s.trans == nil || s.trans.types[p.WorldTid] != worldTypeGeneral) {
+			if s.trans == nil || s.trans.types[newbieWorldTid] == worldTypeGeneral {
+				p.WorldTid, p.X, p.Y, p.Z = newbieWorldTid, newbiePosX, newbiePosY, newbiePosZ
+			} else {
+				p.WorldTid, p.X, p.Y, p.Z = s.cfg.DefaultWorld, s.cfg.DefaultX, s.cfg.DefaultY, s.cfg.DefaultZ
+			}
+			from += ", newbie fallback"
+		} else if p.WorldTid == 0 {
+			if s.trans != nil && s.trans.types[s.cfg.DefaultWorld] != worldTypeGeneral && s.trans.types[newbieWorldTid] == worldTypeGeneral {
+				p.WorldTid, p.X, p.Y, p.Z = newbieWorldTid, newbiePosX, newbiePosY, newbiePosZ
+			} else {
+				p.WorldTid, p.X, p.Y, p.Z = s.cfg.DefaultWorld, s.cfg.DefaultX, s.cfg.DefaultY, s.cfg.DefaultZ
+			}
+		}
 	}
 	if p.Y == 0 { // npc.go: no height given, stand on the terrain
 		if y, ok := s.npcs.groundY(p.WorldTid, p.X, p.Z); ok {

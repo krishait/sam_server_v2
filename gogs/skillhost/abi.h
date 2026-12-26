@@ -202,6 +202,7 @@ class ObjectInterface {
   float GetCampBlueFruitRatio();
   // host.cpp: summons (gs ObjectInterface::CreateMinors: SUMMON_MONSTER_NPC_PACK_CONFIG id)
   void CreateMinors(unsigned int pack, std::vector<long>* out, bool atPos, const Vector3& pos, float height, float a);
+  void VictimCreateMinors(const minor_param_t& p);
   // subobj.cpp: SubObjects (gs ObjectInterface::CreateSubObject / SendTriggerSubobject / TriggerRemoteCtrlSubObject)
   bool CreateSubObject(int tid, const Vector3& pos, const Vector3& dir, float speed, const AttackMSG& atkMsg, int flag, int delayMs, int hitBackTid, const XID& target, float scale);
   void SendTriggerSubobject(long subobjId, unsigned short performId, unsigned short performTimeMs, const Vector3& pos, long targetId);

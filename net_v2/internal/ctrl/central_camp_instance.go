@@ -387,6 +387,11 @@ func (s *Server) campInstHandleEnter(p *PeerConn, msg *uproto.PlayerEnterCamp) {
 	m.mu.Unlock()
 
 	if pickedInst != 0 {
+		if s.centralInst != nil {
+			s.centralInst.mu.Lock()
+			delete(s.centralInst.closedRoles, msg.Roleid)
+			s.centralInst.mu.Unlock()
+		}
 		log.Printf("ctrl[central-camp] assign existing role=%d camp=%d fv=%d -> line=%d inst=%d",
 			msg.Roleid, msg.Camp, msg.FightValue, pickedLine, pickedInst)
 		sendRe(0)
@@ -458,6 +463,11 @@ func (s *Server) campInstCreate(clusterID int32, msg uproto.PlayerEnterCamp, sen
 	m.roleToInst[msg.Roleid] = campInstKey{LineID: lineID, InstID: res.InstanceID, ReservedAt: m.now()}
 	delete(m.closedRoles, msg.Roleid)
 	m.mu.Unlock()
+	if s.centralInst != nil {
+		s.centralInst.mu.Lock()
+		delete(s.centralInst.closedRoles, msg.Roleid)
+		s.centralInst.mu.Unlock()
+	}
 
 	log.Printf("ctrl[central-camp] created role=%d camp=%d fv=%d level=%d -> line=%d inst=%d",
 		msg.Roleid, msg.Camp, msg.FightValue, msg.Level, lineID, res.InstanceID)

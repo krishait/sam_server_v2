@@ -178,9 +178,10 @@ func (r *regionReader) events(ver int32, g *mapRegion) []regionEvent {
 	return out
 }
 
-// deeds: the region does something on the server.
+// deeds: the region does something on the server (including event regions that
+// notify libtask via OnTaskPlayerEnterRegion / OnTaskPlayerLeaveRegion).
 func (g *mapRegion) deeds() bool {
-	return len(g.enter)+len(g.leave) > 0 || g.kind == regionWar || g.kind == regionBanquet || g.kind == regionCamp
+	return g.event
 }
 
 // loadRegions reads the event regions of a map and the ones that go on and off.
@@ -413,8 +414,43 @@ func (r *regionState) mayEnter(role int64) bool {
 	return q[6] <= 0 || len(r.inside) < int(q[6])
 }
 
+// regionSyncTask delivers OnTaskPlayerEnterRegion for any event regions the
+// player is already standing inside when quests finish loading.
+func (s *Server) regionSyncTask(p *Player) {
+	if s.npcs == nil || p == nil {
+		return
+	}
+	s.npcs.mu.Lock()
+	inMap := s.npcs.regionIn != nil
+	if inMap {
+		_, inMap = s.npcs.regionIn[p.RoleID]
+	}
+	s.npcs.mu.Unlock()
+	if !inMap {
+		s.regionBeat()
+		s.npcFlush()
+		return
+	}
+	s.npcs.mu.Lock()
+	var ids []int32
+	for _, w := range s.npcs.worlds {
+		for _, r := range w.regions {
+			if r.g.event && r.inside[p.RoleID] {
+				ids = append(ids, r.g.id)
+			}
+		}
+	}
+	s.npcs.mu.Unlock()
+	for _, id := range ids {
+		s.taskRegion(p, id, true)
+	}
+}
+
 // regionBeat is PlayerEventRegion for all players, once a second.
 func (s *Server) regionBeat() {
+	if s.npcs == nil {
+		return
+	}
 	people := s.aiPeople()
 	for role, world := range s.npcs.moved(people) {
 		if p := s.world.Get(role); p != nil {
@@ -498,6 +534,15 @@ func (n *npcSystem) regionTick(people map[int64]npcAIPlayer) map[int64][]int32 {
 				n.regionEvents(w, role, r.g.leave)
 				n.aloneEnd(w, r, role)
 				n.warLeave(r, role)
+				if r.g.event {
+					id := r.g.id
+					role := role
+					n.act(func(s *Server) {
+						if p := s.world.Get(role); p != nil {
+							s.taskRegion(p, id, false)
+						}
+					})
+				}
 			}
 			for _, role := range came {
 				r.inside[role], r.history[role] = true, true
@@ -505,6 +550,15 @@ func (n *npcSystem) regionTick(people map[int64]npcAIPlayer) map[int64][]int32 {
 				n.regionEvents(w, role, r.g.enter)
 				n.aloneBegin(w, r, role)
 				n.warEnter(w, r, role, people[role])
+				if r.g.event {
+					id := r.g.id
+					role := role
+					n.act(func(s *Server) {
+						if p := s.world.Get(role); p != nil {
+							s.taskRegion(p, id, true)
+						}
+					})
+				}
 			}
 		}
 	}

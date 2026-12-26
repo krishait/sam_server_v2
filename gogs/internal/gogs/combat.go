@@ -750,7 +750,7 @@ func (s *Server) onHP(id int64) {
 		return
 	}
 	if isNPCID(id) {
-		s.npcs.setHP(id, a.hp)
+		s.npcs.setHP(id, a.hp, a.maxHP)
 		for _, role := range c.watchersOf(id) {
 			if p := s.world.Get(role); p != nil {
 				s.sendCmd(p, "npc_info_00", map[string]any{"idNPC": id, "hp": a.hp, "maxHp": a.maxHP})

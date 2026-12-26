@@ -51,6 +51,8 @@ const (
 	tevCheckAward   = 8
 	tevGiveUp       = 9
 	tevManualTrig   = 10
+	tevEnterRegion  = 26
+	tevLeaveRegion  = 27
 
 	tactGiveItem  = 1
 	tactTakeItem  = 2
@@ -253,6 +255,18 @@ func (s *Server) taskEventNPC(p *Player, ev uint8, args []byte, npc int64, npcTi
 	s.taskSnap(p, w, npc, npcTid, npcWorld, nx, ny, nz)
 	w.u8(ev).u32(uint32(len(args))).raw(args)
 	s.combat.link.send(0x11, w)
+}
+
+// taskRegion sends OnTaskPlayerEnterRegion / OnTaskPlayerLeaveRegion.
+func (s *Server) taskRegion(p *Player, regionID int32, enter bool) {
+	if p == nil || regionID <= 0 {
+		return
+	}
+	ev := uint8(tevLeaveRegion)
+	if enter {
+		ev = tevEnterRegion
+	}
+	s.taskEvent(p, ev, (&skillW{}).u32(uint32(regionID)).b)
 }
 
 // taskGotItem: OnTaskGetItem after a pick-up.
@@ -460,6 +474,7 @@ func (s *Server) onTaskLoaded(r *skillR) {
 		s.count("task.loaded")
 		if first {
 			s.taskEvent(p, tevEnterWorld, nil)
+			s.regionSyncTask(p)
 		}
 	}
 }
@@ -802,5 +817,9 @@ func (s *Server) taskTransport(p *Player, world int32, x, y, z float32, dir uint
 		s.npcs.forget(p.RoleID)
 	}
 	s.refreshNPCs(p)
+	if old.WorldTid != world {
+		s.regionBeat()
+		s.npcFlush()
+	}
 	s.count("task.transport")
 }

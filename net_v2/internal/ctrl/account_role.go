@@ -1223,6 +1223,7 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 		rt, state := s.lookupCentralLoginRoute(msg.Roleid)
 		switch state {
 		case routeClosed:
+			s.campInstDecRole(msg.Roleid)
 			_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
 				Result:     28,
 				Roleid:     msg.Roleid,
@@ -1262,6 +1263,9 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 	msg.LineID = lineID
 	if !s.lines.SendProtoToLine(lineID, uproto.TypePlayerLogin, &msg) {
 		s.roles.PopPending(msg.Roleid)
+		if s.cfg.CentralCS && msg.LoginType == loginTypeCamp {
+			s.campInstDecRole(msg.Roleid)
+		}
 		_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
 			Result:     -1,
 			Roleid:     msg.Roleid,
@@ -1393,6 +1397,9 @@ func (s *Server) handlePlayerLoginRe(_ *PeerConn, lineID int32, body []byte) {
 	if msg.Result != 0 {
 		log.Printf("ctrl[login] PlayerLoginRe failed role=%d result=%d line=%d switch=%v",
 			msg.Roleid, msg.Result, useLine, hasPend && pend.IsSwitch)
+		if s.cfg.CentralCS && (!hasPend || !pend.IsSwitch) {
+			s.campInstDecRole(msg.Roleid)
+		}
 	}
 
 	if hasPend && pend.IsSwitch {
@@ -1438,6 +1445,10 @@ func (s *Server) handlePlayerLoginRe(_ *PeerConn, lineID int32, body []byte) {
 		if c, ok := s.roles.GetCached(msg.Roleid); ok {
 			name = bytes.Clone(c.Info.Name)
 		}
+		var centralTeamID int64
+		if hasPend && pend != nil {
+			centralTeamID = pend.CentralTeamID
+		}
 		s.roles.SetOnline(&OnlineRole{
 			RoleID:        msg.Roleid,
 			AccountID:     aid,
@@ -1451,7 +1462,7 @@ func (s *Server) handlePlayerLoginRe(_ *PeerConn, lineID int32, body []byte) {
 			VipLevel:      msg.VipLevel,
 			Gender:        msg.Gender,
 			Prof:          msg.Prof,
-			CentralTeamID: pend.CentralTeamID,
+			CentralTeamID: centralTeamID,
 		})
 		s.acct.AttachRole(aid, gateSID, msg.UclientSid, msg.Roleid)
 		if sess := s.acct.Get(aid); sess != nil {

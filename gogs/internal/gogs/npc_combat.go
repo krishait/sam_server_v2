@@ -135,11 +135,14 @@ func (n *npcSystem) dropRegistered() {
 	}
 }
 
-func (n *npcSystem) setHP(id int64, hp int32) {
+func (n *npcSystem) setHP(id int64, hp, maxHP int32) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if _, o := n.find(id); o != nil && !o.cb.dead {
 		o.cb.hp = hp
+		if maxHP > 0 {
+			o.MaxHP = maxHP
+		}
 	}
 }
 
@@ -277,7 +280,14 @@ func (n *npcSystem) regMsg(o *NPC) *skillW {
 	if o.owner != 0 { // exclusive.go: bit 2, the first field is the only player it fights
 		w.i64(o.owner).u8(uint8(b2i(o.noHit))<<1 | 4)
 	} else if o.sm != nil {
-		w.i64(o.sm.master).u8(uint8(b2i(o.sm.killToMaster) | b2i(!o.sm.attackable)<<1))
+		fl := uint8(b2i(o.sm.killToMaster) | b2i(!o.sm.attackable)<<1)
+		if o.sm.inheritMask != 0 {
+			fl |= 16
+		}
+		w.i64(o.sm.master).u8(fl)
+		if o.sm.inheritMask != 0 {
+			w.u32(o.sm.inheritMask)
+		}
 	} else if c := o.call; c != nil && c.mode != 0 { // questunit.go: bit 3, only the caller's side fights it
 		w.i64(c.role).u8(uint8(b2i(o.noHit))<<1 | 8).u8(uint8(c.mode)).i64(c.team).i64(c.league)
 	} else if o.noHit { // npc_faction.go

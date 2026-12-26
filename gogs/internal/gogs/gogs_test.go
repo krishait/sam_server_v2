@@ -242,3 +242,71 @@ func TestGoLineEndToEnd(t *testing.T) {
 	})
 	t.Logf("stats: %v", line.Stats())
 }
+
+// TestHandleLoginNewbieWorld899Fallback verifies that newly created roles whose
+// template DB record uses world 899 are redirected to world 7 (105, 0.0022, -91)
+// like C++ gs do_login, while active instance logins (world >= 30000) are not.
+func TestHandleLoginNewbieWorld899Fallback(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const roleID = int64(65541)
+	seedRole(t, st, "newbie899", roleID, "Newbie", 899, -77.8, -7.6)
+
+	line, enter := startTestLine(t, st, func(cfg *Config) {
+		cfg.DefaultWorld = 1
+	})
+	b, s1 := enter("newbie899", roleID)
+	defer b.Close()
+	waitFor(t, "newbie self_info", func() bool { return s1.Snapshot().Self.Known })
+	sn := s1.Snapshot()
+	if sn.Self.X != newbiePosX || sn.Self.Z != newbiePosZ {
+		t.Fatalf("newbie login pos=(%v,%v), want (%v,%v)", sn.Self.X, sn.Self.Z, newbiePosX, newbiePosZ)
+	}
+	p := line.World().Get(roleID)
+	if p == nil || p.WorldTid != newbieWorldTid || p.Y != newbiePosY {
+		t.Fatalf("newbie server state=%+v, want world=%d y=%v", p, newbieWorldTid, newbiePosY)
+	}
+	if line.World().Get(roleID) != nil {
+		// Also verify instLogin path (from == "instance") preserves world >= 30000.
+		if line.npcs == nil {
+			line.npcs = &npcSystem{
+				worlds: map[int32]*npcWorld{},
+				insts:  map[int32]*npcInstWorld{},
+			}
+		}
+		instKey := int32(instKeyBase + 5)
+		stInst := line.instSt()
+		stInst.mu.Lock()
+		inst := &instWorld{
+			id:      instIDBase + 77,
+			key:     instKey,
+			t:       &instTempl{id: 1, mapTid: 109},
+			status:  instStatusOpen,
+			entered: map[int64]bool{},
+			pending: map[int64]place{roleID: {world: 7, x: 105, y: 0.0022, z: -91}},
+			players: map[int64]*instPlayer{},
+			dying:   map[int64]int{},
+			damage:  map[int64]int64{},
+			orig:    map[int64]bool{roleID: true},
+			left:    map[int64]bool{},
+			last:    map[int64]place{},
+			stop:    make(chan struct{}),
+		}
+		stInst.byID[inst.id] = inst
+		stInst.byKey[instKey] = inst
+		stInst.mu.Unlock()
+		line.handleLogin(&uproto.PlayerLogin{
+			Roleid:    roleID,
+			LoginType: instLoginType,
+			WorldTid:  int32(inst.id),
+			GateID:    1,
+		})
+		if p2 := line.World().Get(roleID); p2 == nil || p2.WorldTid != instKey {
+			t.Fatalf("instance login was redirected: got %+v, want world=%d", p2, instKey)
+		}
+		line.instClose(inst)
+	}
+}

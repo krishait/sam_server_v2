@@ -16,7 +16,7 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 |---|---|---|---|---|---|
 | **Network Stack (`db`, `query`, `ctrl`, `gate`)** | `net_v2/` | `██████████` | ~98% | Production-ready / Testing | Full SQLite DB, auction `query`, multi-gate, `ctrl` + `centralcs` cross-server, couple/home/blood/arena/chaos/platform-home/top-schedule managers, cross-server reconnect fixes, player mail & auction fixes, web admin, IWEB, `gsbot` & `e2etest` |
 | **SDK Services (`billing`, `logd`, `hestia`)** | `sdk_v2/` | `██████████` | ~98% | Done / Testing | Drop-in Go replacements with web status UI, `funcswitch.xml`, and site event push |
-| **Go Game Line (`gogs` + `skillhost` + `growthhost`)** | `gogs/` | `██████████` | ~97% | Feature-complete / Testing | Full gameplay systems implemented (combat, PvP, quests, NPC trade, progression, dungeons, cross-server modes, couples, homes, top titles); live client testing remains |
+| **Go Game Line (`gogs` + `skillhost` + `growthhost`)** | `gogs/` | `██████████` | ~98% | Feature-complete / Testing | Full gameplay systems & edge cases implemented (combat, PvP, quests, NPC trade, summons, progression, dungeons, cross-server modes, couples, homes, top titles); live client testing remains |
 | **Release, Control & Testing** | `gogs_server/` | `██████████` | ~97% | Done | Multi-line (`server1` + `cross` on `gogs` + `SDK`) layout, `servman.sh` (`check` / `test`), live `e2etest`, `build_release.ps1` |
 
 ---
@@ -40,9 +40,9 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 | Gameplay System | Progress | % | Status | Where |
 |---|---|---|---|---|
 | **Core, Entry, AOI, Line Switch & Cross-Server** | `██████████` | ~97% | Done | `server.go`, `entry.go`, `world.go`, `changeline.go`, `transport.go`, `cross` |
-| **Player Models, Gear, Transformations & Summons** | `██████████` | ~95% | Done | `appear.go`, `shape.go`, `summon.go` (`skinId`, `equipCRC`, mutant/transform, `CreateMinors`, `SubObject` lifecycle) |
+| **Player Models, Gear, Transformations & Summons** | `██████████` | ~98% | Done | `appear.go`, `shape.go`, `summon.go` (`skinId`, `equipCRC`, mutant/transform, `CreateMinors`, `VictimCreateMinors`, `summon_prop_inherit_mask`, `SubObject` lifecycle) |
 | **NPC, Exclusive, Heightmap, NavMesh & Bezier Paths** | `█████████░` | ~92% | Working | `npc.go`, `npc_path.go`, `npc_move.go`, `world_terrain.cpp` (spawners 0, 1 & 2, heightmap, detour navmesh, ground trace, `bezier.bytes` paths) |
-| **Combat, Skills, Blood Runes, PvP & Duels** | `██████████` | ~95% | Done | `combat.go`, `learn.go`, `sneak.go`, `skillhost/` (`libskill.so` casts, blood runes, PvP/PK/duels, skill learning, invisibility/float, stop_charge, death/resurrect) |
+| **Combat, Skills, Blood Runes, PvP & Duels** | `██████████` | ~97% | Done | `combat.go`, `learn.go`, `sneak.go`, `skillhost/` (`libskill.so` casts, blood runes, PvP/PK/duels, skill learning, invisibility/float, `stop_charge`, `SkillMove`/`KnockBack` terrain trace, death/resurrect) |
 | **Buffs, Zone Buffs & Seals** | `██████████` | ~95% | Done | `buff.go`, `skillhost/buffs.cpp` (timed buffs/seals, zone buffs, saved on logout, quest & instance buffs) |
 | **Monster AI, Lua Policies, Waves & World Bosses** | `██████████` | ~95% | Working | `npc_ai.go`, `npc_policy.go`, `npc_luatab.go`, `mobscript.go`, `spawner.go` (melee, aggro, evade invulnerability, help, Lua triggers, negative `common_strategy` scripts, scheduled world bosses & timed controllers) |
 | **Inventory, Equipment Swap, Stats & `use_item`** | `██████████` | ~96% | Done | `inventory.go`, `equip.go`, `useitem.go`, `npc_trade.go`, `skillhost/items.cpp` (bags, slot unlock, expiry sweep, `use_item` `TASKDICE_ESSENCE`, `NeedInit` generation, `item_to_money`, NPC purchase & buyback) |
@@ -64,10 +64,6 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 ### Good First Tasks
 
 - [ ] **Minor `CommonCommand` / debug command gaps (`net_v2/internal/ctrl/`):** See [CTRL_CC_GAPS.en.md](net_v2/docs/CTRL_CC_GAPS.en.md) for unsupported `debug` tid opcodes and `home` / `camp` debug helpers.
-
-### `gogs` Remaining Gameplay Polish
-
-- [ ] **Summon, transform & skill movement edge cases (`gogs/internal/gogs/summon.go`, `shape.go`, `skillhost/`):** `summon_prop_inherit_mask`, `VictimCreateMinors`, collection transformations (`MutantSet`), terrain trace check for `SkillMove`/`KnockBack`, and `contestforbid.txt` in 1v1 ladder (file missing in data).
 
 ### Live Testing & Migration
 

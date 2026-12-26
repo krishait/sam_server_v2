@@ -158,6 +158,7 @@ type npcInstWorld struct {
 
 	ladder bool // ladder.go: the place of the opponent
 	battle bool // battle.go: rebornTid marks the place of the other side
+	chaos  bool // chaos.go: every roleBornPlace marker is an entry point
 	blood  bool // blood.go: also when it is a revival place
 	camp   bool // camp.go: as battle, other markers
 	home   bool // home_world.go: any born place is the way in

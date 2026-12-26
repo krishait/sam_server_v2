@@ -251,6 +251,8 @@ void OnTaskVipLevelUp(TaskInterface*);
 void OnTaskStageVar(TaskInterface*, ETaskVarType);  // 0: scene data
 void OnTaskConsumeBindCash(TaskInterface*, unsigned);
 void OnTaskLearnSkill(TaskInterface*, unsigned, unsigned);
+void OnTaskPlayerEnterRegion(TaskInterface*, unsigned);
+void OnTaskPlayerLeaveRegion(TaskInterface*, unsigned);
 namespace TaskLogic {
 enum EEventType : int {};
 struct TaskEntryEvent {
@@ -1557,6 +1559,12 @@ void tasks_event(int64_t role, const TaskSnap& snap, int ev, const unsigned char
     }
     case TEV_VIP_UP:
       OnTaskVipLevelUp(t);
+      break;
+    case TEV_ENTER_REGION:
+      OnTaskPlayerEnterRegion(t, arg<uint32_t>(a, n));
+      break;
+    case TEV_LEAVE_REGION:
+      OnTaskPlayerLeaveRegion(t, arg<uint32_t>(a, n));
       break;
     case TEV_USE_ITEM: {
       // gs TaskDiceItem::IsItemCanUse + OnUse (the cooldown and the random

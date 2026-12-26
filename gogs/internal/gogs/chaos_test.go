@@ -1,7 +1,9 @@
 package gogs
 
 import (
+	"math/rand"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -233,5 +235,66 @@ func TestChaosZoneHurts(t *testing.T) {
 		s.regionBeat()
 		s.npcFlush()
 		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// TestChaosWar10807Entries verifies that Chaos War tid=10807 (whose bornTid=10806
+// differs from the 7266 markers in c60/objgen.bytes) still records all 40 entry points.
+func TestChaosWar10807Entries(t *testing.T) {
+	path := os.Getenv("GAMEDATA_BASE")
+	if path == "" {
+		t.Skip("GAMEDATA_BASE not set")
+	}
+	dataRoot := filepath.Dir(path)
+	c60Obj := filepath.Join(dataRoot, "c60", "objgen.bytes")
+	if _, err := os.Stat(c60Obj); err != nil {
+		t.Skipf("no c60/objgen.bytes at %s", c60Obj)
+	}
+	e, err := gamedata.LoadElements(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(DefaultConfig())
+	s.npcs = &npcSystem{
+		root:     dataRoot,
+		paths:    map[int32]string{160: "c60/"},
+		objName:  "objgen.bytes",
+		hmName:   "heightmap.bytes",
+		elems:    e,
+		disabled: map[int32]bool{},
+		tmpls:    map[uint32]npcTmpl{},
+		worlds:   map[int32]*npcWorld{},
+		insts:    map[int32]*npcInstWorld{},
+		seen:     map[int64]map[int64]bool{},
+		quests:   map[int64]map[int32]uint8{},
+		rnd:      rand.New(rand.NewSource(1)),
+		changed:  map[int32]bool{},
+	}
+	templ := s.instTemplOf(10807)
+	cfg := s.chaosCfgOf(templ)
+	if templ == nil || cfg == nil {
+		t.Fatalf("missing chaos template/config for 10807: templ=%v cfg=%v", templ, cfg)
+	}
+	f := newBattleField(&battleCfg{id: templ.id, prepare: templ.prepare}, int(templ.maxTeam), [2][]uproto.InstanceRoleInfo{{{Roleid: 1, Level: 100}}})
+	f.chaos = cfg
+	inst := s.instMake(templ, 0, 1, 100, 0, nil, func(inst *instWorld) { inst.battle = f })
+	if inst == nil {
+		t.Fatal("instMake returned nil")
+	}
+	defer s.instClose(inst)
+	s.npcs.mu.Lock()
+	iw := s.npcs.insts[inst.key]
+	hasEntry := iw != nil && iw.hasEntry
+	nEntries := 0
+	if iw != nil {
+		nEntries = len(iw.entries)
+	}
+	s.npcs.mu.Unlock()
+	if !hasEntry || nEntries != 40 {
+		t.Fatalf("chaos 10807 entries: hasEntry=%v count=%d, want true and 40", hasEntry, nEntries)
+	}
+	x, y, z, _, ok := s.chaosEntry(inst, 0)
+	if !ok || (x == 0 && y == 0 && z == 0) {
+		t.Fatalf("chaosEntry returned (%v, %v, %v, ok=%v), want non-zero entry", x, y, z, ok)
 	}
 }
