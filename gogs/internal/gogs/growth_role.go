@@ -1043,7 +1043,7 @@ var growRefreshIDs = map[uint16]bool{s2cFightValue: true, s2cBroadFightValue: tr
 
 // growCommands: client commands run by growthhost; the value: extra flags.
 var growCommands = map[string]uint32{
-	"compose_equip": 0, "decompose_equip": 0, "reinforce": 0, "merge_equip": 0, "gem_inlay": 0, "gem_remove": 0, "gem_compose": 0, "gem_convert": 0, "refine_equip": 0, "bind_item": 0, "upgrade_equip": 0, "casting_equip": growKeep, "confirm_casting_equip": growLive, "equipsoul_inlay": 0, "equipsoul_remove": 0, "equipsoul_reinforce": 0, "equipsoul_decompose": 0, "equip_train": 0, "equip_advance": 0, "item_to_money": 0,
+	"compose_equip": 0, "decompose_equip": 0, "reinforce": 0, "merge_equip": 0, "gem_inlay": 0, "gem_remove": 0, "gem_compose": 0, "gem_convert": 0, "refine_equip": 0, "bind_item": 0, "upgrade_equip": 0, "casting_equip": growKeep, "confirm_casting_equip": growLive, "equipsoul_inlay": 0, "equipsoul_remove": 0, "equipsoul_reinforce": 0, "equipsoul_decompose": 0, "equip_train": 0, "equip_advance": 0,
 	"mount_unlock": 0, "mount_train": 0, "mount_upgrade": 0, "mount_time_limet_active": 0, "mount_equip_op": 0, "mount_unload_equip": 0, "mount_equip_empower": 0, "mount_equip_upgrade": 0, "mount_equip_slot_cultivate": 0,
 	"wing_unlock": 0, "wing_train": 0, "wing_upgrade": 0, "player_wing": 0, "wing_time_limit_active": 0, "wing_quench": growKeep, "confirm_wing_quench": growLive,
 	"horcrux_unlock": 0, "horcrux_train": 0, "horcrux_upgrade": 0, "player_horcrux": 0, "soul_lattice_unlock": 0, "soul_lattice_upgrade": 0, "soul_lattice_baptize": 0,

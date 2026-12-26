@@ -16,7 +16,7 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 |---|---|---|---|---|---|
 | **Network Stack (`db`, `query`, `ctrl`, `gate`)** | `net_v2/` | `██████████` | ~98% | Production-ready / Testing | Full SQLite DB, auction `query`, multi-gate, `ctrl` + `centralcs` cross-server, couple/home/blood/arena/chaos/platform-home/top-schedule managers, cross-server reconnect fixes, player mail & auction fixes, web admin, IWEB, `gsbot` & `e2etest` |
 | **SDK Services (`billing`, `logd`, `hestia`)** | `sdk_v2/` | `██████████` | ~98% | Done / Testing | Drop-in Go replacements with web status UI, `funcswitch.xml`, and site event push |
-| **Go Game Line (`gogs` + `skillhost` + `growthhost`)** | `gogs/` | `██████████` | ~96% | Feature-complete / Testing | Full gameplay systems implemented (combat, PvP, quests, progression, dungeons, cross-server modes, couples, homes, top titles); NPC trade & live client testing remain |
+| **Go Game Line (`gogs` + `skillhost` + `growthhost`)** | `gogs/` | `██████████` | ~97% | Feature-complete / Testing | Full gameplay systems implemented (combat, PvP, quests, NPC trade, progression, dungeons, cross-server modes, couples, homes, top titles); live client testing remains |
 | **Release, Control & Testing** | `gogs_server/` | `██████████` | ~96% | Done | Multi-line (`server1` + `cross` + `SDK`) layout, `servman.sh` (`check` / `test`), live `e2etest`, `build_release.ps1` |
 
 ---
@@ -45,7 +45,7 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 | **Combat, Skills, Blood Runes, PvP & Duels** | `██████████` | ~95% | Done | `combat.go`, `learn.go`, `sneak.go`, `skillhost/` (`libskill.so` casts, blood runes, PvP/PK/duels, skill learning, invisibility/float, stop_charge, death/resurrect) |
 | **Buffs, Zone Buffs & Seals** | `██████████` | ~95% | Done | `buff.go`, `skillhost/buffs.cpp` (timed buffs/seals, zone buffs, saved on logout, quest & instance buffs) |
 | **Monster AI, Lua Policies, Waves & World Bosses** | `██████████` | ~95% | Working | `npc_ai.go`, `npc_policy.go`, `npc_luatab.go`, `mobscript.go`, `spawner.go` (melee, aggro, evade invulnerability, help, Lua triggers, negative `common_strategy` scripts, scheduled world bosses & timed controllers) |
-| **Inventory, Equipment Swap, Stats & `use_item`** | `█████████░` | ~90% | Working | `inventory.go`, `equip.go`, `useitem.go`, `skillhost/items.cpp` (bags, slot unlock, expiry sweep, `use_item` `TASKDICE_ESSENCE`, `NeedInit` generation; missing NPC buy/sell/buyback) |
+| **Inventory, Equipment Swap, Stats & `use_item`** | `██████████` | ~96% | Done | `inventory.go`, `equip.go`, `useitem.go`, `npc_trade.go`, `skillhost/items.cpp` (bags, slot unlock, expiry sweep, `use_item` `TASKDICE_ESSENCE`, `NeedInit` generation, `item_to_money`, NPC purchase & buyback) |
 | **EXP, Stage Bonus, Level-Up & Monster Drops** | `██████████` | ~95% | Done | `reward.go`, `skillhost/reward.cpp` (solo & team EXP/drops, stage exp bonus, auto-pickup, rare uncollected drop mail 5107) |
 | **Quests (`libtask.so`), Companions, Flights, Mines & Zones** | `██████████` | ~95% | Done | `task.go`, `npc_service.go`, `skillhost/tasks.cpp` (stages 1–4, team quests, companions, flights, quest buffs & mails, mines, world zones) |
 | **Crystals, VIP, Shops, Mail, Auction, Red Packets & Social** | `██████████` | ~96% | Done | `cash.go`, `shop.go`, `mail.go`, `auction.go` (exchange, fast/random stores, midas, VIP titles & gifts, `mail_op` 58, expired mount/wing & charge mails, `auction_op` 60, red packets, social, `logd` logs) |
@@ -67,7 +67,6 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 
 ### `gogs` Remaining Gameplay Polish
 
-- [ ] **NPC trade (`gogs/internal/gogs/inventory.go`, `useitem.go`):** NPC buy/sell/buyback (note: `use_item` in this `gs` only applies to `TASKDICE_ESSENCE`; item expiry sweep is implemented).
 - [ ] **Summon, transform & skill movement edge cases (`gogs/internal/gogs/summon.go`, `shape.go`, `skillhost/`):** `summon_prop_inherit_mask`, `VictimCreateMinors`, collection transformations (`MutantSet`), terrain trace check for `SkillMove`/`KnockBack`, and `contestforbid.txt` in 1v1 ladder (file missing in data).
 
 ### Live Testing & Migration

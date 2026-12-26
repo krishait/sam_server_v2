@@ -19,7 +19,9 @@ package gogs
 //     libtask checks the quest's own conditions. Most quests are taken and
 //     handed in through task_notify (task.go: ManualTrig, AutoDelv,
 //     CheckAwardDirect).
-//   - Other service types (shops, teleports, ...) are not on this line yet:
+//   - NPC trade services 2 (purchase) and 3 (buy_back) are in npc_trade.go;
+//     legacy vendor service 1 has no data in data_base.bytes and is refused.
+//     Other service types (teleports, ...) are not on this line yet:
 //     counted and ignored. service_get_content (6) likewise.
 
 import (
@@ -127,6 +129,13 @@ func (s *Server) serviceServe(p *Player, typ int32, content []byte) {
 		return
 	}
 	switch typ {
+	case serviceVendor:
+		s.errorMessage(p, errServiceRefused)
+		s.count("service.vendor_refused")
+	case servicePurchase:
+		s.servicePurchase(p, content)
+	case serviceBuyBack:
+		s.serviceBuyBack(p, content)
 	case serviceTaskOut:
 		if len(content) != 13 || content[0] != 0 { // flag 1: storage quests, not here
 			s.errorMessage(p, errServiceRefused)

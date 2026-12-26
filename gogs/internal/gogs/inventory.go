@@ -48,7 +48,8 @@ import (
 //     mall, max count = pile limit, guid, proc, expire, client size, content.
 //
 // Not done yet: equipping (swap between a backpack and the equipment, it
-// changes properties), using items, gaining items, selling, expiry.
+// changes properties), using items, gaining items. Selling and NPC trade are
+// in npc_trade.go; expiry sweep is in expireItems below.
 
 const (
 	invNormal    = 0
@@ -60,8 +61,10 @@ const (
 	invEquipSlots = 10
 	invMinSize    = 48
 	invMaxSize    = 320
+	buyBackSize   = 12
 	moneyCapacity = 2000000000
 
+	procNoSell     = 0x01 // Item::NoSell
 	procBind1      = 0x08
 	procBind2      = 0x10
 	procDeathDrop  = 0x80 // Item::IsDropOnDeath
@@ -69,7 +72,8 @@ const (
 	procNoTrade100 = 0x100
 	procNeedInit   = 0x20000000
 
-	errInvCommand = 3 // PlayerController::ErrorCommand(3)
+	errInvCommand = 3    // PlayerController::ErrorCommand(3)
+	errMoneyFull  = 0x14 // PlayerImpl::ItemToMoney
 
 	cdSortBackpack = 5 * time.Second // cooldown 10
 	cdMoveMulti    = 5 * time.Second // cooldown 11
@@ -88,9 +92,13 @@ const (
 	s2cUnlockSlot     = 86
 	s2cBindCash       = 124
 	s2cPlayerCash     = 125
-	s2cOwnMoney       = 126
-	dropTypeDestroyed = 3
-	dropTypeExpire    = 5
+	s2cOwnMoney          = 126
+	s2cItemToMoney       = 157  // 0x9d
+	s2cDecBuyBackItem    = 1191 // 0x4a7
+	s2cObtainBuyBackItem = 1192 // 0x4a8
+	dropTypeDestroyed    = 3
+	dropTypeExpire       = 5
+	dropTypeSell         = 0x14
 )
 
 // invItem is one occupied slot.
@@ -217,6 +225,7 @@ func (v *inventory) swapItem(a, b int) bool {
 type playerBag struct {
 	mu        sync.Mutex
 	inv       [5]*inventory
+	buyback   []*invItem // session-only NPC buyback list (max buyBackSize)
 	money     int64
 	bindCash  int32
 	cash      int32 // left: cashTotal - used (cash.go)
@@ -854,6 +863,16 @@ func (s *Server) handleInvCmd(p *Player, name string, data []byte) bool {
 			}
 		}
 		b.mu.Unlock()
+		s.unlockSlot(p, loc, idx)
+	case "item_to_money": // 31
+		if len(data) != 13 {
+			s.invError(p)
+			return true
+		}
+		loc, idx := data[2], u16(3)
+		tid := int32(binary.LittleEndian.Uint32(data[5:]))
+		count := int64(binary.LittleEndian.Uint32(data[9:]))
+		s.itemToMoney(p, loc, idx, tid, count, false)
 		s.unlockSlot(p, loc, idx)
 	default:
 		return false
