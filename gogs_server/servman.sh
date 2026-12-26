@@ -496,9 +496,9 @@ show_logs() {
         sdk-logd)       tail -n 50 "$BASE_DIR/SDK/logd/logs/logd.log" "$BASE_DIR/SDK/logd/logs/stdout.log" 2>/dev/null ;;
         sdk-hestia)     tail -n 50 "$BASE_DIR/SDK/hestia/logs/hestia.log" "$BASE_DIR/SDK/hestia/logs/stdout.log" 2>/dev/null ;;
         cross-samnet)   tail -n 50 "$BASE_DIR/cross/net/logs/samnet.log" "$BASE_DIR/cross/net/logs/stdout.log" 2>/dev/null ;;
-        cross-gogs)     tail -n 50 "$BASE_DIR/cross/game/logs/gogs.log" 2>/dev/null ;;
+        cross-gogs)     tail -n 50 "$BASE_DIR/cross/game/logs"/gogs*.log 2>/dev/null ;;
         server1-samnet) tail -n 50 "$BASE_DIR/server1/net/logs/samnet.log" "$BASE_DIR/server1/net/logs/stdout.log" 2>/dev/null ;;
-        server1-gogs)   tail -n 50 "$BASE_DIR/server1/game/logs/gogs.log" 2>/dev/null ;;
+        server1-gogs)   tail -n 50 "$BASE_DIR/server1/game/logs"/gogs*.log 2>/dev/null ;;
         *) log_err "Unknown log target: $svc (try sdk-billing, sdk-logd, sdk-hestia, cross-samnet, cross-gogs, server1-samnet, server1-gogs)"; return 1 ;;
     esac
 }
@@ -560,7 +560,12 @@ check_server() {
         "$BASE_DIR/server1/game/logs/gs_ext1.log"
     )
     shopt -s nullglob
-    log_files+=("$BASE_DIR/server1/game/logs"/skillhost_*.log "$BASE_DIR/server1/game/logs"/gogs_*.log)
+    log_files+=(
+        "$BASE_DIR/cross/game/logs"/skillhost_*.log
+        "$BASE_DIR/cross/game/logs"/gogs_*.log
+        "$BASE_DIR/server1/game/logs"/skillhost_*.log
+        "$BASE_DIR/server1/game/logs"/gogs_*.log
+    )
     shopt -u nullglob
     for logf in "${log_files[@]}"; do
         [ -f "$logf" ] || continue
@@ -574,11 +579,11 @@ check_server() {
         fi
         hits="$(printf '%s\n' "$slice" | grep -E "$pattern" | head -n 5 || true)"
         if [ -n "$hits" ]; then
-            log_err "  [FAIL] $(basename "$logf"):"
+            log_err "  [FAIL] ${logf#$BASE_DIR/}:"
             printf '%s\n' "$hits" | sed 's/^/         /'
             fail=1
         else
-            log_ok "  [PASS] $(basename "$logf") clean"
+            log_ok "  [PASS] ${logf#$BASE_DIR/} clean"
         fi
     done
 

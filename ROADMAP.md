@@ -17,7 +17,7 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 | **Network Stack (`db`, `query`, `ctrl`, `gate`)** | `net_v2/` | `██████████` | ~98% | Production-ready / Testing | Full SQLite DB, auction `query`, multi-gate, `ctrl` + `centralcs` cross-server, couple/home/blood/arena/chaos/platform-home/top-schedule managers, cross-server reconnect fixes, player mail & auction fixes, web admin, IWEB, `gsbot` & `e2etest` |
 | **SDK Services (`billing`, `logd`, `hestia`)** | `sdk_v2/` | `██████████` | ~98% | Done / Testing | Drop-in Go replacements with web status UI, `funcswitch.xml`, and site event push |
 | **Go Game Line (`gogs` + `skillhost` + `growthhost`)** | `gogs/` | `██████████` | ~97% | Feature-complete / Testing | Full gameplay systems implemented (combat, PvP, quests, NPC trade, progression, dungeons, cross-server modes, couples, homes, top titles); live client testing remains |
-| **Release, Control & Testing** | `gogs_server/` | `██████████` | ~96% | Done | Multi-line (`server1` + `cross` + `SDK`) layout, `servman.sh` (`check` / `test`), live `e2etest`, `build_release.ps1` |
+| **Release, Control & Testing** | `gogs_server/` | `██████████` | ~97% | Done | Multi-line (`server1` + `cross` on `gogs` + `SDK`) layout, `servman.sh` (`check` / `test`), live `e2etest`, `build_release.ps1` |
 
 ---
 
@@ -72,7 +72,6 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 ### Live Testing & Migration
 
 - [ ] **Live client testing of Dec 24–26 systems:** Thoroughly test 3v3 Arena, Battlefields, Chaos War, Transformation Battle, Guild War, Blood Arena, Camp War, Couples/Weddings/Hugs/Shared Mounts, Player Homes, Blood Runes, and Top-List Titles with real clients.
-- [ ] **Switch `cross` line to `gogs`:** Verify parity and migrate `cross` from `cross-gs-1` to `cross/game/gogs.yaml` (currently kept `.disabled` with `save_roles`/`save_tasks` enabled).
 - [ ] **Retire legacy `server1-gs-1` (optional):** Keep C++ `server1-gs-1` as fallback backup until live testing confirms full stability on `gogs` lines 2–5.
 
 ### `net_v2` & `sdk_v2` Polish
