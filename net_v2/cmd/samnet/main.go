@@ -378,6 +378,7 @@ func main() {
 			adm.SetGate(gateMgr)
 		}
 		adm.StartBackupSchedule()
+		adm.StartTelemetry(10 * time.Second)
 		if gsRec != nil {
 			adm.SetGSLog(gsRec)
 		}
@@ -416,6 +417,9 @@ func main() {
 	}
 	if dbSrv != nil {
 		dbSrv.Close()
+	}
+	if adm != nil {
+		adm.StopTelemetry()
 	}
 	if httpSrv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

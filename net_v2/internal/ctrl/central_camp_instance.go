@@ -561,26 +561,46 @@ func (s *Server) campInstDecRole(roleID int64) {
 }
 
 func (s *Server) campInstOnClose(instID uint32) {
+	s.campInstOnCloseOnLine(0, instID)
+}
+
+func (s *Server) campInstOnCloseOnLine(lineID int32, instID uint32) bool {
 	if !s.cfg.CentralCS || instID == 0 || s.campInst == nil {
-		return
+		return false
 	}
 	m := s.campInst
 	var targets []campRoleTarget
+	found := false
 	m.mu.Lock()
-	for lid, lm := range m.lines {
-		if info := lm[instID]; info != nil {
-			targets = m.collectBackTargetsLocked(info)
-			for _, t := range targets {
-				delete(m.roleToInst, t.roleID)
-				if _, on := s.roles.GetOnline(t.roleID); !on {
-					m.closedRoles[t.roleID] = m.now()
-				}
+	closeInLine := func(lid int32, lm map[uint32]*campInstInfo) bool {
+		if lm == nil {
+			return false
+		}
+		info := lm[instID]
+		if info == nil {
+			return false
+		}
+		targets = m.collectBackTargetsLocked(info)
+		for _, t := range targets {
+			delete(m.roleToInst, t.roleID)
+			if _, on := s.roles.GetOnline(t.roleID); !on {
+				m.closedRoles[t.roleID] = m.now()
 			}
-			delete(lm, instID)
-			if len(lm) == 0 {
-				m.lines[lid] = make(map[uint32]*campInstInfo)
+		}
+		delete(lm, instID)
+		if len(lm) == 0 {
+			m.lines[lid] = make(map[uint32]*campInstInfo)
+		}
+		return true
+	}
+	if lineID > 0 {
+		found = closeInLine(lineID, m.lines[lineID])
+	} else {
+		for lid, lm := range m.lines {
+			if closeInLine(lid, lm) {
+				found = true
+				break
 			}
-			break
 		}
 	}
 	m.mu.Unlock()
@@ -589,6 +609,7 @@ func (s *Server) campInstOnClose(instID uint32) {
 			s.cross.InitiateChangeCS(t.roleID, 2, campPlatformType, t.srcCluster)
 		}
 	}
+	return found
 }
 
 func (s *Server) campInstOnLineDisconnect(lineID int32) {

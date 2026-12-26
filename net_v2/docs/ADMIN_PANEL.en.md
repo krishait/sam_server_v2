@@ -5,10 +5,20 @@
 The panel listens on `admin_listen` (default `127.0.0.1:31403`) over an SSH tunnel.
 The new tabs work when `samnet` runs together with `ctrl` (single process).
 
-## Online
+## Telemetry (Dashboard)
+- Background ring-buffer sampler (`GET /api/telemetry`, every 10 s, up to 360 samples = 1 hour).
+- Zero-CDN embedded SVG charts: online players & offline robots, RPC calls/sec & errors/sec, Go heap memory (`HeapAlloc`) & goroutines.
+- Live `ctrl` subsystem counters strip (lines, gates, teams, matchmaking queues, auctions, red packets, couples, arena roles, camps).
+
+## Online & Cluster Management
 - Who is currently in game: line, level, VIP, account, IP, session uptime.
 - Player counts per line and `ctrl` connection states: `db`, `billing`, `hestia`, `cross`.
+- Cluster lines management table: load bar, hosted world count, line filter, quick line announcement, and "Kick Line" (`POST /api/live/kick-line` with `confirm: true`).
+- Cluster quick actions: runtime `gs_debug_commands` toggle (`POST /api/ops/gs-debug`), restart notice shortcut, and "Kick All Players".
 - "Kick" closes the player's session (client sees `kicked`).
+
+## Operations (`/ops`)
+- Cluster maintenance & debug triggers (`POST /api/ops/cluster-action`): refresh top snapshots (601), camp weekly reward (1005), clear central camps (1004), refresh arena snapshot (500), toggle PvP ladder daily award debug (600), camp week offset (1003).
 
 ## Announcements
 - Broadcast a chat line to all lines or a single line, using "System" (`7`) or "Announcement" (`6`) channel.

@@ -202,6 +202,9 @@ func (s *Server) campWeeklyTick() {
 // epoch, 1 when this is a clearing week (odd week since the epoch), else 0.
 func (s *Server) campWeeklyProcess(fromLoad bool) int {
 	now := s.campRw().nowTime().Unix()
+	if s.camp != nil {
+		now += int64(s.camp.WeekOffset()) * 7 * 86400
+	}
 	wbEpoch := campWeekBegin(campEpoch)
 	wbNow := campWeekBegin(now)
 	if wbNow < wbEpoch {

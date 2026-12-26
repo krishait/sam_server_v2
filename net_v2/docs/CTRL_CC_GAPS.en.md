@@ -43,13 +43,23 @@ Disabled (`0`) by default. Every command is logged with prefix `ctrl[debug]` eve
 
 | tid | What it does |
 |---|---|
+| 230 `type-pool` | debug `PlatformRegister` (`0 <= type <= 5`) on behalf of the player |
+| 231 `tid` | cancel `TeamPlatform` registration with reason `0x87` (optional `tid`) |
 | 232 | player leaves all platforms (queues) |
+| 500 | `ArenaManager::DebugFreshSnapshot` (`centralcs` only: copies `8002` → `8003` preserving `Oldrank`) |
+| 501, 502 | no-op (gates drop protocol 999) |
+| 600 [`0`\|`1`] | `PvpLadderMgr::EnableDailyAwardDebug` (`0` disables, otherwise enables) |
+| 601 [`mask`] | `IntimeTopMgr::FreshIntimeTop(mask)` (empty/`0` = hourly `0x04`) |
 | 1001 `a-b-c` | sends `DBDebugCommand` `1001` with three integers to DB (Go DB currently only logs it) |
-| 1005 | triggers immediate weekly camp reward (same as Monday schedule: mail + camp reset) |
+| 1002 `camp` | force player's guild into camp 1 or 2 without level/permission checks |
+| 1003 `n` | camp week debug offset (`EndWeek` and `campWeeklyProcess`) |
+| 1004 | `CentralCampManager::OpenServerClearCamp` (`centralcs` only) |
+| 1005 | triggers immediate weekly camp reward (game ctrl only: mail + camp reset) |
+| 1006 `camp-role` | `Camp::AddFreeRole` (or `camp` for the sending role) |
+| 1007 `line-inst` | `CampInstanceManager::OnCampInstanceClose` (`centralcs` only, or `inst` alone) |
+| 60013 `n` | `RoleInfo::DebugSetReturnStatus` (updates `OnlineRole.ReturnStatus`) |
 
-Other original `tid` values (`230, 231, 500, 600, 601, 1002–1004, 1006, 1007, 60013`) are only logged by Go `ctrl` as unsupported. `501`/`502` are broadcast to gates by original `ctrl`, and gates reject them.
-
-The "Block player debug commands" toggle in the admin panel ("Online" tab) strips command `11` at `gate`. Admin-injected commands are not blocked.
+`gs_debug_commands` can also be toggled at runtime from the admin panel ("Online" tab or `/ops`) without restarting `samnet`. The "Block player debug commands" toggle in the admin panel ("Online" tab) strips command `11` at `gate`. Admin-injected commands are not blocked.
 
 ## Same-IP auto trade ban (2026-12-10)
 

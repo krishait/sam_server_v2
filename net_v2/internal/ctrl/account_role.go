@@ -75,6 +75,7 @@ type OnlineRole struct {
 	CurInstanceID uint32
 	CentralTeamID int64
 	Robot         bool // offline hosting (RoleInfo+0x58), offline_robot.go
+	ReturnStatus  int32
 }
 
 // PendingLogin tracks a PlayerLogin / PlayerReLogin / line-switch waiting for PlayerLogin_Re from GS.
@@ -617,6 +618,29 @@ func (r *RoleInfoManager) RemoveOnlineIf(roleID int64, remove func(o *OnlineRole
 	}
 	delete(r.online, roleID)
 	return o, true
+}
+
+// SetReturnStatus updates the debug return-player status on an online role.
+func (r *RoleInfoManager) SetReturnStatus(roleID int64, status int32) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	o := r.online[roleID]
+	if o == nil {
+		return false
+	}
+	o.ReturnStatus = status
+	return true
+}
+
+// GetReturnStatus returns the debug return-player status for an online role.
+func (r *RoleInfoManager) GetReturnStatus(roleID int64) (int32, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	o := r.online[roleID]
+	if o == nil {
+		return 0, false
+	}
+	return o.ReturnStatus, true
 }
 
 func (r *RoleInfoManager) SetOnline(o *OnlineRole) {

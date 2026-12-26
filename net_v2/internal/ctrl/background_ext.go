@@ -347,14 +347,22 @@ func (s *Server) AdminBackgroundView() map[string]any {
 	if !b.lastRoleDelRun.IsZero() {
 		last = b.lastRoleDelRun.Format("2006-01-02 15:04:05")
 	}
-	return map[string]any{
-		"role_delete_last_run": last,
-		"role_delete_due":      b.pendingDue,
-		"roles_deleted":        b.deletedCount,
-		"role_delete_error":    b.lastRoleDelErr,
-		"deleted_role_records": len(b.deletedRoles),
-		"renamed_role_records": len(b.renamedRoles),
-		"redpacket_queue":      len(b.rpQueue),
-		"redpackets_deleted":   b.rpSent,
+	out := map[string]any{
+		"role_delete_last_run":  last,
+		"role_delete_due":       b.pendingDue,
+		"roles_deleted":         b.deletedCount,
+		"role_delete_error":     b.lastRoleDelErr,
+		"deleted_role_records":  len(b.deletedRoles),
+		"renamed_role_records":  len(b.renamedRoles),
+		"redpacket_queue":       len(b.rpQueue),
+		"redpackets_deleted":    b.rpSent,
+		"gs_debug_commands":     s.GSDebugCommandsEnabled(),
+		"central_cs":            s.cfg.CentralCS,
+		"pvp_daily_award_debug": s.pvpLadder != nil && s.pvpLadder.DailyAwardDebugEnabled(),
 	}
+	if s.camp != nil {
+		out["camp_week_offset"] = s.camp.WeekOffset()
+		out["camp_end_week"] = s.camp.EndWeek()
+	}
+	return out
 }

@@ -72,6 +72,7 @@ type Server struct {
 	taskStructVer    atomic.Int32
 	centralClusterID atomic.Int32
 	canCross         atomic.Bool
+	gsDebugOn        atomic.Bool
 
 	centralTickerStop chan struct{}
 	centralTickerWG   sync.WaitGroup
@@ -104,6 +105,7 @@ func NewServer(cfg Config, auth *AuthChecker) *Server {
 		unknownIDs:  make(map[uint32]uint64),
 	}
 	s.initVersions()
+	s.gsDebugOn.Store(cfg.GSDebugCommands)
 	s.acct.onErase = s.autoTradeOnErase // forbid_trade_auto.go
 	s.commonData = newCommonDataMan(s)
 	s.postOffice = newPostOffice(s)

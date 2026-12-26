@@ -89,6 +89,20 @@
   .checks input { width: auto; }
   .muted { color: var(--muted); font-size: 12px; }
   a { color: #60a5fa; }
+  .telemetry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  .chart-box { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  .chart-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+  .chart-head b { font-size: 13px; color: var(--text); }
+  .chart-legend { display: flex; gap: 10px; color: var(--muted); font-size: 11px; flex-wrap: wrap; }
+  .chart-legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .chart-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .chart-svg { width: 100%; height: 150px; display: block; }
+  .subsys-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .subsys-pill { background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; font-size: 12px; color: var(--muted); }
+  .subsys-pill b { color: var(--text); margin-left: 4px; }
+  .load-bar { width: 100%; min-width: 90px; max-width: 180px; height: 8px; background: #0a0d12; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+  .load-fill { height: 100%; border-radius: 999px; transition: width .2s ease; }
+  .btn.sm { padding: 4px 9px; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -129,6 +143,37 @@
     </div>
 
     <div class="card" style="margin-bottom:16px">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <h3 style="margin:0" data-i18n="tel_title">Live Telemetry</h3>
+        <div class="row" style="margin:0">
+          <select id="telWindow" style="width:auto" onchange="loadTelemetry()">
+            <option value="60" data-i18n="tel_10m">10m</option>
+            <option value="180" selected data-i18n="tel_30m">30m</option>
+            <option value="360" data-i18n="tel_1h">1h</option>
+          </select>
+          <label class="checks" style="margin:0"><label><input type="checkbox" id="telAuto" checked onchange="toggleDashAuto()"> <span data-i18n="tel_auto">auto 10s</span></label></label>
+          <button class="btn sec sm" onclick="loadTelemetry()" data-i18n="btn_refresh">Refresh</button>
+        </div>
+      </div>
+      <div class="subsys-bar" id="telMetrics" style="margin-top:0;margin-bottom:10px"></div>
+      <div class="telemetry-grid">
+        <div class="chart-box">
+          <div class="chart-head"><b data-i18n="tel_online">Online &amp; Robots</b><div class="chart-legend" id="legOnline"></div></div>
+          <div id="chartOnline"></div>
+        </div>
+        <div class="chart-box">
+          <div class="chart-head"><b data-i18n="tel_proto">Protocol Throughput</b><div class="chart-legend" id="legProto"></div></div>
+          <div id="chartProto"></div>
+        </div>
+        <div class="chart-box">
+          <div class="chart-head"><b data-i18n="tel_mem">Memory &amp; Goroutines</b><div class="chart-legend" id="legMem"></div></div>
+          <div id="chartMem"></div>
+        </div>
+      </div>
+      <div class="subsys-bar" id="ctrlSubsys" style="display:none"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
       <div class="row" style="justify-content:space-between">
         <h3 style="margin:0" data-i18n="dash_sqlite_backups">SQLite &amp; Backups</h3>
         <div class="row" style="margin:0">
@@ -160,7 +205,19 @@
   <!-- ONLINE -->
   <section id="tab-online">
     <div class="grid" id="svcGrid"></div>
-    <div class="card" id="gateDebugCard" style="margin-bottom:14px;display:none"></div>
+    <div class="card" id="linesCard" style="margin-bottom:14px;display:none">
+      <h3 data-i18n="cl_lines_title">Cluster Lines Management</h3>
+      <div style="overflow:auto">
+        <table>
+          <thead><tr><th data-i18n="th_line">Line</th><th data-i18n="cl_players_limit">Players / Limit</th><th data-i18n="cl_load">Load</th><th data-i18n="cl_worlds">Worlds</th><th data-i18n="cl_actions">Actions</th></tr></thead>
+          <tbody id="tblLines"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="cols2" style="margin-bottom:14px">
+      <div class="card" id="gateDebugCard" style="display:none"></div>
+      <div class="card" id="clusterQuickCard" style="display:none"></div>
+    </div>
     <div class="card" style="margin-bottom:14px">
       <div class="row">
         <input id="onQuery" type="text" data-i18n-ph="ph_online_search" placeholder="Name, account, role_id or IP..." style="max-width:300px" onkeydown="if(event.key==='Enter')loadOnline()">
@@ -733,6 +790,51 @@ const I18N = {
     gl_watching: 'Full recording: ',
     gl_nobody: 'nobody',
     err_roleid: 'Specify RoleID',
+    tel_title: 'Live Telemetry',
+    tel_10m: '10m',
+    tel_30m: '30m',
+    tel_1h: '1h',
+    tel_auto: 'auto 10s',
+    tel_online: 'Online & Robots',
+    tel_proto: 'Protocol Throughput',
+    tel_mem: 'Memory & Goroutines',
+    tel_robots: 'Robots',
+    tel_calls_s: 'RPC/s',
+    tel_err_s: 'Err/s',
+    tel_heap: 'Heap',
+    tel_sys: 'Sys',
+    tel_goroutines: 'Goroutines',
+    tel_sub_lines: 'Lines',
+    tel_sub_gates: 'Gates',
+    tel_sub_teams: 'Teams',
+    tel_sub_queues: 'Matchmaking Queue',
+    tel_sub_auctions: 'Auctions',
+    tel_sub_rp: 'Red Packets',
+    tel_sub_couples: 'Couples',
+    tel_sub_arena: 'Arena Roles',
+    tel_sub_camps: 'Camps',
+    cl_lines_title: 'Cluster Lines Management',
+    cl_players_limit: 'Players / Limit',
+    cl_load: 'Load',
+    cl_worlds: 'Worlds',
+    cl_actions: 'Actions',
+    cl_filter: 'Filter',
+    cl_announce: 'Announce',
+    cl_kick_line: 'Kick Line',
+    cl_prompt_ann: 'Announcement text for line {l}:',
+    cl_confirm_kick_line: 'Disconnect ALL players from line {l}?',
+    cl_toast_kicked: 'Disconnected players: {n}',
+    cl_quick_title: 'Cluster Quick Actions',
+    cl_gs_debug: 'GS → ctrl debug commands',
+    cl_enabled: 'enabled',
+    cl_disabled: 'disabled',
+    cl_enable: 'Enable',
+    cl_disable: 'Disable',
+    cl_kick_all: 'Kick All Players',
+    cl_confirm_kick_all: 'Disconnect ALL online players across ALL lines?',
+    cl_restart_notice: 'Restart Notice',
+    cl_toast_gsdebug_on: 'GS → ctrl debug commands enabled',
+    cl_toast_gsdebug_off: 'GS → ctrl debug commands disabled',
   },
   uk: {
     page_title: 'SAM DB Admin — Керування базою та серверами',
@@ -1039,6 +1141,51 @@ const I18N = {
     gl_watching: 'Записуються повністю: ',
     gl_nobody: 'нікого',
     err_roleid: 'Вкажіть RoleID',
+    tel_title: 'Жива телеметрія',
+    tel_10m: '10 хв',
+    tel_30m: '30 хв',
+    tel_1h: '1 год',
+    tel_auto: 'авто 10 с',
+    tel_online: 'Онлайн та роботи',
+    tel_proto: 'Пропускна здатність RPC',
+    tel_mem: "Пам'ять та горутини",
+    tel_robots: 'Роботи',
+    tel_calls_s: 'RPC/с',
+    tel_err_s: 'Пом./с',
+    tel_heap: 'Heap',
+    tel_sys: 'Sys',
+    tel_goroutines: 'Горутини',
+    tel_sub_lines: 'Лінії',
+    tel_sub_gates: 'Gate',
+    tel_sub_teams: 'Команди',
+    tel_sub_queues: 'Черга пошуку',
+    tel_sub_auctions: 'Аукціон',
+    tel_sub_rp: 'Червоні конв.',
+    tel_sub_couples: 'Пари',
+    tel_sub_arena: 'Арена',
+    tel_sub_camps: 'Табори',
+    cl_lines_title: 'Керування лініями кластера',
+    cl_players_limit: 'Гравці / Ліміт',
+    cl_load: 'Навантаження',
+    cl_worlds: 'Світи',
+    cl_actions: 'Дії',
+    cl_filter: 'Фільтр',
+    cl_announce: 'Оголосити',
+    cl_kick_line: 'Кік лінії',
+    cl_prompt_ann: 'Текст оголошення для лінії {l}:',
+    cl_confirm_kick_line: 'Відключити УСІХ гравців з лінії {l}?',
+    cl_toast_kicked: 'Відключено гравців: {n}',
+    cl_quick_title: 'Швидкі дії кластера',
+    cl_gs_debug: 'Debug-команди gs → ctrl',
+    cl_enabled: 'увімкнено',
+    cl_disabled: 'вимкнено',
+    cl_enable: 'Увімкнути',
+    cl_disable: 'Вимкнути',
+    cl_kick_all: 'Кікнути всіх гравців',
+    cl_confirm_kick_all: 'Відключити УСІХ гравців на УСІХ лініях?',
+    cl_restart_notice: 'Повідомлення про рестарт',
+    cl_toast_gsdebug_on: 'Debug-команди gs → ctrl увімкнено',
+    cl_toast_gsdebug_off: 'Debug-команди gs → ctrl вимкнено',
   },
 };
 
@@ -1178,11 +1325,144 @@ async function loadDash() {
     document.getElementById('backupsList').innerHTML = files.length
       ? files.slice(0, 10).map(f => `<div>• <a style="color:#60a5fa" href="/api/backups/download?name=${encodeURIComponent(f.name)}">${esc(f.name)}</a> (${(f.size_bytes/1048576).toFixed(2)} MB, ${f.mod_time})</div>`).join('')
       : esc(t('no_backups')) + esc(b.dir || '');
+    loadTelemetry();
   } catch (e) {
     document.getElementById('hdrBadge').textContent = t('hdr_error');
     document.getElementById('hdrBadge').classList.add('warn');
     toast(e.message, true);
   }
+}
+
+let dashTimer = null;
+function toggleDashAuto() {
+  if (dashTimer) { clearInterval(dashTimer); dashTimer = null; }
+  const cb = document.getElementById('telAuto');
+  if (cb && cb.checked) {
+    dashTimer = setInterval(() => {
+      if (document.getElementById('tab-dash').classList.contains('active')) loadTelemetry();
+    }, 10000);
+  }
+}
+
+function fmtClock(ts) {
+  const d = new Date(ts * 1000);
+  return d.toLocaleTimeString(locale(), {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+}
+
+function renderSVGChart(el, points, series) {
+  const W = 380, H = 150, padL = 38, padR = 10, padT = 10, padB = 22;
+  const cw = W - padL - padR, ch = H - padT - padB;
+  if (!points || !points.length) {
+    el.innerHTML = `<div class="muted" style="padding:48px 0;text-align:center">${esc(t('empty'))}</div>`;
+    return;
+  }
+  const n = points.length;
+  const xAt = i => n === 1 ? padL + cw / 2 : padL + (i / (n - 1)) * cw;
+  let sharedMax = 1;
+  series.forEach(s => {
+    if (!s.independent) {
+      points.forEach(p => { if ((p[s.key] || 0) > sharedMax) sharedMax = p[s.key]; });
+    }
+  });
+  let svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`;
+  for (let g = 0; g <= 2; g++) {
+    const gy = padT + (g / 2) * ch;
+    const val = Math.round(sharedMax * (1 - g / 2) * 10) / 10;
+    svg += `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="#2a3446" stroke-width="1"/>`;
+    svg += `<text x="${padL - 4}" y="${gy + 3}" text-anchor="end" fill="#8ea0b8" font-size="9">${val}</text>`;
+  }
+  svg += `<text x="${padL}" y="${H - 5}" fill="#8ea0b8" font-size="9">${esc(fmtClock(points[0].ts))}</text>`;
+  if (n > 1) {
+    svg += `<text x="${W - padR}" y="${H - 5}" text-anchor="end" fill="#8ea0b8" font-size="9">${esc(fmtClock(points[n - 1].ts))}</text>`;
+  }
+  series.forEach(s => {
+    let maxV = sharedMax;
+    if (s.independent) {
+      maxV = 1;
+      points.forEach(p => { if ((p[s.key] || 0) > maxV) maxV = p[s.key]; });
+    }
+    const yAt = v => padT + ch - (Math.max(0, v || 0) / maxV) * ch;
+    const coords = points.map((p, i) => `${xAt(i).toFixed(1)},${yAt(p[s.key]).toFixed(1)}`);
+    if (s.area && n > 1) {
+      const poly = `${xAt(0).toFixed(1)},${(padT + ch).toFixed(1)} ${coords.join(' ')} ${xAt(n - 1).toFixed(1)},${(padT + ch).toFixed(1)}`;
+      svg += `<polygon points="${poly}" fill="${s.color}" fill-opacity="0.16"/>`;
+    }
+    const dash = s.dash ? ` stroke-dasharray="${s.dash}"` : '';
+    svg += `<polyline fill="none" stroke="${s.color}" stroke-width="2"${dash} points="${coords.join(' ')}"/>`;
+    const step = Math.max(1, Math.floor(n / 20));
+    for (let i = 0; i < n; i += step) {
+      const v = points[i][s.key] ?? 0;
+      svg += `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="2.2" fill="${s.color}"><title>${esc(fmtClock(points[i].ts))} · ${esc(s.label)}: ${v}</title></circle>`;
+    }
+    if (n > 0) {
+      const li = n - 1, lv = points[li][s.key] ?? 0;
+      svg += `<circle cx="${xAt(li).toFixed(1)}" cy="${yAt(lv).toFixed(1)}" r="3.2" fill="${s.color}"><title>${esc(fmtClock(points[li].ts))} · ${esc(s.label)}: ${lv}</title></circle>`;
+    }
+  });
+  svg += `</svg>`;
+  el.innerHTML = svg;
+}
+
+async function loadTelemetry() {
+  try {
+    const win = Number(document.getElementById('telWindow').value || 180);
+    const d = await api('/api/telemetry?limit=' + win);
+    const pts = d.points || [];
+    const cur = d.current || {};
+    document.getElementById('telMetrics').innerHTML = [
+      [t('in_game_card'), cur.online ?? 0],
+      [t('tel_robots'), cur.robots ?? 0],
+      [t('tel_calls_s'), cur.calls_per_sec ?? 0],
+      [t('tel_err_s'), cur.errors_per_sec ?? 0],
+      [t('tel_heap'), (cur.heap_mb ?? 0) + ' MB'],
+      [t('tel_sys'), (cur.sys_mb ?? 0) + ' MB'],
+      [t('tel_goroutines'), cur.goroutines ?? 0],
+    ].map(([k, v]) => `<span class="subsys-pill">${esc(k)}:<b>${esc(v)}</b></span>`).join('');
+
+    const maxOf = k => pts.reduce((m, p) => Math.max(m, p[k] || 0), 0);
+    document.getElementById('legOnline').innerHTML =
+      `<span><i class="chart-dot" style="background:#3b82f6"></i>${esc(t('in_game_card'))} (${cur.online ?? 0})</span>` +
+      `<span><i class="chart-dot" style="background:#a78bfa"></i>${esc(t('tel_robots'))} (${cur.robots ?? 0})</span>`;
+    renderSVGChart(document.getElementById('chartOnline'), pts, [
+      {key:'online', label:t('in_game_card'), color:'#3b82f6', area:true},
+      {key:'robots', label:t('tel_robots'), color:'#a78bfa', dash:'4,3'},
+    ]);
+
+    document.getElementById('legProto').innerHTML =
+      `<span><i class="chart-dot" style="background:#22c55e"></i>${esc(t('tel_calls_s'))} (${cur.calls_per_sec ?? 0})</span>` +
+      `<span><i class="chart-dot" style="background:#ef4444"></i>${esc(t('tel_err_s'))} (${cur.errors_per_sec ?? 0})</span>`;
+    renderSVGChart(document.getElementById('chartProto'), pts, [
+      {key:'calls_per_sec', label:t('tel_calls_s'), color:'#22c55e', area:true},
+      {key:'errors_per_sec', label:t('tel_err_s'), color:'#ef4444'},
+    ]);
+
+    document.getElementById('legMem').innerHTML =
+      `<span><i class="chart-dot" style="background:#f59e0b"></i>${esc(t('tel_heap'))} (${cur.heap_mb ?? 0} MB)</span>` +
+      `<span><i class="chart-dot" style="background:#38bdf8"></i>${esc(t('tel_goroutines'))} (${cur.goroutines ?? 0}, max ${maxOf('goroutines')})</span>`;
+    renderSVGChart(document.getElementById('chartMem'), pts, [
+      {key:'heap_mb', label:t('tel_heap') + ' MB', color:'#f59e0b', area:true},
+      {key:'goroutines', label:t('tel_goroutines'), color:'#38bdf8', independent:true, dash:'4,3'},
+    ]);
+
+    const c = d.ctrl;
+    const bar = document.getElementById('ctrlSubsys');
+    if (c) {
+      bar.style.display = 'flex';
+      bar.innerHTML = [
+        [t('tel_sub_lines'), c.lines_connected ?? 0],
+        [t('tel_sub_gates'), c.gates_connected ?? 0],
+        [t('tel_sub_teams'), c.teams_count ?? 0],
+        [t('tel_sub_queues'), c.platform_queues ?? 0],
+        [t('tel_sub_auctions'), c.auctions_count ?? 0],
+        [t('tel_sub_rp'), c.redpackets_count ?? 0],
+        [t('tel_sub_couples'), c.couples_count ?? 0],
+        [t('tel_sub_arena'), c.arena_tracked_roles ?? 0],
+        [t('tel_sub_camps'), c.camps_loaded ?? 0],
+      ].map(([k, v]) => `<span class="subsys-pill">${esc(k)}:<b>${esc(v)}</b></span>`).join('');
+    } else {
+      bar.style.display = 'none';
+    }
+  } catch (e) {}
 }
 
 async function doBackup() {
@@ -1539,6 +1819,8 @@ async function loadOnline() {
       <div class="card"><h3>${esc(t('in_game_card'))}</h3><div class="stat-val">${sv.online ?? '-'}</div><div class="muted">${esc(t('in_game_sub', {c: sv.cluster ?? '-', g: sv.gates ?? 0, r: sv.robots ? t('robots_sub', {r: sv.robots}) : ''}))}</div></div>
       <div class="card"><h3>${esc(t('gs_lines_card'))}</h3>${lines.map(l => `<div>${esc(t('opt_line_n', {n: l.line_id}))}: <b>${l.players}</b>${l.limit ? ' / ' + l.limit : ''}</div>`).join('') || `<div class="muted">${esc(t('none'))}</div>`}</div>
       <div class="card"><h3>${esc(t('ctrl_links_card'))}</h3><div>db ${yes(sv.db)}</div><div>billing ${yes(sv.billing)}</div><div>hestia ${yes(sv.hestia)}</div><div>cross ${yes(sv.central)}</div></div>`;
+    renderLinesCard(lines);
+    renderClusterQuickCard(sv);
     document.getElementById('onCount').textContent = t('shown_cnt', {n: d.total});
     const now = Date.now() / 1000;
     document.getElementById('tblOnline').innerHTML = (d.online || []).map(o =>
@@ -1546,6 +1828,81 @@ async function loadOnline() {
        <td>${esc(o.account_id)}</td><td>${esc(o.ip)}</td><td>${o.login_time ? fmtLeft(now - o.login_time) : '—'}</td>
        <td><button class="btn warn" onclick="kickRole(${o.role_id})">${esc(t('btn_kick'))}</button></td></tr>`).join('') || `<tr><td colspan="9" class="muted">${esc(t('no_one'))}</td></tr>`;
   } catch (e) { toast(e.message, true); }
+}
+
+function renderLinesCard(lines) {
+  const card = document.getElementById('linesCard');
+  if (!lines || !lines.length) { card.style.display = 'none'; return; }
+  card.style.display = '';
+  document.getElementById('tblLines').innerHTML = lines.map(l => {
+    const cap = l.limit > 0 ? l.limit : 0;
+    const pct = cap > 0 ? Math.min(100, Math.round((l.players / cap) * 100)) : 0;
+    const col = pct >= 85 ? '#ef4444' : pct >= 60 ? '#f59e0b' : '#22c55e';
+    return `<tr>
+      <td><b>${esc(t('opt_line_n', {n: l.line_id}))}</b></td>
+      <td><b>${l.players}</b>${cap ? ' / ' + cap : ''}</td>
+      <td><div class="row" style="margin:0;gap:8px;align-items:center"><div class="load-bar"><div class="load-fill" style="width:${pct}%;background:${col}"></div></div><span class="muted">${cap ? pct + '%' : '—'}</span></div></td>
+      <td>${l.worlds ?? '—'}</td>
+      <td><div class="row" style="margin:0;gap:6px">
+        <button class="btn sec sm" onclick="filterLine(${l.line_id})">${esc(t('cl_filter'))}</button>
+        <button class="btn sec sm" onclick="announceLine(${l.line_id})">${esc(t('cl_announce'))}</button>
+        <button class="btn warn sm" onclick="kickLine(${l.line_id})">${esc(t('cl_kick_line'))}</button>
+      </div></td>
+    </tr>`;
+  }).join('');
+}
+
+function renderClusterQuickCard(sv) {
+  const card = document.getElementById('clusterQuickCard');
+  card.style.display = '';
+  const dbg = !!sv.gs_debug;
+  card.innerHTML = `<div class="row" style="justify-content:space-between;margin:0;align-items:center">
+    <div><b>${esc(t('cl_quick_title'))}</b>
+      <div class="muted" style="margin-top:4px">${esc(t('cl_gs_debug'))}: ${dbg ? `<span class="pill">${esc(t('cl_enabled'))}</span>` : `<span class="pill warn">${esc(t('cl_disabled'))}</span>`}</div>
+    </div>
+    <div class="row" style="margin:0;gap:6px">
+      <button class="btn ${dbg ? 'sec' : 'warn'} sm" onclick="toggleGSDebug(${!dbg})">${esc(dbg ? t('cl_disable') : t('cl_enable'))}</button>
+      <button class="btn sec sm" onclick="gotoRestartNotice()">${esc(t('cl_restart_notice'))}</button>
+      <button class="btn danger sm" onclick="kickLine(0)">${esc(t('cl_kick_all'))}</button>
+    </div>
+  </div>`;
+}
+
+function filterLine(lineID) {
+  document.getElementById('onLine').value = String(lineID);
+  loadOnline();
+}
+
+async function announceLine(lineID) {
+  const text = prompt(t('cl_prompt_ann', {l: lineID}));
+  if (!text || !text.trim()) return;
+  try {
+    const r = await postJSON('/api/live/announce', {text: text.trim(), channel: 7, line_id: lineID});
+    toast(t('toast_ann_sent', {n: r.sent_to}));
+  } catch (e) { toast(e.message, true); }
+}
+
+async function kickLine(lineID) {
+  const msg = lineID === 0 ? t('cl_confirm_kick_all') : t('cl_confirm_kick_line', {l: lineID});
+  if (!confirm(msg)) return;
+  try {
+    const r = await postJSON('/api/live/kick-line', {line_id: lineID, confirm: true});
+    toast(t('cl_toast_kicked', {n: r.kicked}));
+    setTimeout(() => { if (document.getElementById('tab-online').classList.contains('active')) loadOnline(); }, 800);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function toggleGSDebug(enabled) {
+  try {
+    await postJSON('/api/ops/gs-debug', {enabled});
+    toast(t(enabled ? 'cl_toast_gsdebug_on' : 'cl_toast_gsdebug_off'));
+    loadOnline();
+  } catch (e) { toast(e.message, true); }
+}
+
+function gotoRestartNotice() {
+  document.querySelector('nav button[data-tab="announce"]').click();
+  presetRestart();
 }
 
 function toggleOnlineAuto() {
@@ -1834,6 +2191,7 @@ function esc(s) {
 applyLang();
 initResetBoxes();
 loadDash();
+toggleDashAuto();
 </script>
 </body>
 </html>

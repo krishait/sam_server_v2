@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"samnet/internal/uproto"
@@ -799,10 +800,27 @@ func (m *IntimeTopManager) GetSnapshotForTitle(mask int32) *uproto.GetSnapshotFo
 
 // PvpLadderManager manages ladder table 8001, challenger selection (857/859), records (865/862), and combat results.
 type PvpLadderManager struct {
-	mu             sync.RWMutex
-	table          uproto.TopTable
-	challengeCount map[int64]int32
-	dirty          bool
+	mu              sync.RWMutex
+	table           uproto.TopTable
+	challengeCount  map[int64]int32
+	dirty           bool
+	dailyAwardDebug atomic.Bool
+}
+
+// SetDailyAwardDebug enables or disables debug daily award mode (DebugCommand 600).
+func (pm *PvpLadderManager) SetDailyAwardDebug(enabled bool) {
+	if pm == nil {
+		return
+	}
+	pm.dailyAwardDebug.Store(enabled)
+}
+
+// DailyAwardDebugEnabled reports whether debug daily award mode is active.
+func (pm *PvpLadderManager) DailyAwardDebugEnabled() bool {
+	if pm == nil {
+		return false
+	}
+	return pm.dailyAwardDebug.Load()
 }
 
 func newPvpLadderManager() *PvpLadderManager {

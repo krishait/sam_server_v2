@@ -75,6 +75,7 @@ type AdminLine struct {
 	LineID  int32 `json:"line_id"`
 	Players int32 `json:"players"`
 	Limit   int32 `json:"limit"`
+	Worlds  int   `json:"worlds,omitempty"`
 }
 
 func ipString(v int32) string {
@@ -125,7 +126,11 @@ func (s *Server) AdminLines() []AdminLine {
 	lim := s.lines.Limits()
 	out := make([]AdminLine, 0, len(lim))
 	for _, l := range lim {
-		out = append(out, AdminLine{LineID: l.LineID, Players: l.CurNum, Limit: l.MaxNum})
+		worlds := 0
+		if s.worlds != nil {
+			worlds = s.worlds.WorldCountForLine(l.LineID)
+		}
+		out = append(out, AdminLine{LineID: l.LineID, Players: l.CurNum, Limit: l.MaxNum, Worlds: worlds})
 	}
 	return out
 }
@@ -139,16 +144,39 @@ func (s *Server) AdminServices() map[string]any {
 		return c.Connected()
 	}
 	return map[string]any{
-		"db":      conn(s.db),
-		"billing": conn(s.billing),
-		"hestia":  conn(s.hestia),
-		"central": conn(s.central),
-		"gates":   s.gates.Count(),
-		"lines":   s.AdminLines(),
-		"online":  s.roles.OnlineCount(),
-		"robots":  s.robotCount(), // offline robots (server_status.go)
-		"cluster": s.cfg.ClusterID,
+		"db":         conn(s.db),
+		"billing":    conn(s.billing),
+		"hestia":     conn(s.hestia),
+		"central":    conn(s.central),
+		"gates":      s.gates.Count(),
+		"lines":      s.AdminLines(),
+		"online":     s.roles.OnlineCount(),
+		"robots":     s.robotCount(), // offline robots (server_status.go)
+		"cluster":    s.cfg.ClusterID,
+		"gs_debug":   s.GSDebugCommandsEnabled(),
+		"central_cs": s.cfg.CentralCS,
 	}
+}
+
+// AdminKickLine disconnects all online roles on lineID (or all lines when lineID == 0).
+func (s *Server) AdminKickLine(lineID int32) (int, error) {
+	list := s.roles.AllOnline()
+	var targets []int64
+	for _, o := range list {
+		if lineID == 0 || o.LineID == lineID {
+			targets = append(targets, o.RoleID)
+		}
+	}
+	kicked := 0
+	for _, id := range targets {
+		err := s.AdminKick(id)
+		if err == nil {
+			kicked++
+		} else if !errors.Is(err, errNotOnline) {
+			return kicked, err
+		}
+	}
+	return kicked, nil
 }
 
 var errNotOnline = errors.New("персонаж не в грі")

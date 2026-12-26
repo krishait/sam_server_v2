@@ -41,8 +41,9 @@ type Admin struct {
 	gslog     *gslog.Recorder
 	live      Live
 	liveOnce  sync.Once
-	gate      LineInjector // role_tools.go
-	backups   backupState  // role_tools.go
+	gate      LineInjector   // role_tools.go
+	backups   backupState    // role_tools.go
+	telemetry telemetryState // telemetry.go
 }
 
 func New(cfg config.Config, st *store.Store, srv *gnetsrv.Server) *Admin {
@@ -98,6 +99,7 @@ func (a *Admin) routes() {
 	a.mux.HandleFunc("/health", a.handleHealth)
 	a.gslogRoutes()
 	a.liveRoutes()
+	a.telemetryRoutes()    // telemetry.go: ring-buffer metrics + /api/telemetry
 	a.worldViewRoutes()    // world_views.go: read-only arena / chaos maze / camp / tower
 	a.opsRoutes()          // ops.go: account bans, whole-server mail, DBDebugCommand
 	a.roleTemplateRoutes() // role_templates.go: starter role templates export/import

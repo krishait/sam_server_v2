@@ -33,6 +33,11 @@ type Live interface {
 	AdminApplyForbid(roleID int64, list []uproto.RoleForbid)
 }
 
+// ClusterLive is an optional extension of Live for bulk per-line / cluster-wide actions.
+type ClusterLive interface {
+	AdminKickLine(lineID int32) (int, error)
+}
+
 // permanentSeconds is what "назавжди" means: 20 years.
 const permanentSeconds = 20 * 365 * 24 * 3600
 
@@ -45,6 +50,7 @@ func (a *Admin) SetLive(l Live) {
 func (a *Admin) liveRoutes() {
 	a.mux.HandleFunc("/api/live/online", a.handleLiveOnline)
 	a.mux.HandleFunc("/api/live/kick", a.handleLiveKick)
+	a.mux.HandleFunc("/api/live/kick-line", a.handleLiveKickLine)
 	a.mux.HandleFunc("/api/live/announce", a.handleLiveAnnounce)
 	a.mux.HandleFunc("/api/announcements", a.handleAnnouncements)
 	a.mux.HandleFunc("/api/announcements/delete", a.handleAnnouncementDelete)
@@ -116,6 +122,39 @@ func (a *Admin) handleLiveKick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role_id": body.RoleID})
+}
+
+func (a *Admin) handleLiveKickLine(w http.ResponseWriter, r *http.Request) {
+	if !needPost(w, r) || !a.needLive(w) {
+		return
+	}
+	cl, ok := a.live.(ClusterLive)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "ctrl не підтримує масовий кік")
+		return
+	}
+	var body struct {
+		LineID  int32 `json:"line_id"`
+		Confirm bool  `json:"confirm"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if !body.Confirm {
+		writeErr(w, http.StatusBadRequest, "confirm=true required")
+		return
+	}
+	if body.LineID < 0 {
+		writeErr(w, http.StatusBadRequest, "line_id must be >= 0")
+		return
+	}
+	kicked, err := cl.AdminKickLine(body.LineID)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "line_id": body.LineID, "kicked": kicked})
 }
 
 // --- announcements ---
@@ -533,8 +572,16 @@ func (s *statusRecorder) Write(b []byte) (int, error) {
 // journalActions names the POST endpoints for the journal.
 var journalActions = []struct{ prefix, name string }{
 	{"/api/live/kick", "викинути з гри"},
+	{"/api/live/kick-line", "масовий кік"},
 	{"/api/live/announce", "оголошення"},
 	{"/api/announcements/delete", "видалити оголошення"},
+	{"/api/ops/gs-debug", "debug-команди gs→ctrl"},
+	{"/api/ops/cluster-action", "дія кластера"},
+	{"/api/ops/forbid", "бан акаунта (DB)"},
+	{"/api/ops/forbidinfo", "заборона продажу за кеш"},
+	{"/api/ops/wsmail", "пошта всьому серверу"},
+	{"/api/ops/wsmail/stop", "зупинка розсилки"},
+	{"/api/ops/debug", "DBDebugCommand"},
 	{"/api/transfer/execute", "перенесення персонажа"},
 	{"/api/roletools/move", "переміщення персонажа"},
 	{"/api/roletools/gate-debug", "debug-команди гравців"},

@@ -1410,6 +1410,73 @@ func (m *PlatformManager) HandleCancel(p *PeerConn, body []byte) {
 	}
 }
 
+// DebugTeamCancel cancels PlatformTypeTeam registration for roleID (and its
+// team members on game clusters) and replies with the given reason code
+// (original DebugCommand 231 sends 0x87).
+func (m *PlatformManager) DebugTeamCancel(roleID int64, tid int32, reason int32) int {
+	if m == nil || roleID <= 0 {
+		return 0
+	}
+	cancelIDs := []int64{roleID}
+	if !m.srv.cfg.CentralCS && m.srv.teams != nil {
+		if teamID := m.srv.teams.TeamIDOf(roleID); teamID > 0 {
+			seen := map[int64]bool{roleID: true}
+			for _, id := range m.srv.teams.MemberIDs(teamID) {
+				if id > 0 && !seen[id] {
+					seen[id] = true
+					cancelIDs = append(cancelIDs, id)
+				}
+			}
+		}
+	}
+	m.mu.Lock()
+	var actuallyCancelled []int64
+	left := map[int64][]queueKey{}
+	for i, id := range cancelIDs {
+		removed := m.removeRoleLocked(id, PlatformTypeTeam, tid)
+		left[id] = append([]queueKey(nil), removed...)
+		if i == 0 || len(removed) > 0 {
+			actuallyCancelled = append(actuallyCancelled, id)
+		}
+	}
+	m.mu.Unlock()
+
+	if !m.srv.cfg.CentralCS && m.srv.CanCross() {
+		for _, id := range actuallyCancelled {
+			_ = m.srv.central.SendProto(uproto.TypePlatformDeQueueNotify, &uproto.PlatformDeQueueNotify{
+				ClusterID:    m.srv.cfg.ClusterID,
+				PlatformType: PlatformTypeTeam,
+				TID:          tid,
+				Roleid:       id,
+				Flag:         0,
+			})
+		}
+	}
+	if m.homePlatform(PlatformTypeTeam) {
+		for _, id := range cancelIDs {
+			m.abortWaitTeamForRole(id)
+			if tid == 0 {
+				for _, qk := range left[id] {
+					m.homeLeft(uproto.PlatformMemberInfo{Roleid: id}, qk, 0, false)
+				}
+			}
+		}
+	}
+	for _, id := range actuallyCancelled {
+		if online, ok := m.srv.roles.GetOnline(id); ok && online.GateSID != 0 {
+			_ = m.srv.gates.SendProtoToGate(online.GateSID, uproto.TypePlatformCancelRe, &uproto.PlatformCancelRe{
+				Retcode:      reason,
+				Roleid:       id,
+				PlatformType: PlatformTypeTeam,
+				TID:          tid,
+				GateSid:      online.GateSID,
+				UclientSid:   online.UclientSid,
+			})
+		}
+	}
+	return len(actuallyCancelled)
+}
+
 func (m *PlatformManager) HandleCancelByGS(body []byte) {
 	var msg uproto.PlatformCancelByGS
 	if err := decodeProto(body, &msg); err != nil {
@@ -1658,6 +1725,7 @@ type CampManager struct {
 	battleStates   map[int32]campBattleState
 	clearedRewards map[int64]int64
 	loaded         bool
+	weekOffset     atomic.Int32
 }
 
 func newCampManager(srv *Server) *CampManager {
@@ -1750,13 +1818,127 @@ func (c *CampManager) CampsLoaded() int {
 	return n
 }
 
+// SetWeekOffset sets the debug camp week offset (DebugCommand 1003).
+func (c *CampManager) SetWeekOffset(n int32) {
+	if c == nil {
+		return
+	}
+	c.weekOffset.Store(n)
+}
+
+// WeekOffset returns the debug camp week offset.
+func (c *CampManager) WeekOffset() int32 {
+	if c == nil {
+		return 0
+	}
+	return c.weekOffset.Load()
+}
+
 // EndWeek returns the 1-based camp season week index relative to the legacy camp epoch.
 func (c *CampManager) EndWeek() int32 {
-	now := time.Now().Unix()
-	if now <= campEpoch {
-		return 1
+	base := int32(1)
+	if now := time.Now().Unix(); now > campEpoch {
+		base = int32((now-campEpoch)/(7*86400)) + 1
 	}
-	return int32((now-campEpoch)/(7*86400)) + 1
+	w := base + c.weekOffset.Load()
+	if w < 1 {
+		w = 1
+	}
+	return w
+}
+
+// DebugJoinCamp forces roleID's league into campID without level, permission,
+// or already-joined checks (DebugCommand 1002).
+func (c *CampManager) DebugJoinCamp(roleID int64, campID uint8) error {
+	if c == nil {
+		return fmt.Errorf("camp manager unavailable")
+	}
+	if campID != 1 && campID != 2 {
+		return fmt.Errorf("invalid camp id %d (want 1 or 2)", campID)
+	}
+	if c.srv == nil || c.srv.leagues == nil {
+		return fmt.Errorf("league manager unavailable")
+	}
+	lid := c.srv.leagues.LeagueIDForRole(roleID)
+	if lid <= 0 {
+		return fmt.Errorf("role %d is not in a league", roleID)
+	}
+	li, ok := c.srv.leagues.Get(lid)
+	if !ok {
+		return fmt.Errorf("league %d not found", lid)
+	}
+	var usid uint32
+	if online, ok := c.srv.roles.GetOnline(roleID); ok {
+		usid = online.UclientSid
+	}
+	if !c.srv.cfg.CentralCS && c.srv.CanCross() && c.srv.central != nil {
+		c.mu.Lock()
+		c.pendingJoin[roleID] = campPendingJoin{
+			RoleID:     roleID,
+			UclientSID: usid,
+			LeagueID:   lid,
+			CampID:     campID,
+		}
+		c.mu.Unlock()
+		_ = c.srv.central.SendProto(uproto.TypeJoinCampToCentral, &uproto.JoinCampToCentral{
+			Roleid:    roleID,
+			ClusterID: c.srv.cfg.ClusterID,
+			CampID:    campID,
+			Boom:      c.leagueBoom(li),
+			LeagueID:  lid,
+		})
+		return nil
+	}
+	c.completeLeagueJoin(nil, roleID, usid, li, campID, nil)
+	return nil
+}
+
+// AddFreeRole assigns a free role directly to campID (1 or 2), removing it
+// from the opposite camp if present (DebugCommand 1006).
+func (c *CampManager) AddFreeRole(campID uint8, roleID int64) error {
+	if c == nil {
+		return fmt.Errorf("camp manager unavailable")
+	}
+	if (campID != 1 && campID != 2) || roleID <= 0 {
+		return fmt.Errorf("invalid camp %d or role %d", campID, roleID)
+	}
+	other := uint8(1)
+	if campID == 1 {
+		other = 2
+	}
+	nowSec := int32(time.Now().Unix())
+	c.mu.Lock()
+	c.ensureDefaultCampsLocked()
+	if oc, ok := c.localCamps[other]; ok && len(oc.Roles) > 0 {
+		kept := oc.Roles[:0]
+		for _, rid := range oc.Roles {
+			if rid != roleID {
+				kept = append(kept, rid)
+			}
+		}
+		oc.Roles = kept
+		oc.UpdateTime = nowSec
+		c.localCamps[other] = oc
+	}
+	c.roleCamp[roleID] = campID
+	local := c.localCamps[campID]
+	local.CampId = campID
+	if !containsI64(local.Roles, roleID) {
+		local.Roles = append(local.Roles, roleID)
+	}
+	local.UpdateTime = nowSec
+	c.localCamps[campID] = local
+	localCopy := cloneCampInfo(local)
+	c.mu.Unlock()
+
+	if c.srv != nil && c.srv.db != nil {
+		_, _ = c.srv.db.CallRPCSync(uproto.TypeDBImmUpdateCamp, &uproto.DBImmUpdateCampReq{
+			Roleid:   roleID,
+			CampInfo: localCopy,
+		}, 5*time.Second)
+	}
+	c.DoCampSync(roleID)
+	return nil
 }
 
 // CampScores returns current camp scores sorted by CampID.

@@ -66,6 +66,22 @@ func (wm *WorldManager) RemoveLine(lineID int32) {
 	wm.mu.Unlock()
 }
 
+// WorldCountForLine returns the number of registered worlds hosted on lineID.
+func (wm *WorldManager) WorldCountForLine(lineID int32) int {
+	if wm == nil || lineID <= 0 {
+		return 0
+	}
+	wm.mu.RLock()
+	n := 0
+	for k := range wm.entries {
+		if k.lineID == lineID {
+			n++
+		}
+	}
+	wm.mu.RUnlock()
+	return n
+}
+
 // ChooseLine selects the target GS line for (worldTid, curLine, dstLine, force).
 // dstLine > 0 is honoured when that line hosts the world (or, with force, when
 // the line is connected); otherwise the line is picked like the original

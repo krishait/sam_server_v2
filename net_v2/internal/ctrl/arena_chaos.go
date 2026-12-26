@@ -96,6 +96,49 @@ func (m *ArenaManager) UpdateTopTable(tbl uproto.TopTable) {
 	}
 }
 
+// DebugFreshSnapshot copies arena leaderboard 8002 into snapshot table 8003,
+// preserving previous ranks as Oldrank, mirrors it into IntimeTopManager, and
+// persists asynchronously to DB.
+func (m *ArenaManager) DebugFreshSnapshot() int {
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	prev := make(map[int64]int32, len(m.snapshotTable.Items))
+	for i := range m.snapshotTable.Items {
+		prev[m.snapshotTable.Items[i].Roleid] = int32(i + 1)
+	}
+	snap := cloneTopTable(&m.topTable)
+	snap.Id = arenaSnapshotTopTID
+	snap.Time = time.Now().Unix()
+	for i := range snap.Items {
+		snap.Items[i].Oldrank = prev[snap.Items[i].Roleid]
+	}
+	m.snapshotTable = cloneTopTable(&snap)
+	m.mu.Unlock()
+
+	if m.srv != nil && m.srv.tops != nil {
+		m.srv.tops.mu.Lock()
+		m.srv.tops.snapshotTables[arenaSnapshotTopTID] = func() *uproto.TopTable {
+			cp := cloneTopTable(&snap)
+			return &cp
+		}()
+		m.srv.tops.taken[arenaSnapshotTopTID] = true
+		m.srv.tops.dirty[arenaSnapshotTopTID] = true
+		m.srv.tops.mu.Unlock()
+	}
+	if m.srv != nil && m.srv.db != nil {
+		go func(tbl uproto.TopTable) {
+			_, _ = m.srv.db.CallRPCSync(uproto.TypeDBPutTopTable, &uproto.DBPutTopTableReq{
+				Table:   tbl,
+				TopType: 0,
+				Isend:   0,
+			}, 10*time.Second)
+		}(cloneTopTable(&snap))
+	}
+	return len(snap.Items)
+}
+
 // GetArenaTopRank returns the 1-based rank of roleID in arena leaderboard 8002, or 0 if unranked.
 func (m *ArenaManager) GetArenaTopRank(roleID int64) int32 {
 	m.mu.RLock()

@@ -31,6 +31,14 @@ type OpsCtrl interface {
 	LoadForbidsFromDB()
 }
 
+// ClusterOpsCtrl is an optional extension of OpsCtrl for runtime debug toggles
+// and quick cluster maintenance actions.
+type ClusterOpsCtrl interface {
+	AdminGSDebugEnabled() bool
+	AdminSetGSDebug(enabled bool)
+	AdminTriggerAction(action, arg string) (string, error)
+}
+
 func (a *Admin) opsRoutes() {
 	a.mux.HandleFunc("/ops", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -43,6 +51,63 @@ func (a *Admin) opsRoutes() {
 	a.mux.HandleFunc("/api/ops/wsmail", a.handleOpsWSMail)
 	a.mux.HandleFunc("/api/ops/wsmail/stop", a.handleOpsWSMailStop)
 	a.mux.HandleFunc("/api/ops/debug", a.handleOpsDebug)
+	a.mux.HandleFunc("/api/ops/gs-debug", a.handleOpsGSDebug)
+	a.mux.HandleFunc("/api/ops/cluster-action", a.handleOpsClusterAction)
+}
+
+func (a *Admin) clusterOpsCtrl(w http.ResponseWriter) (ClusterOpsCtrl, bool) {
+	if !a.needLive(w) {
+		return nil, false
+	}
+	co, ok := a.live.(ClusterOpsCtrl)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, "ctrl не підтримує дії кластера")
+		return nil, false
+	}
+	return co, true
+}
+
+func (a *Admin) handleOpsGSDebug(w http.ResponseWriter, r *http.Request) {
+	if !needPost(w, r) {
+		return
+	}
+	co, ok := a.clusterOpsCtrl(w)
+	if !ok {
+		return
+	}
+	var body struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	co.AdminSetGSDebug(body.Enabled)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "enabled": co.AdminGSDebugEnabled()})
+}
+
+func (a *Admin) handleOpsClusterAction(w http.ResponseWriter, r *http.Request) {
+	if !needPost(w, r) {
+		return
+	}
+	co, ok := a.clusterOpsCtrl(w)
+	if !ok {
+		return
+	}
+	var body struct {
+		Action string `json:"action"`
+		Arg    string `json:"arg"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Action) == "" {
+		writeErr(w, http.StatusBadRequest, "action required")
+		return
+	}
+	msg, err := co.AdminTriggerAction(strings.TrimSpace(body.Action), body.Arg)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "action": body.Action, "message": msg})
 }
 
 func (a *Admin) opsCtrl(w http.ResponseWriter) (OpsCtrl, bool) {

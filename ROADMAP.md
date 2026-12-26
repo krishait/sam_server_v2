@@ -31,7 +31,7 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 | **Ctrl Core & Routing (`ctrl/`)** | `██████████` | ~98% | Done | World/line switch, `default_login_lines`, instance reconnect, teams, friends/enemies, mail & auction fixes, chat, rankings, marriage, top schedules |
 | **Ctrl Cross-Server (`centralcs`)** | `██████████` | ~96% | Testing | 3v3 Arena, Battleground, Chaos War, Camp War, cross-server reconnect fixes |
 | **Ctrl Game Managers (`ctrl/`)** | `██████████` | ~98% | Done | Tower, Flowers, Spread, Blood, Arena, Chaos, Couple, Homes & Platform-Home (auction/decor/gifts/mines/top), Camp Rewards, Top Schedules |
-| **Web Admin, IWEB & Live Testing Tools** | `██████████` | ~97% | Done | `admin/`, `iweb/`, `gsbot/`, `cmd/e2etest/` (online control, announcements, bans, top-ups, WDB import, live smoke & e2e tests) |
+| **Web Admin, IWEB & Live Testing Tools** | `██████████` | ~99% | Done | `admin/`, `iweb/`, `gsbot/`, `cmd/e2etest/` (SVG telemetry `/api/telemetry`, per-line/cluster controls, bulk kick, `/ops` triggers, announcements, bans, top-ups, WDB import, live smoke & e2e tests) |
 
 ---
 
@@ -63,7 +63,7 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 
 ### Good First Tasks
 
-- [ ] **Minor `CommonCommand` / debug command gaps (`net_v2/internal/ctrl/`):** See [CTRL_CC_GAPS.en.md](net_v2/docs/CTRL_CC_GAPS.en.md) for unsupported `debug` tid opcodes and `home` / `camp` debug helpers.
+- [x] **Minor `CommonCommand` / debug command gaps (`net_v2/internal/ctrl/`):** Ported all `DebugCommand` tids (`230, 231, 232, 500, 501/502, 600, 601, 1001–1007, 60013`) and runtime `gs_debug_commands` toggle. See [CTRL_CC_GAPS.en.md](net_v2/docs/CTRL_CC_GAPS.en.md).
 
 ### Live Testing & Migration
 
@@ -72,7 +72,7 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 
 ### `net_v2` & `sdk_v2` Polish
 
-- [ ] **Admin panel telemetry (`net_v2/internal/admin/`):** Live server telemetry graphs and smoother multi-cluster management.
+- [x] **Admin panel telemetry (`net_v2/internal/admin/`):** Added live SVG telemetry charts (`/api/telemetry`), `ctrl` subsystem stats, per-line cluster controls, bulk kick, and `/ops` maintenance triggers.
 
 ---
 

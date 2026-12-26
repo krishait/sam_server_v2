@@ -111,6 +111,27 @@
   </div>
 
   <div class="card">
+    <h3 data-i18n="sec_cluster_ops">Cluster Maintenance &amp; Debug Triggers</h3>
+    <div class="row">
+      <span class="muted"><span data-i18n="lbl_gs_debug">GS → ctrl debug commands (999):</span> <b id="gsDbgState">—</b></span>
+      <button class="act" id="gsDbgToggle" data-i18n="btn_toggle">Toggle</button>
+    </div>
+    <div class="row">
+      <button class="act" id="actTopRefresh" data-i18n="btn_act_top">Refresh Top Snapshots (601)</button>
+      <button class="act" id="actCampReward" data-i18n="btn_act_camp_rw">Camp Weekly Reward (1005)</button>
+      <button class="act danger" id="actCampClear" data-i18n="btn_act_camp_clr">Clear Central Camps (1004)</button>
+      <button class="act" id="actArenaSnap" data-i18n="btn_act_arena">Refresh Arena Snapshot (500)</button>
+      <button class="act" id="actPvpAward" data-i18n="btn_act_pvp">Toggle PvP Daily Award Debug (600)</button>
+    </div>
+    <div class="row">
+      <span class="muted" data-i18n="lbl_camp_week_off">Camp Week Offset (1003):</span>
+      <input id="campWeekOff" type="number" value="0" size="6">
+      <button class="act" id="actCampWeek" data-i18n="btn_apply">Apply</button>
+    </div>
+    <div id="clOpsOut" class="muted"></div>
+  </div>
+
+  <div class="card">
     <h3 data-i18n="sec_bg">Ctrl Background Tasks</h3>
     <div id="bState"></div>
   </div>
@@ -277,6 +298,24 @@ const I18N = {
     kv_wdb_out: 'output',
     kv_wdb_backup: 'backup',
     wdb_restart_note: 'Live DB replaced. Restart samnet so ctrl reloads cached roles and leagues.',
+    sec_cluster_ops: 'Cluster Maintenance & Debug Triggers',
+    lbl_gs_debug: 'GS → ctrl debug commands (999):',
+    btn_toggle: 'Toggle',
+    btn_act_top: 'Refresh Top Snapshots (601)',
+    btn_act_camp_rw: 'Camp Weekly Reward (1005)',
+    btn_act_camp_clr: 'Clear Central Camps (1004)',
+    btn_act_arena: 'Refresh Arena Snapshot (500)',
+    btn_act_pvp: 'Toggle PvP Daily Award Debug (600)',
+    lbl_camp_week_off: 'Camp Week Offset (1003):',
+    btn_apply: 'Apply',
+    st_on: 'enabled',
+    st_off: 'disabled',
+    kv_gs_debug: 'gs_debug_commands',
+    kv_central_cs: 'central_cs',
+    kv_pvp_dbg: 'pvp daily award debug',
+    kv_camp_off: 'camp week offset',
+    kv_camp_week: 'camp end week',
+    confirm_act: 'Execute cluster action "{a}"?',
   },
   uk: {
     page_title: 'SAM net_v2 — Операції',
@@ -397,6 +436,24 @@ const I18N = {
     kv_wdb_out: 'файл БД',
     kv_wdb_backup: 'бекап',
     wdb_restart_note: 'Робочу БД замінено. Перезапустіть samnet, щоб ctrl перечитав кеш ролей і гільдій.',
+    sec_cluster_ops: 'Обслуговування кластера та debug-тригери',
+    lbl_gs_debug: 'Debug-команди gs → ctrl (999):',
+    btn_toggle: 'Перемкнути',
+    btn_act_top: 'Оновити знімки топів (601)',
+    btn_act_camp_rw: 'Тижнева нагорода табору (1005)',
+    btn_act_camp_clr: 'Очистити центральні табори (1004)',
+    btn_act_arena: 'Оновити знімок арени (500)',
+    btn_act_pvp: 'PvP daily award debug (600)',
+    lbl_camp_week_off: 'Зсув тижня табору (1003):',
+    btn_apply: 'Застосувати',
+    st_on: 'увімкнено',
+    st_off: 'вимкнено',
+    kv_gs_debug: 'gs_debug_commands',
+    kv_central_cs: 'central_cs',
+    kv_pvp_dbg: 'pvp daily award debug',
+    kv_camp_off: 'зсув тижня табору',
+    kv_camp_week: 'тиждень табору',
+    confirm_act: 'Виконати дію кластера «{a}»?',
   },
 };
 
@@ -461,8 +518,31 @@ async function load() {
   const m = j.wsmail;
   $('mState').innerHTML = m.started ? kv([[t('kv_state'), m.running ? (m.stopping ? t('st_stopping') : t('st_running')) : (m.stopped ? t('st_stopped') : t('st_done'))], [t('kv_mail'), m.title], [t('kv_started'), m.started], [t('kv_finished'), m.finished || '—'], [t('kv_sent'), m.sent], [t('kv_notified'), m.notified], [t('kv_pages'), m.pages]]) + (m.error ? `<div class="err">${esc(m.error)}</div>` : '') : `<p class="muted">${esc(t('no_wsmail'))}</p>`;
   const b = j.background;
-  $('bState').innerHTML = kv([[t('kv_roledel_run'), b.role_delete_last_run || '—'], [t('kv_roledel_due'), b.role_delete_due], [t('kv_roledel_del'), b.roles_deleted], [t('kv_roledel_rec'), b.deleted_role_records], [t('kv_rename_rec'), b.renamed_role_records], [t('kv_rp_queue'), b.redpacket_queue], [t('kv_rp_del'), b.redpackets_deleted]]) + (b.role_delete_error ? `<div class="err">${esc(b.role_delete_error)}</div>` : '');
+  lastGSDebug = !!b.gs_debug_commands;
+  $('gsDbgState').textContent = lastGSDebug ? t('st_on') : t('st_off');
+  $('actCampReward').disabled = !!b.central_cs;
+  $('actCampClear').disabled = !b.central_cs;
+  $('actArenaSnap').disabled = !b.central_cs;
+  const bgPairs = [[t('kv_roledel_run'), b.role_delete_last_run || '—'], [t('kv_roledel_due'), b.role_delete_due], [t('kv_roledel_del'), b.roles_deleted], [t('kv_roledel_rec'), b.deleted_role_records], [t('kv_rename_rec'), b.renamed_role_records], [t('kv_rp_queue'), b.redpacket_queue], [t('kv_rp_del'), b.redpackets_deleted], [t('kv_gs_debug'), b.gs_debug_commands ? t('st_on') : t('st_off')], [t('kv_central_cs'), b.central_cs ? 'yes' : 'no'], [t('kv_pvp_dbg'), b.pvp_daily_award_debug ? t('st_on') : t('st_off')]];
+  if (b.camp_end_week !== undefined) bgPairs.push([t('kv_camp_week'), b.camp_end_week], [t('kv_camp_off'), b.camp_week_offset ?? 0]);
+  $('bState').innerHTML = kv(bgPairs) + (b.role_delete_error ? `<div class="err">${esc(b.role_delete_error)}</div>` : '');
 }
+let lastGSDebug = false;
+function runClusterAction(action, arg) {
+  if (!confirm(t('confirm_act').replace('{a}', action))) return;
+  post('/api/ops/cluster-action', {action, arg: String(arg ?? '')})
+    .then(j => { msg(j.message); $('clOpsOut').textContent = j.message; load(); })
+    .catch(e => msg(e.message, true));
+}
+$('gsDbgToggle').onclick = () => post('/api/ops/gs-debug', {enabled: !lastGSDebug})
+  .then(j => { msg(t('kv_gs_debug') + ': ' + (j.enabled ? t('st_on') : t('st_off'))); load(); })
+  .catch(e => msg(e.message, true));
+$('actTopRefresh').onclick = () => runClusterAction('top_refresh', '');
+$('actCampReward').onclick = () => runClusterAction('camp_reward', '');
+$('actCampClear').onclick = () => runClusterAction('camp_central_clear', '');
+$('actArenaSnap').onclick = () => runClusterAction('arena_snapshot', '');
+$('actPvpAward').onclick = () => runClusterAction('pvp_award_debug', '');
+$('actCampWeek').onclick = () => runClusterAction('camp_week_offset', $('campWeekOff').value);
 function forbid(remove) {
   const h = $('fHours').value.trim();
   const seconds = remove ? 0 : (h === '' ? 20*365*86400 : Math.round(parseFloat(h) * 3600));
