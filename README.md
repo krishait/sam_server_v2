@@ -8,10 +8,10 @@ Rewritten Go services for Sword and Magic (SAM): the network stack (`net_v2/`) r
 
 | System | Module | Progress | Status | Details |
 |---|---|---|---|---|
-| **Network Stack (`db`, `query`, `ctrl`, `gate`, Web/IWEB)** | `net_v2/` | `██████████` **~98%** | Production / Testing | SQLite DB, auction query, multi-gate, cross-server (`centralcs`), couple/home/blood/arena/chaos/platform-home/top-schedule managers, cross-server reconnect fixes, player mail & auction fixes, Web Admin, `gsbot` & `e2etest` |
+| **Network Stack (`db`, `query`, `ctrl`, `gate`, Web/IWEB)** | `net_v2/` | `██████████` **~99%** | Production / Testing | SQLite DB, auction query, multi-gate, cross-server (`centralcs`), couple/home/blood/arena/chaos/platform-home/top-schedule managers, all `ctrl` debug commands, cross-server reconnect fixes, player mail & auction fixes, Web Admin (SVG telemetry, cluster/line controls), `gsbot` & `e2etest` |
 | **SDK Services (`billing`, `logd`, `hestia`)** | `sdk_v2/` | `██████████` **~98%** | Done / Testing | Drop-in Go replacements, `funcswitch.xml`, site event push |
-| **Go Game Server (`gogs` + `skillhost` + `growthhost`)** | `gogs/` | `█████████░` **~94%** | Feature-complete / Testing | Models/appearance/transforms/summons, NPCs/monsters/navmesh/`bezier.bytes` paths, AI Lua scripts & world bosses, `libskill.so` combat/buffs/blood runes/PvP/duels, `libtask.so` quests/mines/zones, progression (`growthhost`), dungeons/Tower/Blood/3v3/Battlefields/Chaos/Transformation/Guild War/Camp War, couples/weddings/homes, top-list titles/server level, mail & auction; open: minor polish & live client testing |
-| **Release, Control & Testing** | `gogs_server/` | `██████████` **~96%** | Done | Multi-line (`server1` + `cross` + `SDK`) layout, `servman.sh` (`check` / `test`), live `e2etest` runner |
+| **Go Game Server (`gogs` + `skillhost` + `growthhost`)** | `gogs/` | `██████████` **~98%** | Feature-complete / Testing | Models/appearance/transforms/summons, NPCs/monsters/navmesh/`bezier.bytes` paths, AI Lua scripts & world bosses, `libskill.so` combat/buffs/blood runes/PvP/duels, `libtask.so` quests/mines/zones, progression (`growthhost`), dungeons/Tower/Blood/3v3/Battlefields/Chaos/Transformation/Guild War/Camp War, couples/weddings/homes, top-list titles/server level, mail & auction; open: minor polish & live client testing |
+| **Release, Control & Testing** | `gogs_server/` | `██████████` **~97%** | Done | Multi-line (`server1` + `cross` + `SDK`) layout, `servman.sh` (`check` / `test`), live `e2etest` runner |
 
 ## Structure
 
