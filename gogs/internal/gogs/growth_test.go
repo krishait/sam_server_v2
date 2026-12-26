@@ -1,6 +1,7 @@
 package gogs
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"os"
@@ -1164,5 +1165,34 @@ func TestGrowVIPNewRolePositiveHP(t *testing.T) {
 	}
 	if hpOff <= 0 || dmgOff <= 0 {
 		t.Fatalf("VIP new role got non-positive growExtra: enh1_hp=%d enh1_dmg=%d (extra=%v)", hpOff, dmgOff, extra)
+	}
+}
+
+func TestGrowOwnPartsInitializesEmptySkillData(t *testing.T) {
+	s := New(DefaultConfig())
+	p := &Player{RoleID: 42, Prof: 4, Level: 2, info: &roleData{}, visible: map[int64]bool{}}
+	initSkills := []byte{2, 1, 0, 59, 0, 1}
+
+	sent := &roleData{}
+	a := &growAns{
+		before: roleData{Detail: uproto.RoleDetail{SkillData: append([]byte(nil), initSkills...)}},
+		after:  roleData{Detail: uproto.RoleDetail{SkillData: append([]byte(nil), initSkills...)}},
+	}
+	s.growOwnParts(p, sent, a)
+	if !a.skills {
+		t.Fatal("expected a.skills = true when sent SkillData was empty and growthhost initialized it")
+	}
+	if got := s.skillData(p); !bytes.Equal(got, initSkills) {
+		t.Fatalf("skillData = %x, want %x", got, initSkills)
+	}
+
+	sentNonEmpty := &roleData{Detail: uproto.RoleDetail{SkillData: append([]byte(nil), initSkills...)}}
+	a2 := &growAns{
+		before: roleData{Detail: uproto.RoleDetail{SkillData: append([]byte(nil), initSkills...)}},
+		after:  roleData{Detail: uproto.RoleDetail{SkillData: append([]byte(nil), initSkills...)}},
+	}
+	s.growOwnParts(p, sentNonEmpty, a2)
+	if a2.skills {
+		t.Fatal("expected a2.skills = false when sent, before, and after SkillData are identical and non-empty")
 	}
 }

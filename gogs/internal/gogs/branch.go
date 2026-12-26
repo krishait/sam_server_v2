@@ -70,6 +70,14 @@ func parseActiveRunes(data []byte) (runes [4]uint16) {
 	return
 }
 
+// effectiveBranch is gs active_prop::Branch(): 0 (unset on a new role) acts as 1.
+func effectiveBranch(b uint8) uint8 {
+	if b == 1 || b == 2 {
+		return b
+	}
+	return 1
+}
+
 // sendBranchSkills sends branch_skill_data. skillPkt is the skill_data packet
 // of skillhost (nil = none); it is used for a role without saved skills,
 // which then has the innate ones of its profession.
@@ -89,6 +97,6 @@ func (s *Server) sendBranchSkills(p *Player, skillPkt []byte) {
 	for _, id := range parseActiveRunes(d.BranchSketchData) {
 		runes = append(runes, id)
 	}
-	s.sendCmd(p, "branch_skill_data", map[string]any{"branch": d.Branch, "skill_count": len(list),
+	s.sendCmd(p, "branch_skill_data", map[string]any{"branch": effectiveBranch(d.Branch), "skill_count": len(list),
 		"skill_pairs": list, "active_rune_skill": runes})
 }

@@ -96,3 +96,33 @@ func TestBranchSkillPacket(t *testing.T) {
 		}
 	}
 }
+
+func TestEffectiveBranchNormalization(t *testing.T) {
+	for _, tc := range []struct {
+		raw  uint8
+		want int64
+	}{
+		{0, 1},
+		{1, 1},
+		{2, 2},
+		{3, 1},
+	} {
+		s := New(DefaultConfig())
+		p := branchPlayer(uproto.RoleDetail{Prof: 4, Branch: tc.raw, Level: 2, SkillData: []byte{2, 1, 0, 59, 0, 1}})
+		s.world.add(p)
+		next := testGateCapture(t, s)
+		got := make(chan []*gsproto.Msg, 1)
+		go func() { got <- []*gsproto.Msg{next(), next(), next()} }()
+		s.sendSelf(p)
+		s.sendBranchSkills(p, nil)
+		msgs := <-got
+		if msgs[0].Name != "self_info" || msgs[1].Name != "self_info_00" || msgs[2].Name != "branch_skill_data" {
+			t.Fatalf("raw branch %d: got %s, %s, %s", tc.raw, msgs[0].Name, msgs[1].Name, msgs[2].Name)
+		}
+		for _, m := range []*gsproto.Msg{msgs[0], msgs[2]} {
+			if br, ok := m.Fields.Int("branch"); !ok || br != tc.want {
+				t.Fatalf("raw branch %d: %s.branch = %v (ok=%v), want %d", tc.raw, m.Name, br, ok, tc.want)
+			}
+		}
+	}
+}

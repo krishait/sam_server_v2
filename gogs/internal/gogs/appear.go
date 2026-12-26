@@ -160,7 +160,7 @@ func (s *Server) applyAppearFields(pp *Player, dst map[string]any) {
 		return
 	}
 	d := s.detailOf(pp) // growth_role.go
-	dst["branch"] = d.Branch
+	dst["branch"] = effectiveBranch(d.Branch)
 	dst["pkLevel"] = pkLevel(d.PkValue)
 	dst["skinId"] = d.SkinId
 	c := s.coupleOf(pp)

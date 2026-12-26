@@ -223,7 +223,7 @@ func (s *Server) growRunLocked(p *Player, r *growRole, what string, flags uint32
 		s.pkSend(p, false) // pvp.go
 	}
 	s.arenaSync(p, r) // arena.go
-	s.growOwnParts(p, a)
+	s.growOwnParts(p, sent, a)
 	for _, l := range a.logs {
 		s.growLogLine(l)
 	}
@@ -356,7 +356,7 @@ func (s *Server) growBag(p *Player, b *playerBag, a *growAns) {
 
 // growOwnParts takes over the change of what gogs keeps by itself outside of
 // the bags.
-func (s *Server) growOwnParts(p *Player, a *growAns) {
+func (s *Server) growOwnParts(p *Player, sent *roleData, a *growAns) {
 	a.skills = s.leagueTake(p, &a.before, &a.after) || a.skills // league.go
 	a.skills = s.profTake(p, &a.before, &a.after) || a.skills   // prof.go
 	x, y := &a.before.Detail, &a.after.Detail
@@ -385,7 +385,7 @@ func (s *Server) growOwnParts(p *Player, a *growAns) {
 	if !reflect.DeepEqual(x.LongCooldownData, y.LongCooldownData) {
 		s.exchTakeCD(p, x.LongCooldownData, y.LongCooldownData)
 	}
-	if !reflect.DeepEqual(x.SkillData, y.SkillData) {
+	if !reflect.DeepEqual(x.SkillData, y.SkillData) || (len(sent.Detail.SkillData) == 0 && len(y.SkillData) > 0) {
 		s.skillSaves.Store(p.RoleID, append([]byte(nil), y.SkillData...))
 		a.skills = true
 	}
