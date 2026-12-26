@@ -76,6 +76,7 @@ const (
 	errInstNoInst     = 0x185
 	errInstTowerTeam  = 0x1ad // the tower is not for a team
 	errInstGrade      = 0x18b // premise instance grade
+	errInstFightValue = 0x5f  // min_fight_value not met
 
 	instTypeTower = 12
 	instTypeMaze  = 14
@@ -129,6 +130,7 @@ type instTempl struct {
 	open                       []instOpenSlot
 	difficulty                 int32
 	vital                      int32             // vitality for the first enter (growth_role.go)
+	minFight                   int32             // min_fight_value (platformJudge)
 	levelMode, level           int32             // npc_level.go
 	packs                      map[uint32]uint32 // the tower: monster package -> monster of this floor
 	mode                       uint8             // ctrl: 0 = the members of a team go in without being asked
@@ -165,7 +167,7 @@ func (s *Server) instTemplOf(tid int32) *instTempl {
 		bornTid: g(0x50), rebornTid: g(0x54), commander: g(0x58), autoTask: g(0x5c), firstTask: g(0x60), finishSecs: g(0x64),
 		minTeam: g(0x6c), maxTeam: g(0x70), daily: g(0x74), shared: g(0x78),
 		minLvl: int32(uint8(g(0x84))), maxLvl: int32(uint8(g(0x88))),
-		itemID: g(0xa4), itemNeed: g(0xa8), itemCost: g(0xac), vital: g(0x8c)}
+		itemID: g(0xa4), itemNeed: g(0xa8), itemCost: g(0xac), vital: g(0x8c), minFight: g(0x90)}
 	if t.maxLvl == 0 {
 		t.maxLvl = 200
 	}

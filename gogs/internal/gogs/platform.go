@@ -116,6 +116,9 @@ func (s *Server) platformJudge(p *Player, t *instTempl, batch int8) int32 {
 	if code := s.instCheckBatch(p, t, false, batch); code != 0 {
 		return code
 	}
+	if t.minFight > 0 && p.info != nil && int32(s.detailOf(p).FightValue) < t.minFight {
+		return errInstFightValue
+	}
 	if s.instOfKey(s.world.snap(p).WorldTid) != nil {
 		return errInstInside
 	}

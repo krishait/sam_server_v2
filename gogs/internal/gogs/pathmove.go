@@ -75,6 +75,13 @@ func (f *flight) due() time.Duration {
 	return time.Duration(f.stay) * time.Millisecond
 }
 
+func (s *Server) flightTime() time.Time {
+	if s.flightNow != nil {
+		return s.flightNow()
+	}
+	return time.Now()
+}
+
 func (s *Server) flightOf(role int64) *flight {
 	s.flightMu.Lock()
 	defer s.flightMu.Unlock()
@@ -104,7 +111,7 @@ func (s *Server) flightStart(p *Player, id int32) {
 		s.flightCancel(p)
 		v = s.world.snap(p)
 	}
-	f := &flight{id: id, world: v.WorldTid, pts: pts, stay: stay, since: time.Now()}
+	f := &flight{id: id, world: v.WorldTid, pts: pts, stay: stay, since: s.flightTime()}
 	if a := pts[0].pos; f.far(v, 0, flightStartFar) {
 		s.jumpTo(p, v.WorldTid, a[0], a[1], a[2], v.Dir)
 	}
@@ -216,11 +223,20 @@ func (s *Server) handleFlightCmd(p *Player, name string, m gsproto.Obj) bool {
 	case "pathmove_checkpoint": // PlayerPathMove::CmdUpdateCheckPoint
 		i, _ := m.Int("checkpoint")
 		v := s.world.snap(p)
+		now := s.flightTime()
+		var tooFast bool
 		s.flightMu.Lock()
 		if f := s.flights[p.RoleID]; f != nil && int(i) == f.point+1 && int(i) < len(f.pts) && !f.far(v, int(i), flightPointFar) {
-			f.point, f.since = int(i), time.Now()
+			if due := f.due(); due >= 2*time.Second && now.Sub(f.since) < due/2-time.Second {
+				tooFast = true
+			} else {
+				f.point, f.since = int(i), now
+			}
 		}
 		s.flightMu.Unlock()
+		if tooFast {
+			s.count("flight.fast")
+		}
 	case "pathmove_segment_end": // CmdSegmentEnd
 		seg, _ := m.Int("path_segment")
 		f := s.flightOf(p.RoleID)

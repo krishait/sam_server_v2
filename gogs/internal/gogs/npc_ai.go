@@ -85,6 +85,7 @@ type npcAI struct {
 	moved     bool      // a move was sent since the last stop
 	target    int64     // current target
 	until     time.Time // aggro_time of the current target runs out
+	decayAt   time.Time // aggro_half_decay: next halving time
 
 	started    bool            // policy start-combat triggers ran
 	task       *npcSkillTask   // policy skill to cast (SkillTask2)
@@ -112,6 +113,7 @@ type npcAIParams struct {
 	follow     float32 // attack_follow_range
 	run        float32
 	aggroTime  time.Duration
+	halfDecay  time.Duration // aggro_half_decay (@272)
 	atk        int32
 	passive    int32
 	passiveLvl int32
@@ -129,6 +131,9 @@ func npcAIParamsOf(raw []byte) npcAIParams {
 		aggroTime: time.Duration(f(268) * float32(time.Second)),
 		atk:       int32(le32(raw, 704)), passive: int32(le32(raw, 1028)), passiveLvl: int32(le32(raw, 1032)),
 		size: f(36), helpMode: le32(raw, 244), helpRange: f(248)}
+	if d := f(272); d > 0 {
+		p.halfDecay = time.Duration(d * float32(time.Second))
+	}
 	p.attacks = raw[1048] != 0
 	if p.ignore <= 0 {
 		p.ignore = npcAIDefaultLeash
@@ -231,6 +236,9 @@ func (n *npcSystem) addAggro(o *NPC, role int64, rage int32, now time.Time) bool
 			return false
 		}
 		o.ai = &npcAI{aggro: map[int64]int32{}, lastX: o.X, lastY: o.Y, lastZ: o.Z, moved: o.mv.moved}
+		if p.halfDecay > 0 {
+			o.ai.decayAt = now.Add(p.halfDecay)
+		}
 		o.mv.cruising, o.mv.rest = false, 0
 		start = true
 	}
@@ -704,6 +712,12 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 	}
 	if dist2D(o.X, o.Z, ai.lastX, ai.lastZ) > p.follow { // too far from where the fight began
 		return n.startHome(w, o, p, out)
+	}
+	if p.halfDecay > 0 && !ai.decayAt.IsZero() && !now.Before(ai.decayAt) { // aggro_half_decay
+		for role, r := range ai.aggro {
+			ai.aggro[role] = max(r/2, 1)
+		}
+		ai.decayAt = now.Add(p.halfDecay)
 	}
 	if ai.target != 0 && p.aggroTime > 0 && now.After(ai.until) { // AggroPolicy::OnHeartbeat
 		delete(ai.aggro, ai.target)

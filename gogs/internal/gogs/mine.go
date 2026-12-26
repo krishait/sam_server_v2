@@ -55,6 +55,7 @@ import (
 	"log"
 	"math"
 	"math/rand"
+	"slices"
 	"sync"
 	"time"
 )
@@ -100,6 +101,8 @@ type mineTmpl struct {
 	exclMap              int32
 	inst                 int32  // instance_tid_when_success
 	chaos                uint32 // chaos_element_tid
+	shareInTeam          bool   // is_share_in_team
+	maxShare             int32  // player_max_share_num
 
 	scene             [4][2]int32 // modify_scene_param_when_success {key, delta}
 	mobPack, minePack int32       // called when gathered (minion.go)
@@ -145,6 +148,7 @@ func readMineTmpl(raw []byte) mineTmpl {
 		}
 	}
 	if len(raw) >= 396 {
+		t.shareInTeam, t.maxShare = u(336) != 0, int32(u(340))
 		t.league, t.exclMap, t.inst, t.chaos = u(348) != 0, int32(u(352)), int32(u(388)), u(392)
 	}
 	t.mobPack, t.minePack = int32(u(120)), int32(u(124))
@@ -742,7 +746,13 @@ func (s *Server) gatherDone(p *Player, g *gathering) {
 		if mo.gift != 0 {
 			extra = s.homeGather(p, m) // home_world.go
 		}
-		s.mineDrop(p, m, extra)
+		for i, target := range s.mineShareTargets(p, m) {
+			if i == 0 {
+				s.mineDrop(target, m, extra)
+			} else {
+				s.mineDrop(target, m, nil)
+			}
+		}
 	}
 	if first {
 		s.mineRune(p, t.rune, t.runeLevel)
@@ -812,6 +822,37 @@ func (s *Server) mineLeave(role int64) {
 	ms.mu.Lock()
 	delete(ms.chaos, role)
 	ms.mu.Unlock()
+}
+
+// mineShareTargets returns who gets drops from gathering m: always p first,
+// followed by nearby alive teammates in the same world when is_share_in_team
+// is set, capped by player_max_share_num when > 0.
+func (s *Server) mineShareTargets(p *Player, m *matter) []*Player {
+	out := []*Player{p}
+	if !m.mine.t.shareInTeam || s.teamOf(p.RoleID) == 0 {
+		return out
+	}
+	mates := s.teamMates(p.RoleID)
+	slices.Sort(mates)
+	r2 := s.world.radius * s.world.radius
+	for _, id := range mates {
+		if id == p.RoleID {
+			continue
+		}
+		if m.mine.t.maxShare > 0 && len(out) >= int(m.mine.t.maxShare) {
+			break
+		}
+		o := s.world.Get(id)
+		if o == nil || s.isDead(o) {
+			continue
+		}
+		v := s.world.snap(o)
+		dx, dz := v.X-m.x, v.Z-m.z
+		if v.WorldTid == m.world && dx*dx+dz*dz <= r2 {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 // mineDrop asks skillhost for the drop of the mine's tables (op 0x14); the

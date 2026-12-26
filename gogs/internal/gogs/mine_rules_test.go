@@ -313,3 +313,53 @@ func TestMineSkill(t *testing.T) {
 	gatherAt(s, p, fire)
 	waitFor(t, "gathered with the buff", func() bool { return s.Stats()["mine.gathered"] == 2 })
 }
+
+func TestMineShareInTeam(t *testing.T) {
+	raw := make([]byte, 396)
+	binary.LittleEndian.PutUint32(raw[336:], 1) // is_share_in_team
+	binary.LittleEndian.PutUint32(raw[340:], 3) // player_max_share_num
+	tmpl := readMineTmpl(raw)
+	if !tmpl.shareInTeam || tmpl.maxShare != 3 {
+		t.Fatalf("readMineTmpl share=%v max=%d", tmpl.shareInTeam, tmpl.maxShare)
+	}
+
+	s := New(DefaultConfig())
+	s.combat = &combatSys{s: s, actors: map[int64]*combatActor{}}
+	add := func(id int64, world int32, x, z float32, dead bool) *Player {
+		p := &Player{RoleID: id, WorldTid: world, X: x, Z: z, info: &roleData{}, visible: map[int64]bool{}}
+		s.world.add(p)
+		s.teamSt().mu.Lock()
+		s.teamSt().of[id] = 100
+		s.teamSt().mu.Unlock()
+		if dead {
+			s.combat.mu.Lock()
+			s.combat.actors[id] = &combatActor{known: true, dead: true}
+			s.combat.mu.Unlock()
+		}
+		return p
+	}
+	gatherer := add(1, 2, 0, 0, false)
+	add(2, 2, 5, 0, false)    // eligible
+	add(3, 2, 500, 0, false)  // too far
+	add(4, 2, 2, 0, true)     // dead
+	add(5, 3, 0, 0, false)    // different world
+	add(6, 2, 3, 0, false)    // eligible
+	add(7, 2, 4, 0, false)    // eligible, capped out by maxShare=3
+
+	m := &matter{world: 2, x: 0, z: 0, mine: &mineObj{t: tmpl}}
+	targets := s.mineShareTargets(gatherer, m)
+	if len(targets) != 3 || targets[0].RoleID != 1 || targets[1].RoleID != 2 || targets[2].RoleID != 6 {
+		ids := make([]int64, len(targets))
+		for i, p := range targets {
+			ids[i] = p.RoleID
+		}
+		t.Fatalf("got share targets %v, want [1 2 6]", ids)
+	}
+
+	// Without is_share_in_team only gatherer receives drops.
+	m.mine.t.shareInTeam = false
+	targets = s.mineShareTargets(gatherer, m)
+	if len(targets) != 1 || targets[0].RoleID != 1 {
+		t.Fatalf("non-shared mine returned %d targets", len(targets))
+	}
+}

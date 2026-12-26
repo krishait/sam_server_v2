@@ -292,10 +292,25 @@ func runTopScripts(dir string, tables map[int32][]int64) (map[int64][]int32, err
 		L.Push(lua.LString(name))
 		L.Call(1, 0)
 	}
+	// Remap real role IDs to compact 1-based indices: gopher-lua treats any integer
+	// key in [1, MaxArrayIndex=1<<24) as a dense array index and pads tb.array with
+	// LNil up to that ID (real roleIDs in 65536..16711680 allocate hundreds of MB per table).
+	roleToIdx := map[int64]int{}
+	var idxToRole []int64
+	compact := func(role int64) int {
+		if idx, ok := roleToIdx[role]; ok {
+			return idx
+		}
+		idxToRole = append(idxToRole, role)
+		idx := len(idxToRole)
+		roleToIdx[role] = idx
+		return idx
+	}
 	for id, l := range tables {
 		tb := L.NewTable()
 		for k, role := range l {
-			if tb.RawGet(lua.LNumber(role)) != lua.LNil {
+			ci := compact(role)
+			if tb.RawGetInt(ci) != lua.LNil {
 				continue
 			}
 			it := L.NewTable()
@@ -303,7 +318,7 @@ func runTopScripts(dir string, tables map[int32][]int64) (map[int64][]int32, err
 				it.RawSetString(f, lua.LNumber(0))
 			}
 			it.RawSetString("rank", lua.LNumber(k+1))
-			tb.RawSet(lua.LNumber(role), it)
+			tb.RawSetInt(ci, it)
 		}
 		L.SetGlobal(fmt.Sprintf("tab%d", id), tb)
 	}
@@ -326,14 +341,19 @@ func runTopScripts(dir string, tables map[int32][]int64) (map[int64][]int32, err
 	}
 	titles := map[int64][]int32{}
 	res.ForEach(func(k, v lua.LValue) {
-		role, ok := k.(lua.LNumber)
+		ci, ok := k.(lua.LNumber)
 		l, ok2 := v.(*lua.LTable)
 		if !ok || !ok2 || l.Len() == 0 {
 			return
 		}
+		idx := int(ci)
+		if idx < 1 || idx > len(idxToRole) {
+			return
+		}
+		role := idxToRole[idx-1]
 		for i := 1; i <= l.Len(); i++ {
-			if id, ok := l.RawGetInt(i).(lua.LNumber); ok && id > 0 && !slices.Contains(titles[int64(role)], int32(id)) {
-				titles[int64(role)] = append(titles[int64(role)], int32(id))
+			if id, ok := l.RawGetInt(i).(lua.LNumber); ok && id > 0 && !slices.Contains(titles[role], int32(id)) {
+				titles[role] = append(titles[role], int32(id))
 			}
 		}
 	})

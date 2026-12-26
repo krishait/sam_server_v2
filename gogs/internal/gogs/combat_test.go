@@ -401,3 +401,33 @@ func TestSubObjPosBroadcast(t *testing.T) {
 		}
 	}
 }
+
+func TestPutRolePersistsHPMP(t *testing.T) {
+	s := New(DefaultConfig())
+	p := &Player{RoleID: 10, WorldTid: 2, info: &roleData{}}
+	p.info.Detail.Hp, p.info.Detail.Mp = 100, 50
+	s.world.add(p)
+
+	// unknown actor leaves HP/MP untouched
+	v := s.roleValue(p, false)
+	if v.Detail.Hp != 100 || v.Detail.Mp != 50 {
+		t.Fatalf("unknown actor changed HP/MP: %d/%d", v.Detail.Hp, v.Detail.Mp)
+	}
+
+	// known alive actor writes current HP/MP into PutRole value
+	s.combat = &combatSys{s: s, actors: map[int64]*combatActor{p.RoleID: {known: true, hp: 77, maxHP: 100, mp: 33, maxMP: 50}}}
+	v = s.roleValue(p, false)
+	if v.Detail.Hp != 77 || v.Detail.Mp != 33 {
+		t.Fatalf("PutRole HP/MP = %d/%d, want 77/33", v.Detail.Hp, v.Detail.Mp)
+	}
+
+	// dead actor leaves HP/MP untouched
+	s.combat.mu.Lock()
+	s.combat.actors[p.RoleID].dead = true
+	s.combat.actors[p.RoleID].hp = 0
+	s.combat.mu.Unlock()
+	v = s.roleValue(p, false)
+	if v.Detail.Hp != 100 || v.Detail.Mp != 50 {
+		t.Fatalf("dead actor changed HP/MP: %d/%d", v.Detail.Hp, v.Detail.Mp)
+	}
+}

@@ -144,8 +144,9 @@ type Server struct {
 	homes      homeSys       // home.go
 	tops       topState      // top_title.go
 
-	flightMu sync.Mutex // pathmove.go
-	flights  map[int64]*flight
+	flightMu  sync.Mutex // pathmove.go
+	flights   map[int64]*flight
+	flightNow func() time.Time
 
 	posMu   sync.Mutex // exclusive.go: validPos
 	posAsks map[int64]func(float32)
@@ -546,9 +547,9 @@ func (s *Server) roleValue(p *Player, all bool) roleData {
 	s.skillSave(p, &v)                                      // learn.go: skills (RoleDetail.SkillData)
 	s.mazeSave(p, &v)                                       // maze.go: apocalypse_maze_data
 	s.coupleSave(p, &v)                                     // couple.go: the cooldown of the jump to the other one
+	s.combatKeep(p, &v)                                     // combat.go: current HP/MP
 	if all {
-		s.taskKeep(p, &v)   // task.go
-		s.combatKeep(p, &v) // combat.go
+		s.taskKeep(p, &v) // task.go
 	}
 	return v
 }

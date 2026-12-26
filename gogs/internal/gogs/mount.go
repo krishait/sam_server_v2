@@ -20,21 +20,36 @@ package gogs
 //   - Object info (self_info / player_info infoState) carries state 0x2000 with
 //     ridingLvl, idRiding, ridingType.
 //
-// The mount speed: mount_speed.go. Not done here: the checks of world limits,
-// combat and forbid_mount, mount_info for oper 2, time limits.
+// The mount speed: mount_speed.go.
 
 import (
 	"encoding/binary"
+	"encoding/xml"
+	"io"
+	"log"
+	"os"
+	"strconv"
+	"strings"
 	"sync"
+	"time"
+	"unicode/utf16"
 
+	"samnet/internal/gamedata"
 	"samnet/internal/gsproto"
 )
 
 const stateRiding = 0x2000 // object state: on a mount
 
 type mountItem struct {
-	id    int32
-	level int32
+	id       int32
+	level    int32
+	blessing int32
+	star     [8]byte
+}
+
+type mountTimed struct {
+	id     int32
+	expire int64
 }
 
 type mountData struct {
@@ -42,7 +57,7 @@ type mountData struct {
 	current int32
 	switch_ int32
 	items   []mountItem
-	timed   []int32
+	timed   []mountTimed
 }
 
 // parseMountData reads PlayerMount::Save; ok false when it does not fit.
@@ -82,37 +97,46 @@ func parseMountData(b []byte) mountData {
 	for i := 0; i < n; i++ {
 		id, ok1 := i32()
 		lvl, ok2 := i32()
-		_, ok3 := i32() // blessing
+		bless, ok3 := i32()
 		if !ok1 || !ok2 || !ok3 || off+8 > len(b) {
 			return d
 		}
+		var star [8]byte
+		copy(star[:], b[off:off+8])
 		off += 8 // sublevels
-		d.items = append(d.items, mountItem{id: id, level: lvl})
+		d.items = append(d.items, mountItem{id: id, level: lvl, blessing: bless, star: star})
 	}
 	if n, ok = i16(); ok && n > 0 {
 		for i := 0; i < n && off+12 <= len(b); i++ {
 			id, _ := i32()
+			exp := int64(binary.LittleEndian.Uint64(b[off:]))
 			off += 8
-			d.timed = append(d.timed, id)
+			d.timed = append(d.timed, mountTimed{id: id, expire: exp})
 		}
 	}
 	d.ok = true
 	return d
 }
 
-// level of an owned mount; ok false if the role does not have it.
-func (d *mountData) level(tid int32) (int32, bool) {
+// levelAt returns the level of an owned mount at unix time now; ok false if
+// the role does not have it or a time-limited mount has expired.
+func (d *mountData) levelAt(tid int32, now int64) (int32, bool) {
 	for _, it := range d.items {
 		if it.id == tid {
 			return it.level, true
 		}
 	}
-	for _, id := range d.timed {
-		if id == tid {
+	for _, t := range d.timed {
+		if t.id == tid && (t.expire == 0 || t.expire > now) {
 			return 0, true
 		}
 	}
 	return 0, false
+}
+
+// level of an owned mount; ok false if the role does not have it or it expired.
+func (d *mountData) level(tid int32) (int32, bool) {
+	return d.levelAt(tid, time.Now().Unix())
 }
 
 type mountState struct {
@@ -123,8 +147,77 @@ type mountState struct {
 }
 
 type mountTable struct {
-	mu sync.Mutex
-	m  map[int64]*mountState
+	mu         sync.Mutex
+	m          map[int64]*mountState
+	forbidOnce sync.Once
+	forbid     map[int32]bool // worlds with forbidride="1" in InstanceInfoConfig.xml
+}
+
+// forbidRide reports whether mounts are forbidden in worldTid.
+func (s *Server) forbidRide(worldTid int32) bool {
+	t := &s.mounts
+	t.forbidOnce.Do(func() {
+		if s.cfg.GSConf == "" {
+			return
+		}
+		conf, err := gamedata.LoadConf(s.cfg.GSConf)
+		if err != nil {
+			log.Printf("gogs: forbidride config: %v", err)
+			return
+		}
+		m, err := loadForbidRide(instanceXMLPath(s.cfg, conf.Get("Script", "scene_xml_cfg")))
+		if err != nil {
+			log.Printf("gogs: forbidride xml: %v", err)
+			return
+		}
+		t.forbid = m
+	})
+	return t.forbid[worldTid]
+}
+
+// loadForbidRide reads <Instance id="..." forbidride="1"> from InstanceInfoConfig.xml.
+func loadForbidRide(path string) (map[int32]bool, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(b) >= 2 && b[0] == 0xff && b[1] == 0xfe {
+		u := make([]uint16, len(b)/2-1)
+		for i := range u {
+			u[i] = binary.LittleEndian.Uint16(b[2+2*i:])
+		}
+		b = []byte(string(utf16.Decode(u)))
+	}
+	out := map[int32]bool{}
+	d := xml.NewDecoder(strings.NewReader(string(b)))
+	d.Strict = false
+	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
+	for {
+		tok, err := d.Token()
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return out, err
+		}
+		e, ok := tok.(xml.StartElement)
+		if !ok || e.Name.Local != "Instance" {
+			continue
+		}
+		id, forbid := 0, false
+		for _, a := range e.Attr {
+			switch a.Name.Local {
+			case "id":
+				id, _ = strconv.Atoi(strings.TrimSpace(a.Value))
+			case "forbidride":
+				v, _ := strconv.Atoi(strings.TrimSpace(a.Value))
+				forbid = v != 0
+			}
+		}
+		if id > 0 && forbid {
+			out[int32(id)] = true
+		}
+	}
 }
 
 // mountOf returns the role's mount state, made from MountData the first time
@@ -143,7 +236,7 @@ func (s *Server) mountOf(p *Player) *mountState {
 	if p.info != nil {
 		m.data = parseMountData(s.detailOf(p).MountData)
 	}
-	if m.data.current != 0 {
+	if m.data.current != 0 && !s.forbidRide(s.mapTid(s.world.snap(p).WorldTid)) {
 		if lvl, ok := m.data.level(m.data.current); ok {
 			m.id, m.level = m.data.current, lvl
 		}
@@ -195,6 +288,9 @@ func (s *Server) handleMountCmd(p *Player, name string, f gsproto.Obj) bool {
 	m := s.mountOf(p)
 	dead := s.isDead(p)
 	forbid := s.shapeForbidsMount(p.RoleID)
+	fighting := s.fighting(p)
+	flying := s.flightOf(p.RoleID) != nil
+	worldForbid := s.forbidRide(s.mapTid(s.world.snap(p).WorldTid))
 	bound := s.bindOf(p.RoleID).typ
 	if oper == 1 && (bound != 0 || s.cruising(p.RoleID)) { // PlayerImpl::DoMount: not in a hug, on a shared mount, in a parade
 		s.count("mount.refused")
@@ -202,8 +298,9 @@ func (s *Server) handleMountCmd(p *Player, name string, f gsproto.Obj) bool {
 		return true
 	}
 	s.mounts.mu.Lock()
-	var send bool
-	var id, lvl int32
+	var send, sendInfo bool
+	var id, lvl, curID, swID int32
+	var items []mountItem
 	switch oper {
 	case 0: // get off
 		if m.id != 0 {
@@ -215,25 +312,52 @@ func (s *Server) handleMountCmd(p *Player, name string, f gsproto.Obj) bool {
 		if t == 0 {
 			t = m.data.switch_
 		}
-		// PlayerImpl::IsForbidMount: not in a shape of type 1 (shape.go)
-		if l, ok := m.data.level(t); ok && t != 0 && !dead && !forbid {
+		// PlayerImpl::IsForbidMount: not in a shape of type 1 (shape.go), combat, flight, or forbidride world
+		if l, ok := m.data.level(t); ok && t != 0 && !dead && !forbid && !fighting && !flying && !worldForbid {
 			m.id, m.level = t, l
 			id, lvl, send = t, l, true
 		}
 	case 2: // switch mount
 		if _, ok := m.data.level(int32(tid)); ok || tid == 0 {
 			m.data.switch_ = int32(tid)
+			curID, swID = m.id, m.data.switch_
+			items = append([]mountItem(nil), m.data.items...)
+			sendInfo = true
 		}
 	}
 	s.mounts.mu.Unlock()
-	s.count("mount." + map[bool]string{true: "ok", false: "refused"}[send || oper == 2])
+	s.count("mount." + map[bool]string{true: "ok", false: "refused"}[send || sendInfo])
 	if send {
 		if id == 0 && bound == bindOwner {
 			s.bindLeave(p) // bind.go: his guests get off too
 		}
 		s.sendMounting(p, id, lvl)
 	}
+	if sendInfo {
+		s.sendMountInfo(p, curID, swID, items)
+	}
 	return true
+}
+
+// sendMountInfo sends S2C mount_info (225) after changing the switch mount.
+func (s *Server) sendMountInfo(p *Player, curID, swID int32, items []mountItem) {
+	attrs := make([]any, len(items))
+	for i, it := range items {
+		star := it.star
+		attrs[i] = map[string]any{
+			"mountID":    it.id,
+			"mountLevel": uint8(it.level),
+			"mountStar":  star[:],
+			"bless":      it.blessing,
+		}
+	}
+	s.sendCmd(p, "mount_info", map[string]any{
+		"tid":        curID,
+		"switch_tid": swID,
+		"readnext":   uint8(0),
+		"num":        int16(len(items)),
+		"attrs":      attrs,
+	})
 }
 
 // sendMounting: player_mounting to the player and everyone around, then the

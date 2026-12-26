@@ -384,3 +384,24 @@ func TestInstanceDropSkillhost(t *testing.T) {
 		t.Fatalf("items: normal %d, hard %d", normal, hard)
 	}
 }
+
+func TestPlatformJudgeMinFightValue(t *testing.T) {
+	s := New(DefaultConfig())
+	p := &Player{RoleID: 5001, Level: 60, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
+	p.info.Detail = uproto.RoleDetail{Level: 60, WorldTid: 2, FightValue: 5000}
+	s.world.add(p)
+
+	tm := &instTempl{id: 9999, typ: 1, minLvl: 1, maxLvl: 100, minFight: 10000}
+	if code := s.platformJudge(p, tm, 0); code != errInstFightValue {
+		t.Fatalf("FightValue 5000 < 10000: got %#x, want %#x", code, errInstFightValue)
+	}
+	p.info.Detail.FightValue = 10000
+	if code := s.platformJudge(p, tm, 0); code != 0 {
+		t.Fatalf("FightValue 10000 == 10000: got %#x, want 0", code)
+	}
+	tm.minFight = 0
+	p.info.Detail.FightValue = 0
+	if code := s.platformJudge(p, tm, 0); code != 0 {
+		t.Fatalf("minFight 0: got %#x, want 0", code)
+	}
+}

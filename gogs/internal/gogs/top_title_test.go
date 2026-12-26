@@ -78,6 +78,33 @@ func TestTopScripts(t *testing.T) {
 	}
 }
 
+func TestRunTopScriptsLargeRoleIDs(t *testing.T) {
+	dir := `../../../gogs_server/config`
+	if _, err := os.Stat(dir + "/top_table.lua"); err != nil {
+		t.Skip("gogs_server/config/top_table.lua not available")
+	}
+	start := time.Now()
+	got, err := runTopScripts(dir, map[int32][]int64{
+		2001: {13041664, 16711680, 119209984},
+		2002: {16711680, 13041664, 119209984},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("runTopScripts took %v, expected <1s", elapsed)
+	}
+	if !slices.Contains(got[13041664], 19) || !slices.Contains(got[13041664], 2) {
+		t.Fatalf("role 13041664 titles = %v, want 19 and 2", got[13041664])
+	}
+	if !slices.Contains(got[16711680], 20) || !slices.Contains(got[16711680], 1) {
+		t.Fatalf("role 16711680 titles = %v, want 20 and 1", got[16711680])
+	}
+	if !slices.Contains(got[119209984], 20) || !slices.Contains(got[119209984], 2) {
+		t.Fatalf("role 119209984 titles = %v, want 20 and 2", got[119209984])
+	}
+}
+
 func TestServerStage(t *testing.T) {
 	conf := []serverStage{{topN: 10, average: 10}, {50, 50, 30, 39, 0.2}, {50, 60, 30, 49, 0.5}, {50, 70, 30, 59, 1}, {}}
 	n := func(num int, level int64) (l []int64) {

@@ -230,3 +230,41 @@ func TestNPCAIAggroTime(t *testing.T) {
 		t.Fatalf("target kept after aggro_time: %+v", *o.ai)
 	}
 }
+
+func TestNPCAIAggroHalfDecay(t *testing.T) {
+	o := &NPC{ID: npcID(2, 1), TID: 5, World: 2}
+	o.cb = npcCombat{raw: testMonsterRaw(false, 20, 999, 999, 4, 3), reg: true, atkRange: 2}
+	binary.LittleEndian.PutUint32(o.cb.raw[272:], math.Float32bits(2)) // aggro_half_decay = 2s
+	n := testAIWorld(o)
+	now := time.Now()
+	pl := map[int64]npcAIPlayer{
+		7: {world: 2, x: 100},
+		8: {world: 2, x: 100},
+		9: {world: 2, x: 100},
+	}
+	n.mu.Lock()
+	n.addAggro(o, 7, 100, now)
+	n.addAggro(o, 8, 1, now)
+	n.mu.Unlock()
+
+	n.aiTick(pl, now.Add(1*time.Second))
+	if o.ai.aggro[7] != 100 || o.ai.aggro[8] != 1 {
+		t.Fatalf("decayed too early: %v", o.ai.aggro)
+	}
+	n.aiTick(pl, now.Add(2*time.Second))
+	if o.ai.aggro[7] != 50 || o.ai.aggro[8] != 1 {
+		t.Fatalf("after 2s: got %v, want 7:50 8:1", o.ai.aggro)
+	}
+	n.aiTick(pl, now.Add(4*time.Second))
+	if o.ai.aggro[7] != 25 || o.ai.aggro[8] != 1 {
+		t.Fatalf("after 4s: got %v, want 7:25 8:1", o.ai.aggro)
+	}
+	// A new attacker with rage 30 takes aggro over decayed role 7 (25).
+	n.mu.Lock()
+	n.addAggro(o, 9, 30, now.Add(4*time.Second))
+	n.mu.Unlock()
+	n.aiTick(pl, now.Add(4500*time.Millisecond))
+	if o.ai.target != 9 {
+		t.Fatalf("expected target 9 after decay, got %d (aggro %v)", o.ai.target, o.ai.aggro)
+	}
+}

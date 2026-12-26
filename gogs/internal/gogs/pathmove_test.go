@@ -80,6 +80,8 @@ func flightCmd(s *Server, p *Player, name string, vals gsproto.Obj) { s.handleFl
 // TestFlights: every flight of the data, from the start to its end.
 func TestFlights(t *testing.T) {
 	s := exclusiveServer(t, "")
+	clock := time.Now()
+	s.flightNow = func() time.Time { return clock }
 	sent := gateCmds(t, s)
 	p := exclusivePlayer(s, 1001, 60, 6, 0, 0, 0)
 	watcher := exclusivePlayer(s, 1002, 60, 6, 0, 0, 0)
@@ -124,6 +126,9 @@ func TestFlights(t *testing.T) {
 			t.Fatalf("flight %d ended at its beginning", id)
 		}
 		for i := range pts {
+			if f := s.flightOf(p.RoleID); f != nil && i == f.point+1 {
+				clock = clock.Add(f.due())
+			}
 			s.world.move(p, mapTid, pts[i].pos[0], pts[i].pos[1], pts[i].pos[2], 0)
 			flightCmd(s, p, "pathmove_checkpoint", gsproto.Obj{{K: "checkpoint", V: int32(i)}})
 			if f := s.flightOf(p.RoleID); f == nil || f.point != i {
@@ -184,6 +189,25 @@ func TestFlights(t *testing.T) {
 	s.flightStart(p, id)
 	if s.flightOf(p.RoleID) != nil {
 		t.Fatal("a flight of another map")
+	}
+
+	// checkpoint sent too fast is rejected
+	s.jumpTo(p, mapTid, a[0], a[1], a[2], 0)
+	s.flightStart(p, id)
+	f := s.flightOf(p.RoleID)
+	if f == nil || f.due() < 2*time.Second {
+		t.Skip("flight segment too short for speed check")
+	}
+	fastBefore := s.Stats()["flight.fast"]
+	s.world.move(p, mapTid, pts[1].pos[0], pts[1].pos[1], pts[1].pos[2], 0)
+	flightCmd(s, p, "pathmove_checkpoint", gsproto.Obj{{K: "checkpoint", V: int32(1)}})
+	if s.Stats()["flight.fast"] != fastBefore+1 || s.flightOf(p.RoleID).point != 0 {
+		t.Fatalf("fast checkpoint accepted: fast=%d point=%d", s.Stats()["flight.fast"], s.flightOf(p.RoleID).point)
+	}
+	clock = clock.Add(f.due())
+	flightCmd(s, p, "pathmove_checkpoint", gsproto.Obj{{K: "checkpoint", V: int32(1)}})
+	if s.flightOf(p.RoleID).point != 1 {
+		t.Fatalf("normal checkpoint rejected: point=%d", s.flightOf(p.RoleID).point)
 	}
 }
 
