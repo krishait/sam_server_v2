@@ -2,10 +2,12 @@ package gogs
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -108,4 +110,61 @@ func TestSwitchProfEndToEnd(t *testing.T) {
 		return
 	}
 	waitFor(t, "the role saved", func() bool { b, d := read(); return b.Gender == 0 && d.Prof == 3 && d.Branch == 2 })
+}
+
+func TestC2SLogout(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "db.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const a = int64(65538)
+	seedRole(t, st, "bot1", a, "LogoutTest", 1, 50, 50)
+	line, enter := startTestLine(t, st, nil)
+
+	var gotResult atomic.Int32
+	gotResult.Store(-1)
+	b1, s1 := enter("bot1", a, func(typ uint32, body []byte) {
+		if typ == uproto.TypePlayerLogout {
+			var m uproto.PlayerLogout
+			if err := m.Decode(gnet.NewReader(body)); err == nil {
+				gotResult.Store(m.Result)
+			}
+		}
+	})
+	defer b1.Close()
+	waitFor(t, "self_info", func() bool { return s1.Snapshot().Self.Known })
+
+	p := line.World().Get(a)
+	if p == nil {
+		t.Fatal("player not in world")
+	}
+
+	// Capture error_msg codes for bad length (!= 4 -> 3) and negative type (-1 -> 5).
+	var mu sync.Mutex
+	var errs []int32
+	prevOut := line.bags.out
+	line.bags.out = func(_ *Player, pkt []byte) {
+		if len(pkt) >= 6 && binary.LittleEndian.Uint16(pkt[:2]) == s2cErrorMessage {
+			mu.Lock()
+			errs = append(errs, int32(binary.LittleEndian.Uint32(pkt[2:6])))
+			mu.Unlock()
+		}
+	}
+	line.handleLogout(p, newPkt(0).b)             // len 2 != 4 -> error 3
+	line.handleLogout(p, newPkt(0).u16(0xffff).b) // logout_type -1 -> error 5
+	line.bags.out = prevOut
+
+	mu.Lock()
+	gotErrs := append([]int32(nil), errs...)
+	mu.Unlock()
+	if len(gotErrs) != 2 || gotErrs[0] != 3 || gotErrs[1] != 5 {
+		t.Fatalf("expected error codes [3 5], got %v", gotErrs)
+	}
+
+	// Valid switch-character logout (logout_type = 0) via C2S packet.
+	if err := b1.SendRaw(newPkt(0).u16(0).b); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "logout result 0", func() bool { return gotResult.Load() == 0 && line.World().Get(a) == nil })
 }

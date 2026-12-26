@@ -491,7 +491,15 @@ bool ObjectInterface::GetMovePos(Vector3 p, Vector3& out) { return world_get_mov
 bool ObjectInterface::IsCombatState() { return A->combatUntil > g_now; }
 char ObjectInterface::GetCombatState() { return A->combatUntil > g_now ? 1 : 0; }
 char ObjectInterface::GetForceAttack() const { return pvp_force(A); }
-int ObjectInterface::GetPropType() const { return 0; }
+int ObjectInterface::GetPropType() const {
+  static const int tab[6][2] = {{2, 3}, {4, 1}, {1, 0}, {3, 4}, {0, 2}, {2, 1}};
+  if (!actor_ours(A) || A->npc || A->subobj) return -1;
+  int prof = A->prof();
+  if (prof < 1 || prof > 6) return -1;
+  int branch = A->prop[2];
+  if (branch != 1 && branch != 2) branch = 1;
+  return tab[prof - 1][branch - 1];
+}
 
 // ActiveImpl::FillAttackMsg (gs 0x51d39e); SubObjectImpl::FillAttackMsg (0x777014) is a no-op
 void ObjectInterface::FillAttackMsg(const XID&, AttackMSG& m) {
@@ -2300,7 +2308,7 @@ static void handle(uint8_t op, In& in) {
       for (int i = 0; i < n && !in.bad; i++) {
         uint16_t skill = in.get<uint16_t>();
         uint8_t lvl = in.get<uint8_t>();
-        if (skill && lvl) next[skill] = lvl;
+        if (skill && lvl && UESKILL::SkillInterface::GetType(skill) != 3) next[skill] = lvl;
       }
       if (in.bad || !a || a->npc) break;
       ObjectInterface oi(a);

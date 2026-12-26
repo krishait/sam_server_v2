@@ -750,6 +750,8 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 	}
 	s.count("c2s." + name)
 	switch name {
+	case "logout":
+		s.handleLogout(p, m.Data)
 	case "player_move":
 		if s.carried(p.RoleID) { // bind.go: another one moves him
 			return

@@ -844,9 +844,9 @@ void emitServantSkills(Gamer& g) {
   put(sym<int (*)(void*)>("_ZN14ServantManager17GetCurLuckSkillIDEv")(sm),
       sym<int (*)(void*)>("_ZN14ServantManager20GetCurLuckSkillLevelEv")(sm));
   const auto& m1 = *(const std::map<uint16_t, uint8_t>*)((const char*)sm + 0x60);
-  const auto& m2 = *(const std::map<uint16_t, uint8_t>*)((const char*)sm + 0x90);
   for (const auto& kv : m1) put(kv.first, kv.second);
-  for (const auto& kv : m2) put(kv.first, kv.second);
+  // m2 (sm + 0x90, ActivePassiveLuckySkill) is omitted: passive servant stats
+  // are already applied in growthhost (growExtra) and must not be double-counted.
   OutBuf o;
   o.put<uint16_t>((uint16_t)sk.size());
   for (const auto& kv : sk) o.put<uint16_t>(kv.first).put<uint8_t>(kv.second);

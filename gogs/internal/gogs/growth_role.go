@@ -984,6 +984,15 @@ func (s *Server) growEnter(p *Player) {
 		return
 	}
 	r.entry = a.packets
+	var fv []growPacket
+	for _, x := range a.packets {
+		if len(x.data) >= 2 && binary.LittleEndian.Uint16(x.data) == s2cFightValue {
+			fv = append(fv, x)
+		}
+	}
+	if len(fv) > 0 {
+		s.growSend(p, fv)
+	}
 	r.equip, r.skills, r.blood = false, false, false // skillhost gets the player after this
 	s.growProps(p, r, a.props)
 }
@@ -1016,7 +1025,6 @@ func (s *Server) growAllData(p *Player) {
 
 // growEntryIDs: packets of entering the world that get_all_data does not repeat.
 var growEntryIDs = map[uint16]bool{
-	129: true, // self_fight_value
 	136: true, // player_change_title
 	222: true, // vital_info
 	261: true, // compensate_exp_info
