@@ -1127,3 +1127,42 @@ func (g *growBench) topMount() int32 {
 	}
 	return id
 }
+
+func TestGrowBaseClearsVIPAndReputation(t *testing.T) {
+	d := uproto.RoleDetail{
+		VipData:           []byte{1, 2, 3},
+		ReputationData:    []byte{4, 5, 6},
+		IncReputationData: []byte{7, 8, 9},
+		TitleData:         []byte{10, 11, 12},
+		CurTitle:          73,
+	}
+	growBase(&d)
+	if len(d.VipData) != 0 || len(d.ReputationData) != 0 || len(d.IncReputationData) != 0 ||
+		len(d.TitleData) != 0 || d.CurTitle != 0 {
+		t.Fatalf("growBase left VIP/reputation/title fields: vip=%v repu=%v inc=%v title=%v cur=%d",
+			d.VipData, d.ReputationData, d.IncReputationData, d.TitleData, d.CurTitle)
+	}
+}
+
+func TestGrowVIPNewRolePositiveHP(t *testing.T) {
+	s, _ := growServer(t)
+	p := growPlayer(s, 119537664, 2)
+	p.Prof = 4
+	p.info.Detail.Prof = 4
+	p.info.CashAdd = 1773400
+	p.info.CashTotal = 5200253
+	s.growEnter(p)
+	extra := s.growOf(p).extra
+	var hpOff, dmgOff int32
+	for _, x := range extra {
+		switch x.off {
+		case 1152:
+			hpOff = int32(x.v)
+		case 1400:
+			dmgOff = int32(x.v)
+		}
+	}
+	if hpOff <= 0 || dmgOff <= 0 {
+		t.Fatalf("VIP new role got non-positive growExtra: enh1_hp=%d enh1_dmg=%d (extra=%v)", hpOff, dmgOff, extra)
+	}
+}

@@ -654,6 +654,7 @@ func growBase(d *uproto.RoleDetail) {
 	d.HorcruxData, d.SoulLatticeData, d.MilitaryRankData, d.GeneralGrowthData = nil, nil, nil, nil
 	d.BloodData, d.BloodSkills, d.TitleData, d.CurTitle, d.AwakeLuckyData = nil, nil, nil, 0, nil
 	d.SkinData, d.ChatSkinData, d.CardData, d.BloodPerfusionData, d.WingId, d.SkinId = nil, nil, nil, nil, 0, 0
+	d.VipData, d.ReputationData, d.IncReputationData = nil, nil, nil
 }
 
 const (
@@ -729,6 +730,8 @@ func (s *Server) growProps(p *Player, r *growRole, with []byte) bool {
 	v := s.roleValue(p, true)
 	v.Detail.BuffData = nil
 	v.Task = uproto.RoleTask{}
+	v.CashAdd, v.CashTotal, v.CashUsed, v.CashSerial = 0, 0, 0, 0
+	v.AccountReputation = nil
 	growBase(&v.Detail)
 	if v.Detail.Hp <= 0 {
 		v.Detail.Hp = 1
