@@ -268,3 +268,30 @@ func TestNPCAIAggroHalfDecay(t *testing.T) {
 		t.Fatalf("expected target 9 after decay, got %d (aggro %v)", o.ai.target, o.ai.aggro)
 	}
 }
+
+func TestNPCEvadeInvulnerable(t *testing.T) {
+	raw := testMonsterRaw(false, 20, 999, 999, 4, 3)
+	binary.LittleEndian.PutUint32(raw[232:], 1) // can_be_attack = 1
+	o := &NPC{ID: npcID(2, 1), TID: 5, World: 2, Faction: monsterFaction, X: 100, Z: 100}
+	o.cb = npcCombat{raw: raw, reg: true, atkRange: 2}
+	n := testAIWorld(o)
+	now := time.Now()
+	n.mu.Lock()
+	n.addAggro(o, 7, 50, now)
+	o.X = 110 // away from lastX=100
+	var out npcAIOut
+	params := npcAIParamsOf(o.cb.raw)
+	n.startHome(n.world(2), o, params, &out)
+	if !o.ai.returning || !o.noHit || n.hittable(o) {
+		n.mu.Unlock()
+		t.Fatalf("expected monster invulnerable while returning: returning=%v noHit=%v hittable=%v",
+			o.ai.returning, o.noHit, n.hittable(o))
+	}
+	o.X, o.Z = o.ai.lastX, o.ai.lastZ
+	n.goHome(n.world(2), o, params, &out)
+	hittableAfter := n.hittable(o)
+	n.mu.Unlock()
+	if o.ai != nil || o.noHit || !hittableAfter {
+		t.Fatalf("expected monster hittable again at home: ai=%v noHit=%v hittable=%v", o.ai, o.noHit, hittableAfter)
+	}
+}

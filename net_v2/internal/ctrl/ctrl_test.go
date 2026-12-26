@@ -2363,3 +2363,102 @@ topsReady:
 		t.Fatal("timeout waiting GetPvpladderRecordRe")
 	}
 }
+
+func TestGameConfigRoundtrip(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "gamecfg.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	roleID := int64(500001)
+	if err := st.WriteTx(func(tx *store.Tx) error {
+		return tx.Put("base", uproto.KeyI64(roleID), encodeMsgForTest(&uproto.RoleBase{
+			Const0: 1, Id: roleID, Name: uproto.EncodeUTF16LE("CfgBot"), Accountid: []byte("acc_cfg"),
+			Status: uproto.BaseStatusDefault,
+		}))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dbLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbAddr := dbLn.Addr().String()
+	_ = dbLn.Close()
+	dbSrv := &gnetsrv.Server{Disp: handler.New(config.Default(), st), MaxFrame: 16 << 20}
+	if err := dbSrv.Listen(dbAddr); err != nil {
+		t.Fatal(err)
+	}
+	defer dbSrv.Close()
+
+	cCfg := DefaultConfig()
+	cCfg.CtrlListen = "127.0.0.1:0"
+	cCfg.LineListen = "127.0.0.1:0"
+	cCfg.DBAddr = dbAddr
+	cCfg.QueryAddr = ""
+	cCfg.BillingAddr = ""
+	cCfg.HestiaAddr = ""
+	ctrlSrv := NewServer(cCfg, NewPermissiveAuthChecker())
+	if err := ctrlSrv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer ctrlSrv.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && !ctrlSrv.db.Connected() {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !ctrlSrv.db.Connected() {
+		t.Fatal("ctrl failed to connect to db")
+	}
+
+	gateRaw, err := net.Dial("tcp", ctrlSrv.gates.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gateRaw.Close()
+	gateConn := newPeerConn("mock-gate", 1, gateRaw)
+	setCh := make(chan uproto.SetGameConfigRe, 2)
+	getCh := make(chan uproto.GetGameConfigRe, 2)
+	go readPeerFrames(gateConn, func(tid uint32, payload []byte) {
+		switch tid {
+		case uproto.TypeSetGameConfigRe:
+			var m uproto.SetGameConfigRe
+			if decodeProto(payload, &m) == nil {
+				setCh <- m
+			}
+		case uproto.TypeGetGameConfigRe:
+			var m uproto.GetGameConfigRe
+			if decodeProto(payload, &m) == nil {
+				getCh <- m
+			}
+		}
+	})
+
+	want := []byte{0x12, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0xaa, 0x55}
+	_ = gateConn.SendProto(uproto.TypeSetGameConfig, &uproto.SetGameConfig{Roleid: roleID, GameConfig: want, UclientSid: 9})
+	select {
+	case sr := <-setCh:
+		if sr.Result != uproto.ErrSuccess || sr.Roleid != roleID {
+			t.Fatalf("SetGameConfig_Re unexpected: %+v", sr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("SetGameConfig_Re timeout")
+	}
+
+	// Clear cache to verify persistence in DB as well.
+	ctrlSrv.roles.mu.Lock()
+	delete(ctrlSrv.roles.cached, roleID)
+	ctrlSrv.roles.mu.Unlock()
+
+	_ = gateConn.SendProto(uproto.TypeGetGameConfig, &uproto.GetGameConfig{Roleid: roleID, UclientSid: 10})
+	select {
+	case gr := <-getCh:
+		if gr.Result != uproto.ErrSuccess || !bytes.Equal(gr.GameConfig, want) {
+			t.Fatalf("GetGameConfig_Re mismatch: ret=%d got=%x want=%x", gr.Result, gr.GameConfig, want)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("GetGameConfig_Re timeout")
+	}
+}

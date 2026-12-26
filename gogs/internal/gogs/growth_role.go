@@ -270,7 +270,7 @@ func (s *Server) growAsk(p *Player, r *growRole, what string, flags uint32, quie
 	tops, gen := s.growTop(p, &v.Detail, r, quiet)
 	t0 := time.Now()
 	a, err := s.growth.call(&growReq{role: &v, world: s.mapTid(pos.WorldTid), x: pos.X, y: pos.Y, z: pos.Z,
-		flags: flags, tops: tops, steps: steps, what: what})
+		flags: flags, tops: tops, mapOwners: encodeMapOwners(s.allMapOwners()), steps: steps, what: what})
 	if err != nil {
 		log.Printf("gogs: role %d: %s: %v", p.RoleID, what, err)
 		s.count("growth.failed")

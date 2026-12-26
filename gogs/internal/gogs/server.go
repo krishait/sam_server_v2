@@ -703,6 +703,7 @@ func (s *Server) enterPlayer(p *Player) {
 	s.refreshNPCs(p)
 	s.sendWorldStatus(p) // entry.go: the client creates its HUD on this
 	s.growEnter(p)       // growth_role.go: before skillhost, it needs the properties
+	s.syncRoleData(p)    // reward.go: report activity and VIP level on login
 	s.combatEnter(p)
 	s.towerEnter(p)    // tower.go
 	s.teamEnter(p)     // team.go

@@ -142,3 +142,17 @@ func TestPayWeekBegin(t *testing.T) {
 		t.Errorf("monday 04:00: %d", got)
 	}
 }
+
+func TestChargeAwardFirstExactMail(t *testing.T) {
+	p := newPayTest(t, chargeTempl("371 FirstCharge6Yuan 0 0 0 0 0 0 0 1 1 6395 70 0"))
+	if _, _, mail := p.buy(1, 0, 0, 50); mail != nil {
+		t.Fatalf("non-exact amount sent mail: %+v", mail)
+	}
+	_, _, mail := p.buy(1, 0, 0, 70)
+	if mail == nil || mail.MailTid != 6395 || len(mail.PlayerList) != 1 || mail.PlayerList[0] != 100001 {
+		t.Fatalf("exact first charge mail unexpected: %+v", mail)
+	}
+	if _, _, mail := p.buy(1, 0, 0, 70); mail != nil {
+		t.Fatalf("second exact charge sent duplicate mail: %+v", mail)
+	}
+}

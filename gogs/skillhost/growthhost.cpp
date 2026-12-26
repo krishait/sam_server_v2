@@ -425,6 +425,12 @@ void topRanks(int64_t, const std::vector<int>& tables, std::map<int, int>& ranks
   }
 }
 
+std::map<int, int64_t> g_mapOwners;
+int64_t mapOwnerLeague(int mapTid) {
+  auto it = g_mapOwners.find(mapTid);
+  return it == g_mapOwners.end() ? 0 : it->second;
+}
+
 // Functions silenced only for some requests (the activity awards take most of
 // the time of a load, and most commands do not touch them).
 struct Switch { uintptr_t fn; unsigned char code[13], skip[13]; };
@@ -484,6 +490,7 @@ bool initGs() {
   hook("_ZN4Game11GetTopTitleElRSt3mapIi12title_info_tSt4lessIiESaISt4pairIKiS1_EEERl", (void*)topTitles);
   hook("_ZN4Game18GetTopTitleGenTimeEv", (void*)topGen);
   hook("_ZN4GMSV14GetTopListRankElRKSt6vectorIiSaIiEERSt3mapIiiSt4lessIiESaISt4pairIKiiEEE", (void*)topRanks);
+  hook("_ZN4Game17GetMapOwnerLeagueEi", (void*)mapOwnerLeague);
   hook("_ZN4GMSV28SendAcceptChargeAwardRequestE15ObjectInterfaceiiliRKSt6vectorINS_18charge_award_obj_tESaIS2_EE", (void*)onChargeAward);
 
   // no map here: gogs shows the player around and enters the region itself
@@ -701,7 +708,7 @@ struct Gamer {
 //   u8 1 and {i32 activity, i32 mask, i64 money, i32 bind cash, u16 n, n x {i32
 //   item, i32 count, i32 bag}} when the database has to give a top-up award
 
-enum { kDead = 1, kCombat = 2, kAwards = 4, kEntryPackets = 8, kWantProps = 16, kLive = 32, kKeep = 64, kFirst = 128, kTops = 256 };
+enum { kDead = 1, kCombat = 2, kAwards = 4, kEntryPackets = 8, kWantProps = 16, kLive = 32, kKeep = 64, kFirst = 128, kTops = 256, kMapOwners = 512 };
 const int kToPortrait = 12;  // Packet::to
 const int kChallengeAward = 241;  // S2C pvpladder_challenge_award
 const size_t kLastUpdateOff = 0x25ac;  // PlayerImpl: when the role was saved last
@@ -1087,6 +1094,13 @@ void run(uint32_t seq, In in, OutBuf& o) {
   uint32_t flags = in.get<uint32_t>();
   g_tops = Tops();
   if (flags & kTops) readTops(in);
+  g_mapOwners.clear();
+  if (flags & kMapOwners) {
+    for (int n = in.get<uint16_t>(); n > 0 && !in.bad; n--) {
+      int mapTid = in.get<int32_t>();
+      g_mapOwners[mapTid] = in.get<int64_t>();
+    }
+  }
   uint32_t n = in.get<uint32_t>();
   const unsigned char* role = in.raw(n);
   uint16_t steps = in.get<uint16_t>();

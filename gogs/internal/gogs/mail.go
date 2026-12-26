@@ -55,8 +55,10 @@ const (
 	tevMail = 22 // tasks.h TEV_MAIL: u32 mail
 
 	mailMaxOp      = 0x1000 // mail_op length limit
-	mailBagFull    = 5107   // 0x13f3: the item did not fit into the backpack
-	mailMaxItems   = 5
+	mailBagFull      = 5107 // 0x13f3: the item did not fit into the backpack
+	mailMountExpired = 6989 // 0x1b4d: timed mount expired (PlayerMount::OnHeartbeat)
+	mailWingExpired  = 6990 // 0x1b4e: timed wing expired (PlayerWing::OnHeartbeat)
+	mailMaxItems     = 5
 	mailSender     = 3 // sender type: system
 	mailMaxTitle   = 0x40
 	mailMaxText    = 0x190
@@ -730,18 +732,22 @@ type sysMail struct {
 	money int64
 	bind  int64
 	exp   int64
+	title string // optional parameter string encoded as UTF-16LE into Header.Title
 }
 
 var errMailItems = errors.New("too many items")
 
 // sendSysMail is UENET::SendSystemMail (without a title: the client shows the
-// texts of the config).
+// texts of the config; with a title: parameter string for {0} formatting).
 func (s *Server) sendSysMail(m sysMail) error {
 	if len(m.items) > mailMaxItems {
 		return errMailItems
 	}
 	v := uproto.Mail{Header: uproto.MailHeader{Sender: int64(m.tid), SenderType: mailSender, Receiver: m.role, Attribute: mailUnread},
 		AttachMoney: max(m.money, 0), AttachBindCash: max(m.bind, 0), AttachExp: max(m.exp, 0)}
+	if m.title != "" {
+		v.Header.Title = uproto.EncodeUTF16LE(m.title)
+	}
 	for _, it := range m.items {
 		v.AttachObjs = append(v.AttachObjs, it.dbItem(-1))
 	}

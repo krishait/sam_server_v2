@@ -146,28 +146,28 @@ func (t *actTempl) chargeExact(n int32) int32 {
 }
 
 // onChargeAward counts a top-up for one activity. False: it gives nothing.
-func onChargeAward(t *actTempl, ca *uproto.ChargeAwardInfo, cash, now int32) bool {
+// The second return value is a template mail id to send (cond 1, param1 1).
+func onChargeAward(t *actTempl, ca *uproto.ChargeAwardInfo, cash, now int32) (bool, int32) {
 	switch t.Cond {
 	case chargeCondFirst:
 		if ca.LastAwardTime != 0 {
-			return false
+			return false, 0
 		}
 		switch t.Param1 {
 		case 0:
 			i := t.chargeStep(cash)
 			if i < 0 {
-				return false
+				return false, 0
 			}
 			ca.AwardValue, ca.AwardIdx, ca.AwardMask, ca.LastAwardTime = cash, i, ca.AwardMask|1<<i, now
-			return true
+			return true, 0
 		case 1:
 			i := t.chargeExact(cash)
 			if i < 0 {
-				return false
+				return false, 0
 			}
-			log.Printf("charge award: activity %d step %d goes by mail in the original, not ported", t.ID, i)
 			ca.AwardValue, ca.AwardIdx, ca.AwardMask, ca.LastAwardTime = cash, i, 0, now
-			return true
+			return true, t.Param2
 		}
 	case chargeCondSum:
 		switch t.Param2 {
@@ -178,23 +178,23 @@ func onChargeAward(t *actTempl, ca *uproto.ChargeAwardInfo, cash, now int32) boo
 				ca.AwardMask |= 1 << ca.AwardIdx
 			}
 			ca.AwardValue, ca.LastAwardTime = sum, now
-			return true
+			return true, 0
 		case 1:
 			if i := t.chargeExact(cash); i >= 0 {
 				ca.AwardValue, ca.AwardIdx, ca.AwardMask, ca.LastAwardTime = cash, i, ca.AwardMask|1<<i, now
 			}
-			return true
+			return true, 0
 		}
 	case chargeCondDays:
 		if t.Param2 != 0 && t.Param2 != 1 {
-			return false
+			return false, 0
 		}
 		if ca.AwardQualification != 0 { // the step of today is there
-			return true
+			return true, 0
 		}
 		i := ca.AwardIdx + 1
 		if int(i) >= len(t.Thresholds) || int(i) >= len(t.Prices) {
-			return t.Param2 == 0
+			return t.Param2 == 0, 0
 		}
 		sum := cash
 		if t.Param2 == 0 {
@@ -205,22 +205,24 @@ func onChargeAward(t *actTempl, ca *uproto.ChargeAwardInfo, cash, now int32) boo
 			ca.AwardQualification, ca.AwardValue = 1, sum
 			ca.AwardIdx, ca.AwardMask, ca.LastAwardTime = i, ca.AwardMask|1<<i, now
 		}
-		return true
+		return true, 0
 	}
-	return false
+	return false, 0
 }
 
-// onChargeActivity counts a top-up of cash for every open activity.
-func (h *Handler) onChargeActivity(acc *uproto.Account, aid []byte, rb *uproto.RoleBase, cash int32) {
+// onChargeActivity counts a top-up of cash for every open activity and returns
+// any template mail IDs that should be sent after the transaction commits.
+func (h *Handler) onChargeActivity(acc *uproto.Account, aid []byte, rb *uproto.RoleBase, cash int32) []int32 {
 	h.refreshChargeAward(acc, aid, rb)
 	if cash <= 0 {
-		return
+		return nil
 	}
 	now := h.Now()
 	before := map[int32]bool{} // activities that gave something before this top-up
 	for _, ca := range acc.ChargeAward {
 		before[ca.Tid] = true
 	}
+	var mails []int32
 	for _, t := range h.chargeTempls() {
 		if len(t.Thresholds) > chargeMaxSteps || h.actExpired(t, rb.CreateTime, 0, 0, now) {
 			continue
@@ -233,8 +235,12 @@ func (h *Handler) onChargeActivity(acc *uproto.Account, aid []byte, rb *uproto.R
 			}
 		}
 		if own >= 0 {
-			if onChargeAward(t, &acc.ChargeAward[own], cash, now) {
+			ok, mailTid := onChargeAward(t, &acc.ChargeAward[own], cash, now)
+			if ok {
 				log.Printf("charge award: aid=%s, roleid=%d, tid=%d, %+v", aid, rb.Id, t.ID, acc.ChargeAward[own])
+			}
+			if mailTid > 0 {
+				mails = append(mails, mailTid)
 			}
 			continue
 		}
@@ -249,11 +255,16 @@ func (h *Handler) onChargeActivity(acc *uproto.Account, aid []byte, rb *uproto.R
 			}
 			ca.Roleid = rb.Id
 		}
-		if onChargeAward(t, &ca, cash, now) {
+		ok, mailTid := onChargeAward(t, &ca, cash, now)
+		if ok {
 			acc.ChargeAward = append(acc.ChargeAward, ca)
 			log.Printf("charge award: aid=%s, roleid=%d, tid=%d, new %+v", aid, rb.Id, t.ID, ca)
 		}
+		if mailTid > 0 {
+			mails = append(mails, mailTid)
+		}
 	}
+	return mails
 }
 
 // onDBAcceptChargeAward is DBAcceptChargeAward::DoRequest: the line asks for

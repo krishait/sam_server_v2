@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 
@@ -32,9 +33,10 @@ const (
 	growProps   = 16  // also the properties
 	growLive    = 32  // go on with the player of the last command if it is still there
 	growKeep    = 64  // keep the player for a growLive that may follow
-	growFirst   = 128 // the player comes to the line: exp for the time away
-	growTops    = 256 // with what the top lists give (top_title.go)
-	growReply   = 3 * time.Second
+	growFirst     = 128 // the player comes to the line: exp for the time away
+	growTops      = 256 // with what the top lists give (top_title.go)
+	growMapOwners = 512 // with league map owners for PlayerWipeoutInstance
+	growReply     = 3 * time.Second
 	growStart   = 60 * time.Second // loading the game data
 	growRespawn = 10 * time.Second
 	growCrashes = 3 // a command that took the process down so often is refused
@@ -53,9 +55,10 @@ type growReq struct {
 	x     float32
 	y     float32
 	z     float32
-	flags uint32
-	tops  []byte // growTop
-	steps []growStep
+	flags     uint32
+	tops      []byte // growTop
+	mapOwners []byte // encodeMapOwners
+	steps     []growStep
 	what  string // for the log
 }
 
@@ -243,13 +246,32 @@ func (g *growthHost) exchangeLocked(op uint8, body []byte, wait time.Duration) (
 	return res, err
 }
 
+func encodeMapOwners(m map[int32]int64) []byte {
+	if len(m) == 0 {
+		return nil
+	}
+	keys := make([]int32, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+	w := (&skillW{}).u16(uint16(len(keys)))
+	for _, k := range keys {
+		w.i32(k).i64(m[k])
+	}
+	return w.b
+}
+
 func (r *growReq) encode() []byte {
 	w := &skillW{}
 	fl := r.flags
 	if r.tops != nil {
 		fl |= growTops
 	}
-	w.i64(r.role.Id).i32(r.world).f32(r.x).f32(r.y).f32(r.z).u32(fl).raw(r.tops)
+	if len(r.mapOwners) > 0 {
+		fl |= growMapOwners
+	}
+	w.i64(r.role.Id).i32(r.world).f32(r.x).f32(r.y).f32(r.z).u32(fl).raw(r.tops).raw(r.mapOwners)
 	role := gnet.NewWriter(8192)
 	r.role.Encode(role)
 	w.u32(uint32(len(role.Bytes()))).raw(role.Bytes()).u16(uint16(len(r.steps)))

@@ -87,10 +87,13 @@ type exchState struct {
 	roles   map[int64]*exchRole
 	limits  map[int32]int32 // daily limited items (data_base)
 	cleared map[int64]int64 // role -> daily begin when gogs cleared its day (as instState.cleared)
+	vipShow map[int64]bool  // show_vip_title toggle per role
 }
 
 func (s *Server) exchSt() *exchState {
-	s.exchOnce.Do(func() { s.exch = &exchState{roles: map[int64]*exchRole{}, cleared: map[int64]int64{}} })
+	s.exchOnce.Do(func() {
+		s.exch = &exchState{roles: map[int64]*exchRole{}, cleared: map[int64]int64{}, vipShow: map[int64]bool{}}
+	})
 	return s.exch
 }
 
@@ -238,6 +241,7 @@ func (s *Server) exchLeave(roleID int64) {
 	st := s.exchSt()
 	st.mu.Lock()
 	delete(st.roles, roleID)
+	delete(st.vipShow, roleID)
 	st.mu.Unlock()
 }
 

@@ -51,6 +51,9 @@ func (n *npcSystem) factionEnemies(faction uint32) uint32 {
 
 // hittable: players (and their summons) can attack the monster.
 func (n *npcSystem) hittable(o *NPC) bool {
+	if o.ai != nil && o.ai.returning {
+		return false
+	}
 	if raw := o.cb.raw; len(raw) >= 236 && le32(raw, 232) == 0 {
 		return false
 	}

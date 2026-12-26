@@ -477,3 +477,24 @@ func TestCombatCooldownPersistAndAllData(t *testing.T) {
 		t.Fatalf("expected 2 active cooldowns (101 and cdGotoCouple), got count=%d (%+v)", cnt, cmds[0].f)
 	}
 }
+
+func TestSyncRoleDataActivity(t *testing.T) {
+	s := New(DefaultConfig())
+	s.bagInit()
+	repu := make([]byte, 64*4)
+	neg := int32(-10)
+	binary.LittleEndian.PutUint32(repu[repuActivity*4:], uint32(neg))
+	binary.LittleEndian.PutUint32(repu[repuVip*4:], 0)
+	p := &Player{RoleID: 77, Prof: 1, Level: 20, Gender: 1, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
+	p.info.Detail.ReputationData = repu
+	s.world.add(p)
+	if got := s.activityOf(p); got != -10 {
+		t.Fatalf("activityOf = %d, want -10", got)
+	}
+	m := s.buildSyncRoleData(p)
+	if m.Activity != -10 || m.VipLevel != 0 || m.Roleid != 77 {
+		t.Fatalf("unexpected SyncRoleData: %+v", m)
+	}
+	// Ensure syncRoleData safely returns without panicking when ctrl is nil.
+	s.syncRoleData(p)
+}

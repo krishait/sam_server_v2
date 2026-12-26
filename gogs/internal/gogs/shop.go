@@ -62,6 +62,7 @@ const (
 	s2cVipInfo         = 223
 	s2cMidasInfo       = 230
 	s2cMidasMoney      = 231
+	s2cPlayerShowVip   = 1250 // 0x4e2: {i64 roleID, u8 showLv}
 
 	errShopBagFull    = 0x12
 	errShopCash       = 0x49
@@ -220,7 +221,7 @@ func parseItemPrices(raw []byte) (bound, cash map[int32]int32, err error) {
 func (s *Server) handleShopCmd(p *Player, name string, data []byte) bool {
 	i32 := func(o int) int32 { return int32(binary.LittleEndian.Uint32(data[o:])) }
 	size := map[string]int{"fast_shopping": 10, "refresh_random_store": 6, "set_inventory_size": 7,
-		"get_midas_info": 2, "player_midas": 2, "reset_instance_times": 6}[name]
+		"get_midas_info": 2, "player_midas": 2, "reset_instance_times": 6, "show_vip_title": 3}[name]
 	if size == 0 {
 		return false
 	}
@@ -242,6 +243,8 @@ func (s *Server) handleShopCmd(p *Player, name string, data []byte) bool {
 		code = s.midas(p)
 	case "reset_instance_times":
 		code = s.resetInstanceTimes(p, i32(2))
+	case "show_vip_title":
+		s.setVipTitle(p, data[2] != 0)
 	}
 	if code != 0 {
 		s.errorMessage(p, code)
@@ -790,6 +793,32 @@ func (s *Server) sendVip(p *Player) {
 	s.invSend(p, newPkt(s2cVipInfo).u8(uint8(lv)).i32(charged).u32(gifts))
 }
 
+func (s *Server) vipTitleVisible(roleID int64) bool {
+	st := s.exchSt()
+	st.mu.Lock()
+	on := st.vipShow[roleID]
+	st.mu.Unlock()
+	return on
+}
+
+func (s *Server) setVipTitle(p *Player, show bool) {
+	st := s.exchSt()
+	st.mu.Lock()
+	st.vipShow[p.RoleID] = show
+	st.mu.Unlock()
+	lv, _ := s.vipOf(p)
+	var showLv uint8
+	if show && lv > 0 {
+		showLv = uint8(lv)
+	}
+	w := newPkt(s2cPlayerShowVip).i64(p.RoleID).u8(showLv)
+	s.invSend(p, w)
+	for _, o := range s.world.watchers(p) {
+		s.invSend(o, w)
+	}
+	s.count("shop.vip_title")
+}
+
 // ---- get_all_data, once a second, the day ----
 
 func (s *Server) shopAllData(p *Player) {
@@ -834,6 +863,9 @@ func (s *Server) shopBeat(now time.Time) {
 	for _, v := range s.world.Players() {
 		if p := s.world.Get(v.RoleID); p != nil && s.world.isReady(p) {
 			s.expireItems(p, nowUnix)
+			if s.growth == nil {
+				s.expireTimedMounts(p, nowUnix)
+			}
 		}
 	}
 }

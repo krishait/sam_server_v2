@@ -158,6 +158,7 @@ func (s *Server) sendRedPacket(p *Player, typ uint32, amount, num int32, props b
 var growProtos = map[uint32]string{
 	uproto.TypeUseGiftCard: "gift card", uproto.TypeBindSpreadCode: "code of a friend", uproto.TypePlayerBindPartner: "partner",
 	uproto.TypePlayerBindPartnerRe: "partner refused", uproto.TypeLeagueChat: "guild chat", uproto.TypeGGetCampInfo: "what the camps have",
+	uproto.TypeSystemSendMail: "system mail",
 }
 
 func (s *Server) growToCtrlProto(b []byte) {
@@ -171,6 +172,18 @@ func (s *Server) growToCtrlProto(b []byte) {
 	what, ok := growProtos[typ]
 	if !ok {
 		log.Printf("gogs: protocol %d of growthhost is not sent", typ)
+		return
+	}
+	if typ == uproto.TypeSystemSendMail && s.mail.out != nil {
+		var m uproto.SystemSendMail
+		if m.Decode(gnet.NewReader(b[4:])) == nil {
+			_ = s.mail.out(&m)
+			s.count("growth.ctrl_out")
+		}
+		return
+	}
+	if s.ctrl == nil {
+		log.Printf("gogs: %s not sent: no ctrl", what)
 		return
 	}
 	if err := s.ctrl.sendFrame(typ, b[4:]); err != nil {

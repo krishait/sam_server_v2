@@ -262,3 +262,69 @@ func TestShopSkillhost(t *testing.T) {
 		t.Fatalf("the new day: midas % x, %d", m, r.midas)
 	}
 }
+
+func TestShowVipTitle(t *testing.T) {
+	base := os.Getenv("GAMEDATA_BASE")
+	if base == "" {
+		t.Skip("GAMEDATA_BASE not set")
+	}
+	el, err := gamedata.LoadElements(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(DefaultConfig())
+	s.npcs = &npcSystem{elems: el, worlds: map[int32]*npcWorld{}}
+	s.bagInit()
+	var pkts []struct {
+		role int64
+		data []byte
+	}
+	s.bags.out = func(p *Player, b []byte) {
+		pkts = append(pkts, struct {
+			role int64
+			data []byte
+		}{p.RoleID, append([]byte(nil), b...)})
+	}
+	p := &Player{RoleID: 501, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
+	w := &Player{RoleID: 502, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{501: true}}
+	s.world.add(p)
+	s.world.add(w)
+	s.world.markReady(p)
+	s.world.markReady(w)
+	s.bagOf(p).cashAdd = 100000 // VIP level > 0
+	lv, _ := s.vipOf(p)
+	if lv <= 0 {
+		t.Fatalf("expected VIP level > 0 for cashAdd=100000, got %d", lv)
+	}
+
+	if !s.handleShopCmd(p, "show_vip_title", []byte{28, 1, 1}) {
+		t.Fatal("show_vip_title not handled")
+	}
+	if len(pkts) != 2 {
+		t.Fatalf("expected 2 player_show_vip packets (self + watcher), got %d", len(pkts))
+	}
+	for _, pkt := range pkts {
+		if binary.LittleEndian.Uint16(pkt.data[0:]) != s2cPlayerShowVip ||
+			int64(binary.LittleEndian.Uint64(pkt.data[2:])) != p.RoleID ||
+			pkt.data[10] != uint8(lv) {
+			t.Fatalf("unexpected show_vip packet for role %d: %x", pkt.role, pkt.data)
+		}
+	}
+	st := s.addAppearState(p, map[string]any{})
+	if state, _ := st["state"].(uint64); state&stateVipTitle == 0 {
+		t.Fatalf("expected stateVipTitle set, got %#x", state)
+	}
+	if gotLv, _ := st["vipLv"].(uint8); gotLv != uint8(lv) {
+		t.Fatalf("vipLv = %d, want %d", gotLv, lv)
+	}
+
+	pkts = nil
+	s.handleShopCmd(p, "show_vip_title", []byte{28, 1, 0})
+	if len(pkts) != 2 || pkts[0].data[10] != 0 || pkts[1].data[10] != 0 {
+		t.Fatalf("expected hide vip packets with lv=0, got %+v", pkts)
+	}
+	st = s.addAppearState(p, map[string]any{})
+	if state, _ := st["state"].(uint64); state&stateVipTitle != 0 {
+		t.Fatalf("expected stateVipTitle cleared, got %#x", state)
+	}
+}

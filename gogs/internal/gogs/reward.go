@@ -21,6 +21,7 @@ package gogs
 // items, server stage, double exp) and fatigue are not on this line.
 
 import (
+	"encoding/binary"
 	"log"
 	"math"
 	"math/rand"
@@ -105,11 +106,23 @@ func (s *Server) rewardTail(p *Player, w *skillW) {
 }
 
 // rewardSave puts level, exp and stored exp into the PutRole value.
-// syncRoleData is PlayerImpl::SendSyncRoleData.
-func (s *Server) syncRoleData(p *Player) {
+const repuActivity = 59 // 0x3b: PlayerAntiCheat::CalcActivity
+
+func (s *Server) activityOf(p *Player) int32 {
+	t := s.taskRole(p)
+	ts := s.taskSt()
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if len(t.repu) >= repuActivity*4+4 {
+		return int32(binary.LittleEndian.Uint32(t.repu[repuActivity*4:]))
+	}
+	return 0
+}
+
+func (s *Server) buildSyncRoleData(p *Player) *uproto.SyncRoleData {
 	at := s.world.snap(p)
 	m := &uproto.SyncRoleData{Roleid: p.RoleID, Prof: at.Prof, Level: at.Level, WorldTid: s.mapTid(at.WorldTid), WorldType: 1,
-		ExtraInfo: []byte{p.Gender}}
+		Activity: s.activityOf(p), ExtraInfo: []byte{p.Gender}}
 	if p.info != nil {
 		d := s.detailOf(p)
 		m.Branch, m.Contribution, m.ContributionTotal = d.Branch, d.LeagueContribution, d.LeagueContributionTotal
@@ -117,7 +130,15 @@ func (s *Server) syncRoleData(p *Player) {
 	if v, _ := s.vipOf(p); v > 0 {
 		m.VipLevel = uint8(v)
 	}
-	_ = s.ctrl.send(uproto.TypeSyncRoleData, m)
+	return m
+}
+
+// syncRoleData is PlayerImpl::SendSyncRoleData.
+func (s *Server) syncRoleData(p *Player) {
+	if s.ctrl == nil {
+		return
+	}
+	_ = s.ctrl.send(uproto.TypeSyncRoleData, s.buildSyncRoleData(p))
 }
 
 func (s *Server) rewardSave(p *Player, v *roleData) {

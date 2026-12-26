@@ -115,6 +115,30 @@ func (s *Server) mapOwner(tid int32) int64 {
 	return 0
 }
 
+// allMapOwners returns mapTid -> owning guild ID for all leagueMaps entries.
+func (s *Server) allMapOwners() map[int32]int64 {
+	lm := &s.leagueMine
+	lm.mu.Lock()
+	defer lm.mu.Unlock()
+	if len(lm.owners) == 0 {
+		return nil
+	}
+	var out map[int32]int64
+	for _, r := range leagueMaps {
+		id := lm.owners[r[2]]
+		if id == 0 {
+			id = lm.owners[r[1]]
+		}
+		if id != 0 {
+			if out == nil {
+				out = map[int32]int64{}
+			}
+			out[r[0]] = id
+		}
+	}
+	return out
+}
+
 // mapLevel is needlevel of the map in InstanceInfoConfig.xml.
 func (s *Server) mapLevel(tid int32) uint8 {
 	lm := &s.leagueMine

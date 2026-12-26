@@ -463,3 +463,48 @@ func TestLeagueWarSkillhost(t *testing.T) {
 		t.Fatal("not a tenth more")
 	}
 }
+
+func TestMapOwnersGrowReqEncode(t *testing.T) {
+	s := New(DefaultConfig())
+	put := func(key int32, hexID string) {
+		v := []byte(hexID)
+		w := (&skillW{}).u32(1).i32(key).i32(cdOpSet).u32(uint32(len(v))).u8(cdTypeRaw).raw(v)
+		s.onCommonData(&uproto.CommonDataSync{Data: w.b})
+	}
+	put(cdMapOwner+2, "1f5")  // 501
+	put(cdMapOwner+12, "309") // 777
+	owners := s.allMapOwners()
+	if owners[2] != 501 || owners[3] != 501 || owners[10] != 777 || owners[12] != 777 {
+		t.Fatalf("unexpected allMapOwners: %v", owners)
+	}
+	req := &growReq{role: &roleData{Id: 42}, mapOwners: encodeMapOwners(owners)}
+	raw := req.encode()
+	r := &skillR{b: raw}
+	_ = r.i64()
+	_ = r.i32()
+	_ = r.f32()
+	_ = r.f32()
+	_ = r.f32()
+	fl := r.u32()
+	if fl&growMapOwners == 0 {
+		t.Fatalf("growMapOwners flag missing: %#x", fl)
+	}
+	cnt := int(r.u16())
+	if cnt != 4 {
+		t.Fatalf("expected 4 map owner entries, got %d", cnt)
+	}
+	got := map[int32]int64{}
+	var prev int32
+	for i := 0; i < cnt; i++ {
+		k := r.i32()
+		v := r.i64()
+		if i > 0 && k <= prev {
+			t.Fatalf("map owners not sorted: %d after %d", k, prev)
+		}
+		prev = k
+		got[k] = v
+	}
+	if got[2] != 501 || got[3] != 501 || got[10] != 777 || got[12] != 777 {
+		t.Fatalf("decoded map owners mismatch: %v", got)
+	}
+}

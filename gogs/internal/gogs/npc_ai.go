@@ -850,6 +850,7 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 // startHome ends the fight: NPCAIWrapper::ReturnHome to the fight's start.
 func (n *npcSystem) startHome(w *npcWorld, o *NPC, p npcAIParams, out *npcAIOut) []npcMoveMsg {
 	o.ai.returning = true
+	n.updateHit(o)
 	o.ai.aggro, o.ai.order, o.ai.target = map[int64]int32{}, nil, 0
 	o.ai.task, o.ai.next, o.ai.taunt = nil, nil, 0
 	if o.ai.started { // AIPolicy::EnableCombat(false)
@@ -874,6 +875,7 @@ func (n *npcSystem) goHome(w *npcWorld, o *NPC, p npcAIParams, out *npcAIOut) []
 	}
 	o.mv.moved = false
 	o.ai = nil
+	n.updateHit(o)
 	o.cb.dmg = nil
 	if o.cb.reg {
 		out.healed = append(out.healed, o.ID)

@@ -400,6 +400,36 @@ func (s *Server) isDead(p *Player) bool {
 	return ok && a.dead
 }
 
+// expireTimedMounts checks timed mounts when growthhost is disabled and sends
+// system mail 6989 (mailMountExpired) with the mount tid as the title param.
+func (s *Server) expireTimedMounts(p *Player, nowUnix int64) {
+	m := s.mountOf(p)
+	var expired []int32
+	dismount := false
+	s.mounts.mu.Lock()
+	for i := range m.data.timed {
+		t := &m.data.timed[i]
+		if t.expire > 0 && t.expire <= nowUnix {
+			t.expire = 0
+			expired = append(expired, t.id)
+			if m.id == t.id {
+				m.id, m.level = 0, 0
+				dismount = true
+			}
+		}
+	}
+	s.mounts.mu.Unlock()
+	if dismount {
+		if s.bindOf(p.RoleID).typ == bindOwner {
+			s.bindLeave(p)
+		}
+		s.sendMounting(p, 0, 0)
+	}
+	for _, tid := range expired {
+		_ = s.sendSysMail(sysMail{role: p.RoleID, tid: mailMountExpired, title: strconv.Itoa(int(tid))})
+	}
+}
+
 // mountSave writes the current mount into MountData for PutRole (offset 4,
 // PlayerMount::_current_mount), so the C++ lines ride it again.
 func (s *Server) mountSave(p *Player, b []byte) []byte {

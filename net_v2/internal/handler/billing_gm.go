@@ -78,6 +78,7 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 	var notify *uproto.CashNotify
 	var awards *uproto.ChargeAwardNotify
 	var pay payActivityResult
+	var chargeMails []int32
 	var cashAfter int32
 	err := h.Store.WriteTx(func(tx *store.Tx) error {
 		accKey := uproto.KeyOctets(p.Accountid)
@@ -117,7 +118,7 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 		if p.GoodsType == 0 && p.ActivityTid > 0 {
 			pay = h.applyPayActivity(tx, &p)
 		}
-		h.onChargeActivity(&acc, p.Accountid, roleBase(tx, p.Roleid), p.Cash) // charge_award.go
+		chargeMails = h.onChargeActivity(&acc, p.Accountid, roleBase(tx, p.Roleid), p.Cash) // charge_award.go
 		if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
 			return err
 		}
@@ -144,6 +145,7 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 		notify = nil
 		awards = nil
 		pay = payActivityResult{}
+		chargeMails = nil
 	}
 	// History for the admin panel; a failed log write never affects delivery.
 	if lerr := h.Store.LogAddCash(store.AddCashLogRow{
@@ -166,6 +168,11 @@ func (h *Handler) onAddCash(s gnetsrv.Session, payload []byte) error {
 		}
 		if pay.mailTid != 0 { // SendActivityMail
 			_ = s.Send(uproto.TypeDBCallSendTemplateMail, encodeMsg(&uproto.DBCallSendTemplateMail{PlayerList: []int64{p.Roleid}, MailTid: pay.mailTid}))
+		}
+		if p.Roleid > 0 {
+			for _, tid := range chargeMails {
+				_ = s.Send(uproto.TypeDBCallSendTemplateMail, encodeMsg(&uproto.DBCallSendTemplateMail{PlayerList: []int64{p.Roleid}, MailTid: tid}))
+			}
 		}
 	}
 	return s.Send(uproto.TypeAddCashRe, encodeMsg(&re))

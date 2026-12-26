@@ -15,8 +15,9 @@ const (
 	stateDead   = uint64(1)
 	stateLeague = uint64(0x100000)
 	stateTitle  = uint64(0x200000)
-	stateSpouse = uint64(0x400000)
-	stateWing   = uint64(0x1000000)
+	stateSpouse   = uint64(0x400000)
+	stateWing     = uint64(0x1000000)
+	stateVipTitle = uint64(0x2000000000000000)
 
 	playerInfoBatch = 32
 )
@@ -54,6 +55,12 @@ func (s *Server) addAppearState(p *Player, st map[string]any) map[string]any {
 	v = s.addBindState(st, v, p.RoleID) // bind.go
 	v |= s.pkBits(p)                    // pvp.go
 	v |= s.battleState(p.RoleID)
+	if s.vipTitleVisible(p.RoleID) {
+		if lv, _ := s.vipOf(p); lv > 0 {
+			v |= stateVipTitle
+			st["vipLv"] = uint8(lv)
+		}
+	}
 	if info := p.info; info != nil {
 		d := s.detailOf(p) // growth_role.go
 		if info.LeagueId != 0 {

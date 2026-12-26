@@ -463,3 +463,52 @@ func TestDamageAwardConfigAndDispatch(t *testing.T) {
 		t.Fatalf("goHome did not clear dmg: %v", o.cb.dmg)
 	}
 }
+
+func TestExpiredMountMailAndGrowSysMail(t *testing.T) {
+	s := New(DefaultConfig())
+	s.bagInit()
+	var sent []*uproto.SystemSendMail
+	s.mail.out = func(m *uproto.SystemSendMail) error {
+		sent = append(sent, m)
+		return nil
+	}
+	p := &Player{RoleID: 901, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
+	s.world.add(p)
+	s.world.markReady(p)
+	m := s.mountOf(p)
+	s.mounts.mu.Lock()
+	m.data = mountData{ok: true, timed: []mountTimed{{id: 1001, expire: 100}}}
+	m.id, m.level = 1001, 0
+	s.mounts.mu.Unlock()
+
+	s.expireTimedMounts(p, 200)
+	if len(sent) != 1 || sent[0].Mail.Header.Sender != mailMountExpired ||
+		string(sent[0].Mail.Header.Title) != string(uproto.EncodeUTF16LE("1001")) {
+		t.Fatalf("unexpected expired mount mail: %+v", sent)
+	}
+	s.mounts.mu.Lock()
+	riding := m.id
+	s.mounts.mu.Unlock()
+	if riding != 0 {
+		t.Fatalf("expected player dismounted after mount expiry, still riding %d", riding)
+	}
+	// Second sweep must not duplicate the mail.
+	s.expireTimedMounts(p, 201)
+	if len(sent) != 1 {
+		t.Fatalf("expected no duplicate expired mount mail, got %d", len(sent))
+	}
+
+	// Verify growthhost SystemSendMail (e.g. wing expired 6990) is forwarded cleanly.
+	sent = nil
+	wm := &uproto.SystemSendMail{Mail: uproto.Mail{Header: uproto.MailHeader{
+		Sender: mailWingExpired, SenderType: mailSender, Receiver: 901, Attribute: mailUnread,
+		Title: uproto.EncodeUTF16LE("2002"),
+	}}}
+	frame := binary.LittleEndian.AppendUint32(nil, uproto.TypeSystemSendMail)
+	frame = append(frame, enc(wm)...)
+	s.growToCtrlProto(frame)
+	if len(sent) != 1 || sent[0].Mail.Header.Sender != mailWingExpired ||
+		string(sent[0].Mail.Header.Title) != string(uproto.EncodeUTF16LE("2002")) {
+		t.Fatalf("unexpected forwarded wing mail: %+v", sent)
+	}
+}
