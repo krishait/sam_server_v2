@@ -431,3 +431,49 @@ func TestPutRolePersistsHPMP(t *testing.T) {
 		t.Fatalf("dead actor changed HP/MP: %d/%d", v.Detail.Hp, v.Detail.Mp)
 	}
 }
+
+func TestCombatCooldownPersistAndAllData(t *testing.T) {
+	s := New(DefaultConfig())
+	sent := gateCmds(t, s)
+	p := &Player{RoleID: 42, GateID: 1, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
+	// Seed an existing cdGotoCouple cooldown in CooldownData.
+	p.info.Detail.CooldownData = writeCooldown(nil, cdGotoCouple, time.Now().Add(60*time.Second), 60000)
+	// Also seed an already-expired cooldown that should not be sent.
+	p.info.Detail.CooldownData = writeCooldown(p.info.Detail.CooldownData, 99, time.Now().Add(-5*time.Second), 5000)
+	s.world.add(p)
+	s.world.markReady(p)
+	c := &combatSys{s: s, actors: map[int64]*combatActor{p.RoleID: {known: true}}}
+	s.combat = c
+
+	// Simulate skillhost 0x82 set_cooldown for idx=101 (30s) and idx=102 (10s then cleared with 0).
+	mkCD := func(idx int16, cdMs int32) skillEvent {
+		pkt := make([]byte, 8)
+		binary.LittleEndian.PutUint16(pkt[0:], s2cSetCooldown)
+		binary.LittleEndian.PutUint16(pkt[2:], uint16(idx))
+		binary.LittleEndian.PutUint32(pkt[4:], uint32(cdMs))
+		return skillEvent{op: 0x82, body: (&skillW{}).u8(combatSelf).i64(p.RoleID).u32(uint32(len(pkt))).raw(pkt).b}
+	}
+	c.onEvent(mkCD(101, 30000))
+	c.onEvent(mkCD(102, 10000))
+	c.onEvent(mkCD(102, 0))
+
+	v := s.roleValue(p, false)
+	if _, most, ok := readCooldown(v.Detail.CooldownData, 101); !ok || most != 30000 {
+		t.Fatalf("expected cooldown 101 (30000ms) in PutRole, got ok=%v most=%d", ok, most)
+	}
+	if _, _, ok := readCooldown(v.Detail.CooldownData, cdGotoCouple); !ok {
+		t.Fatal("cdGotoCouple missing from PutRole CooldownData")
+	}
+	if _, _, ok := readCooldown(v.Detail.CooldownData, 102); ok {
+		t.Fatal("cleared cooldown 102 should not be persisted")
+	}
+
+	s.coupleAllData(p)
+	cmds := sent(53) // cooldown_data
+	if len(cmds) != 1 {
+		t.Fatalf("expected 1 cooldown_data packet, got %d", len(cmds))
+	}
+	if cnt, _ := cmds[0].f.Int("count"); cnt != 2 {
+		t.Fatalf("expected 2 active cooldowns (101 and cdGotoCouple), got count=%d (%+v)", cnt, cmds[0].f)
+	}
+}

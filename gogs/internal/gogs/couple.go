@@ -237,6 +237,26 @@ func readCooldown(b []byte, id int32) (at time.Time, most int32, ok bool) {
 	return
 }
 
+// readAllCooldowns returns all still-active cooldown entries from CooldownData.
+func readAllCooldowns(b []byte) map[int32]skillCD {
+	out := map[int32]skillCD{}
+	n, good := cooldownList(b)
+	if !good {
+		return out
+	}
+	now := time.Now()
+	for i := 0; i < n; i++ {
+		e := b[8+16*i:]
+		id := int32(le32(e, 0))
+		at := time.Unix(int64(int32(le32(e, 4))), int64(int32(le32(e, 8)))*1000)
+		most := int32(le32(e, 12))
+		if at.After(now) {
+			out[id] = skillCD{at: at, most: most}
+		}
+	}
+	return out
+}
+
 // writeCooldown puts one cooldown into the list, the others stay; without one
 // (at in the past) it goes. A list that is not understood stays as it is.
 func writeCooldown(b []byte, id int32, at time.Time, most int32) []byte {
@@ -274,12 +294,31 @@ func (s *Server) coupleSave(p *Player, v *roleData) {
 	}
 }
 
-// coupleAllData is cooldown_data (53) with get_all_data.
+// coupleAllData is cooldown_data (53) with get_all_data (merged with combat cooldowns).
 func (s *Server) coupleAllData(p *Player) {
+	all := s.combatCooldowns(p)
 	c := s.coupleOf(p)
-	if left := time.Until(c.gotoAt); left > 0 {
-		s.sendCmd(p, "cooldown_data", map[string]any{"count": int16(1), "items": []any{
-			map[string]any{"idx": int16(cdGotoCouple), "cdTime": int32(left / time.Millisecond), "maxCDTime": c.gotoMax}}})
+	now := time.Now()
+	if c.gotoAt.After(now) {
+		all[cdGotoCouple] = skillCD{at: c.gotoAt, most: c.gotoMax}
+	}
+	if len(all) == 0 {
+		return
+	}
+	keys := make([]int32, 0, len(all))
+	for k := range all {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var items []any
+	for _, k := range keys {
+		cd := all[k]
+		if left := cd.at.Sub(now); left > 0 {
+			items = append(items, map[string]any{"idx": int16(k), "cdTime": int32(left / time.Millisecond), "maxCDTime": cd.most})
+		}
+	}
+	if len(items) > 0 {
+		s.sendCmd(p, "cooldown_data", map[string]any{"count": int16(len(items)), "items": items})
 	}
 }
 

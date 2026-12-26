@@ -86,6 +86,14 @@ type Config struct {
 	SameIPAccountMax           uint32
 	NoAutoForbidTradeStartHour int
 	NoAutoForbidTradeEndHour   int
+
+	// [PostOffice] optional player mail word filter file (one word per line).
+	MailBadWordsFile string
+
+	// [Auction] optional daily per-role listing/bid limit switch (GetLimitSwitch).
+	AuctionLimitSwitch    bool
+	AuctionDailyOpenLimit int
+	AuctionDailyBidLimit  int
 }
 
 // DefaultConfig returns sensible defaults matching server2.
@@ -189,6 +197,16 @@ func LoadConfig(path string) (Config, error) {
 		cfg.SameIPAccountMax = uint32(atoiC(ac["same_ip_account_max"]))
 		cfg.NoAutoForbidTradeStartHour = atoiC(ac["no_auto_forbid_trade_start_hour"])
 		cfg.NoAutoForbidTradeEndHour = atoiC(ac["no_auto_forbid_trade_end_hour"])
+	}
+	if po, ok := sections["PostOffice"]; ok {
+		if f := strings.TrimSpace(po["bad_words_file"]); f != "" {
+			cfg.MailBadWordsFile = resolveRel(baseDir, f)
+		}
+	}
+	if au, ok := sections["Auction"]; ok {
+		cfg.AuctionLimitSwitch = atoiC(au["limit_switch"]) != 0
+		cfg.AuctionDailyOpenLimit = atoiC(au["daily_open_limit"])
+		cfg.AuctionDailyBidLimit = atoiC(au["daily_bid_limit"])
 	}
 	if ls, ok := sections["LineServer"]; ok {
 		cfg.LineListen = defStr(ls["address"], "127.0.0.1") + ":" + defStr(ls["port"], "31300")

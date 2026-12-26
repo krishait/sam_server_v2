@@ -706,3 +706,56 @@ func TestAuctionConfigRealData(t *testing.T) {
 		t.Fatalf("tax %v %v %v, places %d", a, b, c, m.barsMax())
 	}
 }
+
+func TestAuctionDailyLimitSwitch(t *testing.T) {
+	env := startAuctionTestEnv(t)
+	const sellerID, buyerID = int64(5001), int64(5002)
+	sellerAID, buyerAID := []byte("acc_lim_s"), []byte("acc_lim_b")
+	seedAuctionRole(t, env, sellerID, sellerAID, "LimSeller", 10000, 0, []uproto.RoleItem{
+		{Id: 20010, Location: 0, Pos: 0, TotalCount: 10, MaxCount: 99},
+	})
+	seedAuctionRole(t, env, buyerID, buyerAID, "LimBuyer", 0, 5000, nil)
+
+	env.ctrl.cfg.AuctionLimitSwitch = true
+	env.ctrl.cfg.AuctionDailyOpenLimit = 1
+	env.ctrl.cfg.AuctionDailyBidLimit = 1
+
+	bag := uproto.RoleBag{NormalCapacity: 24, Money: 10000, NormalBackpack: []uproto.RoleItem{
+		{Id: 20010, Location: 0, Pos: 0, TotalCount: 10, MaxCount: 99},
+	}}
+	openLot := func() (uint32, uint32) {
+		_ = env.line.pc.SendProto(uproto.TypeGAuctionOpen, &uproto.GAuctionOpen{
+			Roleid: sellerID, UclientSid: 1,
+			Info:  uproto.AuctionInfo{ItemId: 20010, Count: 1, Price: 100, EndTime: 259200},
+			Vdata: uproto.VitalRoleData{Accountid: sellerAID, Bag: bag},
+		})
+		_ = env.waitLine(t, uproto.TypeVDataEndSync)
+		var re uproto.AuctionOpenRe
+		_ = decodeProto(env.waitGate(t, uproto.TypeAuctionOpenRe).payload, &re)
+		return re.Retcode, re.AuctionDetail.Info.AuctionId
+	}
+
+	code, aucID := openLot()
+	if code != 0 || aucID == 0 {
+		t.Fatalf("first open failed: code=%d id=%d", code, aucID)
+	}
+	if code2, _ := openLot(); code2 != uint32(retcodeForbidTrade) {
+		t.Fatalf("second open over limit: got %d, want %d", code2, retcodeForbidTrade)
+	}
+
+	// Switch off allows unlimited opens again.
+	env.ctrl.cfg.AuctionLimitSwitch = false
+	if code3, _ := openLot(); code3 != 0 {
+		t.Fatalf("open with switch off failed: %d", code3)
+	}
+
+	// Re-enable switch and test daily bid limit.
+	env.ctrl.cfg.AuctionLimitSwitch = true
+	if !env.ctrl.auctions.allowDailyBid(buyerID) {
+		t.Fatal("buyer should be allowed first bid")
+	}
+	env.ctrl.auctions.recordDailyBid(buyerID)
+	if env.ctrl.auctions.allowDailyBid(buyerID) {
+		t.Fatal("buyer should be blocked on second bid when limit=1")
+	}
+}

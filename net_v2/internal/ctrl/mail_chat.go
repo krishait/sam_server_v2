@@ -2,19 +2,70 @@ package ctrl
 
 import (
 	"bytes"
+	"log"
+	"os"
+	"strings"
+	"sync"
 	"time"
 
 	"samnet/internal/gamedata"
 	"samnet/internal/uproto"
 )
 
+const errMailBadWord int32 = 0x1d // 29: forbidden word in mail title/content
+
 // PostOffice routes all mail protocols between Gate, GS, and DB.
 type PostOffice struct {
-	srv *Server
+	srv      *Server
+	mu       sync.RWMutex
+	badWords []string
 }
 
 func newPostOffice(srv *Server) *PostOffice {
-	return &PostOffice{srv: srv}
+	po := &PostOffice{srv: srv}
+	if srv != nil && srv.cfg.MailBadWordsFile != "" {
+		raw, err := os.ReadFile(srv.cfg.MailBadWordsFile)
+		if err != nil {
+			log.Printf("ctrl[mail] warning reading bad_words_file %q: %v", srv.cfg.MailBadWordsFile, err)
+		} else {
+			po.SetBadWords(strings.Split(string(raw), "\n"))
+		}
+	}
+	return po
+}
+
+// SetBadWords configures case-insensitive forbidden substrings for player mail.
+func (po *PostOffice) SetBadWords(words []string) {
+	var clean []string
+	for _, w := range words {
+		w = strings.TrimSpace(w)
+		if w == "" || strings.HasPrefix(w, "#") {
+			continue
+		}
+		clean = append(clean, strings.ToLower(w))
+	}
+	po.mu.Lock()
+	po.badWords = clean
+	po.mu.Unlock()
+}
+
+func (po *PostOffice) hasBadWord(rawUTF16 []byte) bool {
+	if len(rawUTF16) == 0 {
+		return false
+	}
+	po.mu.RLock()
+	words := po.badWords
+	po.mu.RUnlock()
+	if len(words) == 0 {
+		return false
+	}
+	text := strings.ToLower(uproto.DecodeUTF16LE(rawUTF16))
+	for _, w := range words {
+		if strings.Contains(text, w) {
+			return true
+		}
+	}
+	return false
 }
 
 func (po *PostOffice) announceUnreadToGate(gateSID uint32, roleID int64, uclientSID uint32) {
@@ -381,6 +432,10 @@ func (po *PostOffice) HandlePlayerSendMail(p *PeerConn, fromLine bool, body []by
 	}
 	if len(msg.Context) > maxNonFriendMailBytes && !po.isFriend(msg.Roleid, msg.Receiver, msg.ReceiverName) {
 		refuse(errMailNonFriendLen)
+		return
+	}
+	if po.hasBadWord(msg.Title) || po.hasBadWord(msg.Context) {
+		refuse(errMailBadWord)
 		return
 	}
 

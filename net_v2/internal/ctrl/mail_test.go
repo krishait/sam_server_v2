@@ -408,3 +408,41 @@ func TestPlayerSendMailNonFriendLimit(t *testing.T) {
 		t.Fatalf("friend >20 chars: got %#x, want 0", code)
 	}
 }
+
+func TestPlayerSendMailWordFilter(t *testing.T) {
+	ds := startDualClusterStack(t, 2, false, "")
+	ic := []byte("0123456789abcdef")
+	oc := []byte("fedcba9876543210")
+
+	const aliceID, bobID = int64(4301), int64(4302)
+	const uclientSID = uint32(2301)
+	seedCrossTestPlayer(t, ds.st, []byte("uid_awf"), aliceID, "Alice", 2)
+	seedCrossTestPlayer(t, ds.st, []byte("uid_bwf"), bobID, "Bob", 2)
+	loginTestPlayer(t, ds, []byte("uid_awf"), aliceID, uclientSID, ic, oc)
+	ds.ctrl.postOffice.SetBadWords([]string{"badword", "spam"})
+
+	send := func(title, body string) int32 {
+		_ = ds.line.pc.SendProto(uproto.TypePlayerSendMail, &uproto.PlayerSendMail{
+			Roleid:       aliceID,
+			UclientSid:   uclientSID,
+			Receiver:     bobID,
+			Title:        uproto.EncodeUTF16LE(title),
+			Context:      uproto.EncodeUTF16LE(body),
+			ReceiverName: uproto.EncodeUTF16LE("Bob"),
+		})
+		_ = waitCrossProto(t, ds.line, uproto.TypeVDataEndSync)
+		var re uproto.PlayerSendMailRe
+		_ = re.Decode(gnet.NewReader(waitCrossProto(t, ds.gate, uproto.TypePlayerSendMailRe).payload))
+		return re.Retcode
+	}
+
+	if code := send("hi", "has BadWord"); code != errMailBadWord {
+		t.Fatalf("bad body: got %#x, want %#x", code, errMailBadWord)
+	}
+	if code := send("SPAM title", "clean"); code != errMailBadWord {
+		t.Fatalf("bad title: got %#x, want %#x", code, errMailBadWord)
+	}
+	if code := send("hi", "clean message"); code != uproto.ErrSuccess {
+		t.Fatalf("clean mail: got %#x, want 0", code)
+	}
+}

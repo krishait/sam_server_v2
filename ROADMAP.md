@@ -55,7 +55,7 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 | **Couples, Weddings, Hugs & Shared Mounts** | `██████████` | ~95% | Testing | `mount.go`, `mount_speed.go`, marriage/wedding ceremonies, hugs, shared mounts |
 | **Player Homes** | `██████████` | ~95% | Testing | Home instances, decor, mines, gifts & platform-home integration |
 | **Top-List Titles, Chat Skins & Server Level** | `██████████` | ~95% | Testing | `top_title.go` (`config/topscript` + `toplist` in Go), chat skins, server level & exp bonus |
-| **Role & Quest Auto-Save** | `██████████` | ~95% | Done | `server.go` (`save_roles`, `save_tasks`, position, HP/MP, bags/slots, mounts, level/EXP, skills, buffs, stores/midas/limits, cash, `cdGotoCouple`; active combat skill cooldowns still open) |
+| **Role & Quest Auto-Save** | `██████████` | ~97% | Done | `server.go` (`save_roles`, `save_tasks`, position, HP/MP, bags/slots, mounts, level/EXP, skills, buffs, stores/midas/limits, cash, active skill cooldowns & `cdGotoCouple`) |
 
 ---
 
@@ -71,7 +71,6 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 
 - [ ] **VIP titles (`gogs/internal/gogs/shop.go`):** Implement remaining VIP titles (`show_vip_title`).
 - [ ] **NPC trade (`gogs/internal/gogs/inventory.go`, `useitem.go`):** NPC buy/sell/buyback (note: `use_item` in this `gs` only applies to `TASKDICE_ESSENCE`; item expiry sweep is implemented).
-- [ ] **Active combat skill cooldown save (`gogs/internal/gogs/server.go`):** Persist active combat skill cooldowns in `PutRole` (`CooldownData` currently persists `cdGotoCouple`; HP/MP are saved).
 - [ ] **Evade invulnerability (`gogs/internal/gogs/npc_ai.go`):** Make returning monsters invulnerable while running back home.
 - [ ] **Remaining mail & charge-award rules (`gogs/internal/gogs/mail.go`, `charge_award.go`):** Expired mount/wing mails and first-charge exact-amount mail (`award_cond` 1, `param1` 1). (`DispatchDamageAward` boss damage-rank mails are implemented.)
 - [ ] **Summon, transform & skill movement edge cases (`gogs/internal/gogs/summon.go`, `shape.go`, `skillhost/`):** `summon_prop_inherit_mask`, `VictimCreateMinors`, collection transformations (`MutantSet`), terrain trace check for `SkillMove`/`KnockBack`, and `contestforbid.txt` in 1v1 ladder (file missing in data).
@@ -85,8 +84,6 @@ Status overview of the full Go rewrite (`net_v2/`, `sdk_v2/`, `gogs/`, `gogs_ser
 ### `net_v2` & `sdk_v2` Polish
 
 - [ ] **Activity signal for same-IP trade ban (`net_v2/` + `gogs/`):** Send real role `activity` from `gogs` in `SyncRoleData` so same-IP auto trade-ban triggers accurately.
-- [ ] **Auction & player mail limits (`net_v2/`):** Auction trade/daily limits (`GetLimitSwitch`) and player mail word filter. (20-char non-friend limit, 99 sys-mail cap, and 30-day inactive reject are implemented.)
-- [ ] **Expand live `e2etest` scenarios (`net_v2/cmd/e2etest/`):** Add automated checks for combat/skills/XP, quests, instance enter/leave/reconnect, and full auction open→buy→mail→claim flow.
 - [ ] **Admin panel telemetry (`net_v2/internal/admin/`):** Live server telemetry graphs and smoother multi-cluster management.
 
 ---

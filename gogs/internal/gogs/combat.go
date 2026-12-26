@@ -44,6 +44,11 @@ const (
 	combatOthers = 2
 )
 
+type skillCD struct {
+	at   time.Time
+	most int32
+}
+
 type combatActor struct {
 	npc        bool
 	hp, maxHP  int32
@@ -58,11 +63,12 @@ type combatActor struct {
 	world      int32 // last position sent (NPCs)
 	x, y, z    float32
 	dir        uint8
-	seal       uint64    // buff.go: silent / root / idle seals
-	mode       uint64    // sneak.go: object state of sneak / float
-	shape      int32     // shape.go: skill shape (0 normal)
-	shapeType  int32     // shape.go: BODY_TRANSFORM_CONFIG transform_type
-	combatAt   time.Time // team.go: last hit given or taken (gs combat timer)
+	seal       uint64             // buff.go: silent / root / idle seals
+	mode       uint64             // sneak.go: object state of sneak / float
+	shape      int32              // shape.go: skill shape (0 normal)
+	shapeType  int32              // shape.go: BODY_TRANSFORM_CONFIG transform_type
+	combatAt   time.Time          // team.go: last hit given or taken (gs combat timer)
+	cds        map[int32]skillCD  // active cooldowns from set_cooldown (PutRole)
 }
 
 type combatSys struct {
@@ -575,6 +581,11 @@ func (c *combatSys) onEvent(e skillEvent) {
 			return
 		}
 		s.deliverS2C(mode, actor, pkt)
+		if !isNPCID(actor) && len(pkt) == 8 && binary.LittleEndian.Uint16(pkt) == s2cSetCooldown {
+			idx := int32(int16(binary.LittleEndian.Uint16(pkt[2:])))
+			cdMs := int32(binary.LittleEndian.Uint32(pkt[4:]))
+			c.recordCooldown(actor, idx, cdMs, time.Now())
+		}
 		if binary.LittleEndian.Uint16(pkt) == s2cSkillData {
 			if p := s.world.Get(actor); p != nil {
 				s.sendBranchSkills(p, pkt) // branch.go: the client's skill bar
@@ -815,6 +826,69 @@ func (s *Server) playerDie(id, killer int64) {
 	s.mazeLost(p) // maze.go
 	s.questKilled(p, killer)
 	log.Printf("gogs: role %d killed by %d (death %d)", id, killer, deaths)
+}
+
+// recordCooldown tracks a player's active skill cooldown from S2C set_cooldown.
+func (c *combatSys) recordCooldown(role int64, idx, cdMs int32, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a := c.actors[role]
+	if a == nil {
+		return
+	}
+	if cdMs <= 0 {
+		delete(a.cds, idx)
+		return
+	}
+	if a.cds == nil {
+		a.cds = map[int32]skillCD{}
+	}
+	a.cds[idx] = skillCD{at: now.Add(time.Duration(cdMs) * time.Millisecond), most: cdMs}
+}
+
+// combatSaveCooldowns persists active combat skill cooldowns into CooldownData.
+func (s *Server) combatSaveCooldowns(p *Player, v *roleData) {
+	c := s.combat
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	var snap map[int32]skillCD
+	if a := c.actors[p.RoleID]; a != nil && len(a.cds) > 0 {
+		snap = make(map[int32]skillCD, len(a.cds))
+		for k, cd := range a.cds {
+			snap[k] = cd
+		}
+	}
+	c.mu.Unlock()
+	for idx, cd := range snap {
+		v.Detail.CooldownData = writeCooldown(v.Detail.CooldownData, idx, cd.at, cd.most)
+	}
+}
+
+// combatCooldowns returns active cooldowns merged from CooldownData and live actors.
+func (s *Server) combatCooldowns(p *Player) map[int32]skillCD {
+	out := map[int32]skillCD{}
+	if p.info != nil {
+		for k, cd := range readAllCooldowns(s.detailOf(p).CooldownData) {
+			out[k] = cd
+		}
+	}
+	if c := s.combat; c != nil {
+		now := time.Now()
+		c.mu.Lock()
+		if a := c.actors[p.RoleID]; a != nil {
+			for k, cd := range a.cds {
+				if cd.at.After(now) {
+					out[k] = cd
+				} else {
+					delete(out, k)
+				}
+			}
+		}
+		c.mu.Unlock()
+	}
+	return out
 }
 
 // combatKeep: HP and MP of the fight for a line switch into this line (instance.go).

@@ -38,6 +38,11 @@ type AuctionManager struct {
 	// lots opened and closed while LoadFromDB reads the others; nil: not loading
 	loadAdded   map[uint32]uproto.AuctionDetail
 	loadRemoved map[uint32]bool
+
+	// daily trade limit tracking (AuctionLimitSwitch)
+	dailyKey  int
+	dailyOpen map[int64]int
+	dailyBid  map[int64]int
 }
 
 func newAuctionManager(srv *Server) *AuctionManager {
@@ -47,7 +52,58 @@ func newAuctionManager(srv *Server) *AuctionManager {
 		byRole:            make(map[int64]map[uint32]struct{}),
 		expiring:          make(map[uint32]bool),
 		pendingSellerPage: make(map[int64]uint32),
+		dailyOpen:         make(map[int64]int),
+		dailyBid:          make(map[int64]int),
 	}
+}
+
+func (m *AuctionManager) resetDailyLocked(now time.Time) {
+	key := now.Year()*10000 + int(now.Month())*100 + now.Day()
+	if m.dailyKey != key {
+		m.dailyKey = key
+		m.dailyOpen = make(map[int64]int)
+		m.dailyBid = make(map[int64]int)
+	}
+}
+
+func (m *AuctionManager) allowDailyOpen(roleID int64) bool {
+	if !m.srv.cfg.AuctionLimitSwitch || m.srv.cfg.AuctionDailyOpenLimit <= 0 {
+		return true
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.resetDailyLocked(time.Now())
+	return m.dailyOpen[roleID] < m.srv.cfg.AuctionDailyOpenLimit
+}
+
+func (m *AuctionManager) recordDailyOpen(roleID int64) {
+	if !m.srv.cfg.AuctionLimitSwitch || m.srv.cfg.AuctionDailyOpenLimit <= 0 {
+		return
+	}
+	m.mu.Lock()
+	m.resetDailyLocked(time.Now())
+	m.dailyOpen[roleID]++
+	m.mu.Unlock()
+}
+
+func (m *AuctionManager) allowDailyBid(roleID int64) bool {
+	if !m.srv.cfg.AuctionLimitSwitch || m.srv.cfg.AuctionDailyBidLimit <= 0 {
+		return true
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.resetDailyLocked(time.Now())
+	return m.dailyBid[roleID] < m.srv.cfg.AuctionDailyBidLimit
+}
+
+func (m *AuctionManager) recordDailyBid(roleID int64) {
+	if !m.srv.cfg.AuctionLimitSwitch || m.srv.cfg.AuctionDailyBidLimit <= 0 {
+		return
+	}
+	m.mu.Lock()
+	m.resetDailyLocked(time.Now())
+	m.dailyBid[roleID]++
+	m.mu.Unlock()
 }
 
 // Count returns the number of active cached auctions.
@@ -477,6 +533,10 @@ func (m *AuctionManager) HandleGAuctionOpen(p *PeerConn, payload []byte) {
 		fail(retcodeForbidTrade)
 		return
 	}
+	if !m.allowDailyOpen(msg.Roleid) {
+		fail(retcodeForbidTrade)
+		return
+	}
 	if msg.Info.Price == 0 || uint64(msg.Info.Price)*uint64(msg.Info.Count) > maxAuctionPrice {
 		fail(uproto.ErrAuctionBidPriceInvalid)
 		return
@@ -522,6 +582,7 @@ func (m *AuctionManager) HandleGAuctionOpen(p *PeerConn, payload []byte) {
 	}
 
 	m.addLocal(res.AuctionDetail)
+	m.recordDailyOpen(msg.Roleid)
 	m.syncQueryOpen(res.AuctionDetail)
 	m.sendVDataEndSync(p, msg.Roleid, uproto.ErrSuccess, res.Vdata)
 	m.sendGateIfOnline(msg.Roleid, uproto.TypeAuctionOpenRe, &uproto.AuctionOpenRe{
@@ -554,6 +615,10 @@ func (m *AuctionManager) HandleGAuctionBid(p *PeerConn, payload []byte) {
 		return
 	}
 	if m.srv.accountTradeForbidden(online.AccountID) { // forbid_manager.go: account trade ban
+		fail(retcodeForbidTrade, uproto.AuctionInfo{})
+		return
+	}
+	if !m.allowDailyBid(msg.Roleid) {
 		fail(retcodeForbidTrade, uproto.AuctionInfo{})
 		return
 	}
@@ -594,6 +659,7 @@ func (m *AuctionManager) HandleGAuctionBid(p *PeerConn, payload []byte) {
 		m.syncQueryClose(detail)
 	}
 
+	m.recordDailyBid(msg.Roleid)
 	m.sendVDataEndSync(p, msg.Roleid, uproto.ErrSuccess, res.BuyerVdata)
 	m.sendGateIfOnline(msg.Roleid, uproto.TypeAuctionBidRe, &uproto.AuctionBidRe{
 		Retcode:    uint16(uproto.ErrSuccess),
@@ -627,6 +693,10 @@ func (m *AuctionManager) HandleGAuctionReOpen(p *PeerConn, payload []byte) {
 		return
 	}
 	if m.srv.accountTradeForbidden(o.AccountID) { // forbid_manager.go: account trade ban
+		fail(retcodeForbidTrade)
+		return
+	}
+	if !m.allowDailyOpen(msg.Roleid) {
 		fail(retcodeForbidTrade)
 		return
 	}
@@ -670,6 +740,7 @@ func (m *AuctionManager) HandleGAuctionReOpen(p *PeerConn, payload []byte) {
 	}
 
 	m.addLocal(res.AuctionDetail)
+	m.recordDailyOpen(msg.Roleid)
 	m.syncQueryOpen(res.AuctionDetail)
 	m.sendVDataEndSync(p, msg.Roleid, uproto.ErrSuccess, res.Vdata)
 	m.sendGateIfOnline(msg.Roleid, uproto.TypeAuctionReOpenRe, &uproto.AuctionReOpenRe{

@@ -547,6 +547,7 @@ func (s *Server) roleValue(p *Player, all bool) roleData {
 	s.skillSave(p, &v)                                      // learn.go: skills (RoleDetail.SkillData)
 	s.mazeSave(p, &v)                                       // maze.go: apocalypse_maze_data
 	s.coupleSave(p, &v)                                     // couple.go: the cooldown of the jump to the other one
+	s.combatSaveCooldowns(p, &v)                            // combat.go: active skill cooldowns
 	s.combatKeep(p, &v)                                     // combat.go: current HP/MP
 	if all {
 		s.taskKeep(p, &v) // task.go

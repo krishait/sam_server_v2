@@ -875,7 +875,88 @@ func main() {
 		return nil
 	})
 
-	// 10. Clean logout cleanup
+	// 10. Go line skills & NPC target selection
+	r.run("go_line_skills_and_npc_select", func() error {
+		if bot1 == nil {
+			return errors.New("bot1 not connected")
+		}
+		if bot1.state.Snapshot().Counts["skill_data"] == 0 {
+			return errors.New("bot1 did not receive skill_data on Go line")
+		}
+		var npcID int64
+		bot1.mu.Lock()
+		for _, m := range bot1.s2c {
+			if m.Name != "npc_info_list" {
+				continue
+			}
+			for _, f := range m.Fields {
+				if f.K != "infoList" {
+					continue
+				}
+				arr, ok := f.V.([]any)
+				if !ok {
+					continue
+				}
+				for _, elem := range arr {
+					obj, ok := elem.(gsproto.Obj)
+					if !ok {
+						continue
+					}
+					for _, ef := range obj {
+						if ef.K == "infoList" {
+							if inner, ok := ef.V.(gsproto.Obj); ok {
+								if id, ok := inner.Int("nid"); ok && id != 0 {
+									npcID = id
+									break
+								}
+							}
+						}
+					}
+					if npcID != 0 {
+						break
+					}
+				}
+				if npcID != 0 {
+					break
+				}
+			}
+			if npcID != 0 {
+				break
+			}
+		}
+		bot1.mu.Unlock()
+		if npcID == 0 {
+			return nil // skill_data verified; no NPC currently in view radius
+		}
+		sMark, _ := bot1.marks()
+		if err := bot1.bot.Send("select_target", map[string]any{"id": npcID}); err != nil {
+			return fmt.Errorf("select_target(%d): %w", npcID, err)
+		}
+		if _, err := bot1.waitS2CFrom(sMark, c.timeout, "npc_info_00", "select_target"); err != nil {
+			return fmt.Errorf("waiting select_target reply for npc %d: %w", npcID, err)
+		}
+		return nil
+	})
+
+	// 11. Go line quest data & mount_info response on oper 2
+	r.run("go_line_quests_and_mount_info", func() error {
+		if bot1 == nil {
+			return errors.New("bot1 not connected")
+		}
+		if bot1.state.Snapshot().Counts["task_data"] == 0 {
+			return errors.New("bot1 did not receive task_data on Go line")
+		}
+		sMark, _ := bot1.marks()
+		if err := bot1.bot.Send("player_mount", map[string]any{"mount_tid": int32(0), "oper": int8(2)}); err != nil {
+			return fmt.Errorf("player_mount(oper=2): %w", err)
+		}
+		if _, err := bot1.waitS2CFrom(sMark, c.timeout, "mount_info"); err != nil {
+			return fmt.Errorf("waiting mount_info: %w", err)
+		}
+		return nil
+	})
+
+	// 12. Clean logout cleanup
 	r.run("clean_logout_cleanup", func() error {
 		if bot2 != nil {
 			bot2.cleanLogout()
