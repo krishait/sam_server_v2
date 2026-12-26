@@ -81,6 +81,8 @@ struct ActiveImpl {
   std::map<int, int> subCd;    // ActiveImpl::InsertSubCoolDown (skill id -> ms off its cooldown)
   Cast cast;
   std::deque<SKILL::Data> queued;
+  std::map<uint16_t, uint8_t> extraSkills;   // active extra skills sent via player_extra_skill (52)
+  std::map<uint16_t, uint8_t> servantSkills; // active + passive servant skills synced from growthhost (op 0x2E)
 
   EquipCtx* eq = nullptr;  // player: gs equipment (items.cpp), nullptr without the gs item system
 

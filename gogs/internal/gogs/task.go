@@ -796,17 +796,20 @@ func (s *Server) taskCash(p *Player, cash, bind int32, task uint32) {
 // taskTransport is TaskInterface::TransportTo (a teleport, as transport.go).
 func (s *Server) taskTransport(p *Player, world int32, x, y, z float32, dir uint8) {
 	old := s.world.snap(p)
+	if world <= 0 {
+		world = old.WorldTid
+	}
 	if inst := s.instOfKey(old.WorldTid); inst != nil { // instance.go
 		if s.homeJump(p, place{world, x, y, z, dir}) { // home_world.go
 			s.count("task.transport")
 			return
 		}
-		if inst.t.mapTid != world {
-			log.Printf("gogs: role %d quest teleport to world %d refused inside instance %d", p.RoleID, world, inst.id)
-			s.count("task.transport_refused")
+		if world == old.WorldTid || inst.t.mapTid == world {
+			world = old.WorldTid
+		} else {
+			s.instLeaveTo(p, inst, world, x, y, z)
 			return
 		}
-		world = old.WorldTid
 	}
 	d := s.world.move(p, world, x, y, z, dir)
 	log.Printf("gogs: role %d quest teleport world %d -> %d (%.1f, %.1f, %.1f)", p.RoleID, old.WorldTid, world, x, y, z)

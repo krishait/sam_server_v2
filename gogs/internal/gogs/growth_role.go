@@ -1,6 +1,7 @@
 package gogs
 
 import (
+	"bytes"
 	"encoding/binary"
 	"log"
 	"math"
@@ -106,6 +107,7 @@ func (s *Server) growOf(p *Player) *growRole {
 }
 
 func (s *Server) growLeave(roleID int64) {
+	s.servantSkills.Delete(roleID)
 	s.grown.mu.Lock()
 	r := s.grown.m[roleID]
 	delete(s.grown.m, roleID)
@@ -360,7 +362,16 @@ func (s *Server) growOwnParts(p *Player, sent *roleData, a *growAns) {
 	a.skills = s.leagueTake(p, &a.before, &a.after) || a.skills // league.go
 	a.skills = s.profTake(p, &a.before, &a.after) || a.skills   // prof.go
 	x, y := &a.before.Detail, &a.after.Detail
-	for _, k := range a.packets { // ReceiveExp: skillhost gives it, with the level up and the packets
+	for _, k := range a.packets {
+		if k.to == growServantSkills && len(k.data) >= 2 {
+			prev, _ := s.servantSkills.Load(p.RoleID)
+			if old, _ := prev.([]byte); !bytes.Equal(old, k.data) {
+				s.servantSkills.Store(p.RoleID, append([]byte(nil), k.data...))
+				s.sendServantSkills(p)
+			}
+			continue
+		}
+		// ReceiveExp: skillhost gives it, with the level up and the packets
 		if len(k.data) >= 12 && binary.LittleEndian.Uint16(k.data) == s2cReceiveExp && s.combat != nil && s.combat.link.up() {
 			if n := int32(le32(k.data, 2)); n > 0 && k.data[6] == 0 {
 				if k.data[7] != expReasonAway {
@@ -423,6 +434,9 @@ func (s *Server) growSend(p *Player, l []growPacket) {
 			s.growToCtrlProto(x.data)
 			continue
 		}
+		if x.to == growServantSkills {
+			continue
+		}
 		if growSkip[binary.LittleEndian.Uint16(x.data)] {
 			continue
 		}
@@ -434,6 +448,20 @@ func (s *Server) growSend(p *Player, l []growPacket) {
 				s.invSend(o, &pktW{b: x.data})
 			}
 		}
+	}
+}
+
+// sendServantSkills sends the role's active/lucky servant skills to skillhost (op 0x2E).
+func (s *Server) sendServantSkills(p *Player) {
+	if s.combat == nil || !s.combat.link.up() || p == nil {
+		return
+	}
+	v, ok := s.servantSkills.Load(p.RoleID)
+	if !ok {
+		return
+	}
+	if b, _ := v.([]byte); len(b) >= 2 {
+		s.combat.link.send(0x2E, (&skillW{}).i64(p.RoleID).raw(b))
 	}
 }
 

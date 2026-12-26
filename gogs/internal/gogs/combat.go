@@ -255,6 +255,7 @@ func (c *combatSys) addPlayer(p *Player) {
 	c.s.regionEnter(p)       // region.go
 	c.s.taskLoad(p)          // task.go: the quests after the actor
 	c.s.coupleSkill(p, true) // couple.go
+	c.s.sendServantSkills(p) // growth_role.go: servant skills (op 0x2E)
 }
 
 func (c *combatSys) remove(id int64) {

@@ -23,4 +23,5 @@ void world_clear_maps();
 float world_terrain_height(int worldKey, const Vector3& p);
 bool world_is_walkable(int worldKey, const Vector3& p);
 bool world_get_valid_pos(int worldKey, Vector3& pos, bool large);
+void world_snap_ground(int worldKey, Vector3& pos);
 bool world_get_move_pos(int worldKey, const Vector3& startPos, const Vector3& targetPos, Vector3& out);

@@ -226,3 +226,89 @@ func TestLeagueActivity(t *testing.T) {
 		t.Fatalf("weekly reset: kp=%d %+v", leagueRepu(&got, leagueKPRepu), got.BossInfos)
 	}
 }
+
+func TestMapOwnerBroadcastAndSuppress(t *testing.T) {
+	oldDelay := mapOwnerBroadcastDelay
+	mapOwnerBroadcastDelay = 50 * time.Millisecond
+	t.Cleanup(func() { mapOwnerBroadcastDelay = oldDelay })
+
+	ds := startDualClusterStack(t, 2, false, "")
+	ic := []byte("0123456789abcdef")
+	oc := []byte("fedcba9876543210")
+	const (
+		aliceID  int64  = 4101
+		aliceUS  uint32 = 2101
+		bobID    int64  = 8201
+		bobUS    uint32 = 2102
+		leagueID int64  = 0x2345
+	)
+	seedCrossTestPlayer(t, ds.st, []byte("uid_mo1"), aliceID, "Alice", 2)
+	seedCrossTestPlayer(t, ds.st, []byte("uid_mo2"), bobID, "Bob", 2)
+	loginTestPlayer(t, ds, []byte("uid_mo1"), aliceID, aliceUS, ic, oc)
+	loginTestPlayer(t, ds, []byte("uid_mo2"), bobID, bobUS, ic, oc)
+
+	s := ds.ctrl
+	li := uproto.LeagueInfo{
+		LeagueId: leagueID, LeagueName: []byte("Defenders"), Level: 3, ChairmanId: aliceID,
+		Members: []uproto.LeagueMemberInfo{{Roleid: aliceID, Caste: 5, Name: []byte("Alice")}},
+		Rights:  []uproto.LeagueRightsInfo{{Caste: 5, Rights: 0x7fffffff}},
+	}
+	normalizeLeagueInfo(&li)
+	s.leagues.Put(li)
+
+	// First updateMapOwnerLeague initializes without broadcasting 983.
+	s.updateMapOwnerLeague()
+	time.Sleep(100 * time.Millisecond)
+
+	// Post-init owner change triggers debounced 983 broadcast to both online players.
+	s.commonData.mu.Lock()
+	if s.commonData.spaces[0] == nil {
+		s.commonData.spaces[0] = make(map[int32]cdValue)
+	}
+	s.commonData.spaces[0][3+cdKeyMapOwnerBase] = cdValue{typ: cdValOctets, data: []byte(strconv.FormatInt(leagueID, 16))}
+	s.commonData.mu.Unlock()
+	s.updateMapOwnerLeague()
+
+	got := map[uint32]uproto.GetAllMapOwnerLeagueRe{}
+	for len(got) < 2 {
+		var re uproto.GetAllMapOwnerLeagueRe
+		if err := re.Decode(gnet.NewReader(waitCrossProto(t, ds.gate, uproto.TypeGetAllMapOwnerLeagueRe).payload)); err != nil {
+			t.Fatal(err)
+		}
+		got[re.UclientSid] = re
+	}
+	if len(got[aliceUS].OwnerInfos) != 2 || got[bobUS].OwnerInfos[0].LeagueID != leagueID {
+		t.Fatalf("unexpected broadcast: %+v", got)
+	}
+
+	// Duplicate 982 from Alice within 120s is suppressed; clear Alice's entry to verify a different sid still gets a reply.
+	_ = ds.gate.pc.SendProto(uproto.TypeGetAllMapOwnerLeague, &uproto.GetAllMapOwnerLeague{Roleid: aliceID, UclientSid: aliceUS})
+	s.ext.leagueAct.mu.Lock()
+	delete(s.ext.leagueAct.ownerPushedSID, bobUS)
+	s.ext.leagueAct.mu.Unlock()
+	_ = ds.gate.pc.SendProto(uproto.TypeGetAllMapOwnerLeague, &uproto.GetAllMapOwnerLeague{Roleid: bobID, UclientSid: bobUS})
+	var re uproto.GetAllMapOwnerLeagueRe
+	if err := re.Decode(gnet.NewReader(waitCrossProto(t, ds.gate, uproto.TypeGetAllMapOwnerLeagueRe).payload)); err != nil {
+		t.Fatal(err)
+	}
+	if re.UclientSid != bobUS {
+		t.Fatalf("expected Alice duplicate 982 to be suppressed and Bob answered, got sid=%d", re.UclientSid)
+	}
+
+	// End-of-war transition (Active 1 -> 0) also broadcasts 983 even when owner didn't change.
+	s.ext.leagueAct.mu.Lock()
+	delete(s.ext.leagueAct.ownerPushedSID, aliceUS)
+	delete(s.ext.leagueAct.ownerPushedSID, bobUS)
+	s.ext.leagueAct.mu.Unlock()
+	_ = ds.line.pc.SendProto(uproto.TypeGActiveLeagueWarMap, &uproto.GActiveLeagueWarMap{WorldTid: 3, Active: 1})
+	time.Sleep(50 * time.Millisecond)
+	_ = ds.line.pc.SendProto(uproto.TypeGActiveLeagueWarMap, &uproto.GActiveLeagueWarMap{WorldTid: 3, Active: 0})
+	got = map[uint32]uproto.GetAllMapOwnerLeagueRe{}
+	for len(got) < 2 {
+		var re2 uproto.GetAllMapOwnerLeagueRe
+		if err := re2.Decode(gnet.NewReader(waitCrossProto(t, ds.gate, uproto.TypeGetAllMapOwnerLeagueRe).payload)); err != nil {
+			t.Fatal(err)
+		}
+		got[re2.UclientSid] = re2
+	}
+}

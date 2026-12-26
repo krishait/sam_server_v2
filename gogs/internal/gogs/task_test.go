@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"samnet/internal/gnet"
 	"samnet/internal/gsproto"
 	"samnet/internal/uproto"
 )
@@ -347,5 +348,71 @@ func TestTaskRewardsSkillhost(t *testing.T) {
 		if n == nil || len(n.results) == 0 || n.results[0] != 1 {
 			t.Fatalf("quest 224 finished in growthhost: %v", n.results)
 		}
+	}
+}
+
+func TestTaskTransportInsideInstance(t *testing.T) {
+	s := New(DefaultConfig())
+	frames := ctrlFrames(t, s)
+	var l pktLog
+	l.hook(s)
+
+	const (
+		roleID  int64 = 777
+		instKey int32  = instKeyBase + 1
+		instID  uint32 = 1610612737
+		mapTid  int32  = 124
+	)
+	inst := &instWorld{
+		id:      instID,
+		key:     instKey,
+		t:       &instTempl{id: 1134, mapTid: mapTid},
+		players: map[int64]*instPlayer{roleID: {}},
+		orig:    map[int64]bool{roleID: true},
+		left:    map[int64]bool{},
+	}
+	st := s.instSt()
+	st.mu.Lock()
+	st.byID[instID] = inst
+	st.byKey[instKey] = inst
+	st.in[roleID] = inst
+	st.mu.Unlock()
+
+	p := &Player{RoleID: roleID, WorldTid: instKey, info: &roleData{}, visible: map[int64]bool{}}
+	s.world.add(p)
+
+	// world <= 0 stays inside the instance without InstanceLeave or refusal.
+	s.taskTransport(p, -1, 10, 2, 20, 3)
+	if got := s.world.snap(p); got.WorldTid != instKey || got.X != 10 || got.Y != 2 || got.Z != 20 {
+		t.Fatalf("world -1 inside instance moved to %+v", got)
+	}
+	if s.Stats()["task.transport_refused"] != 0 {
+		t.Fatalf("world -1 refused inside instance: %v", s.Stats())
+	}
+	if leaves := frames(uproto.TypeInstanceLeave); len(leaves) != 0 {
+		t.Fatalf("world -1 unexpectedly sent InstanceLeave: %d", len(leaves))
+	}
+
+	// Cross-world teleport (world 4 != mapTid 124) leaves the instance with TargetLineID & destination.
+	s.taskTransport(p, 4, 111, 5, 222, 0)
+	leaves := frames(uproto.TypeInstanceLeave)
+	if len(leaves) != 1 {
+		t.Fatalf("expected 1 InstanceLeave for world 4, got %d", len(leaves))
+	}
+	var msg uproto.InstanceLeave
+	if err := msg.Decode(gnet.NewReader(leaves[0])); err != nil {
+		t.Fatal(err)
+	}
+	if msg.Roleid != roleID || msg.InstanceID != instID || msg.TargetLineID != s.cfg.LineID || msg.WorldTid != 4 || msg.Posx != 111 || msg.Posy != 5 || msg.Posz != 222 {
+		t.Fatalf("unexpected InstanceLeave: %+v", msg)
+	}
+	if s.Stats()["task.transport_refused"] != 0 || s.Stats()["task.transport"] < 2 {
+		t.Fatalf("unexpected stats: %v", s.Stats())
+	}
+	st.mu.Lock()
+	left, leaving := inst.left[roleID], inst.players[roleID].leaving
+	st.mu.Unlock()
+	if !left || leaving != 1 {
+		t.Fatalf("expected inst.left=true leaving=1, got left=%v leaving=%d", left, leaving)
 	}
 }

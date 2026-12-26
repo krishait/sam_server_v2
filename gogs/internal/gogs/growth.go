@@ -36,6 +36,7 @@ const (
 	growFirst     = 128 // the player comes to the line: exp for the time away
 	growTops      = 256 // with what the top lists give (top_title.go)
 	growMapOwners = 512 // with league map owners for PlayerWipeoutInstance
+	growServantSkills = 14 // growPacket.to: {u16 n, n x {u16 id, u8 lvl}}
 	growReply     = 3 * time.Second
 	growStart   = 60 * time.Second // loading the game data
 	growRespawn = 10 * time.Second

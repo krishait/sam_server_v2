@@ -99,12 +99,13 @@ type warZone struct {
 	killers map[int64][]*warKiller
 	lists   map[int64][]byte // guild -> its 177
 	stale   map[int64]bool   // guilds whose list is old
+	members map[int64]int64  // role -> league for participants during this war
 	beat    int
 }
 
 func newWarZone() *warZone {
 	return &warZone{score: map[int64]int32{}, dirty: true, changed: map[int64]bool{}, killers: map[int64][]*warKiller{},
-		lists: map[int64][]byte{}, stale: map[int64]bool{}}
+		lists: map[int64][]byte{}, stale: map[int64]bool{}, members: map[int64]int64{}}
 }
 
 // add counts kills and points of a player (AddValue, UpdateLeagueKillerTopList).
@@ -311,6 +312,7 @@ func (n *npcSystem) warActivate(w *npcWorld, r *regionState, on bool, league int
 		if on {
 			r.war = newWarZone()
 		}
+		n.setWarActive(w, r, on)
 		world, region := w.tid, r.g.id
 		n.act(func(s *Server) {
 			tid := s.mapTid(world)
@@ -330,6 +332,64 @@ func (n *npcSystem) warActivate(w *npcWorld, r *regionState, on bool, league int
 	}
 }
 
+// setWarActive toggles warActive for world w based on cur transitioning to on,
+// hiding or restoring role_in_war == 14 NPCs and monsters. Caller holds n.mu.
+func (n *npcSystem) setWarActive(w *npcWorld, cur *regionState, on bool) {
+	active := on
+	if !active {
+		for _, other := range w.regions {
+			if other != cur && other.war != nil && other.on {
+				active = true
+				break
+			}
+		}
+	}
+	if w.warActive == active {
+		return
+	}
+	w.warActive = active
+	if active {
+		var leaveIDs []int64
+		for _, o := range w.npcs {
+			if !o.hideInWar {
+				continue
+			}
+			o.ai = nil
+			leaveIDs = append(leaveIDs, o.ID)
+			n.updateHit(o)
+		}
+		if len(leaveIDs) > 0 {
+			byRole := map[int64][]int64{}
+			for role, seen := range n.seen {
+				for _, id := range leaveIDs {
+					if seen[id] {
+						delete(seen, id)
+						byRole[role] = append(byRole[role], id)
+					}
+				}
+			}
+			if len(byRole) > 0 {
+				n.act(func(s *Server) {
+					for role, ids := range byRole {
+						if p := s.world.Get(role); p != nil {
+							for _, id := range ids {
+								s.sendCmd(p, "object_leave_slice", map[string]any{"id": id})
+							}
+						}
+					}
+				})
+			}
+		}
+		return
+	}
+	for _, o := range w.npcs {
+		if o.hideInWar {
+			n.updateHit(o)
+		}
+	}
+	n.dirty(w.tid)
+}
+
 // warFinish is OnLeagueFreeWarFinish.
 func (n *npcSystem) warFinish(w *npcWorld, r *regionState) {
 	z, c := r.war, n.warConf()
@@ -338,6 +398,20 @@ func (n *npcSystem) warFinish(w *npcWorld, r *regionState) {
 		all = append(all, uproto.LeagueFreeWarScore{LeagueID: id, Score: v})
 	}
 	slices.SortFunc(all, func(a, b uproto.LeagueFreeWarScore) int { return int(b.Score) - int(a.Score) })
+	recips := map[int64]bool{}
+	for _, role := range n.warWho(r, 0) {
+		recips[role] = true
+	}
+	for role := range z.members {
+		if _, ok := recips[role]; !ok {
+			recips[role] = false
+		}
+	}
+	roles := make([]int64, 0, len(recips))
+	for role := range recips {
+		roles = append(roles, role)
+	}
+	slices.Sort(roles)
 	if len(z.top) > 0 {
 		winner, world := z.top[0].id, w.tid
 		n.act(func(s *Server) {
@@ -346,10 +420,26 @@ func (n *npcSystem) warFinish(w *npcWorld, r *regionState) {
 			s.count("war.won")
 			s.userData(cdMapOwner+tid, []byte(fmt.Sprintf("%x", uint64(winner))))
 		})
-		for _, role := range n.warWho(r, 0) {
+		for _, role := range roles {
+			inside := recips[role]
 			wp := n.warOf(role)
-			n.warTell(newPkt(s2cWarResult).i64(winner).i64(wp.exp).i32(wp.points[r.g.id]).i32(z.kp(c, wp.league)), role)
+			lid := wp.league
+			if lid == 0 {
+				lid = z.members[role]
+			}
+			pkt := newPkt(s2cWarResult).i64(winner).i64(wp.exp).i32(wp.points[r.g.id]).i32(z.kp(c, lid))
+			n.act(func(s *Server) {
+				if p := s.world.Get(role); p != nil && (inside || s.world.snap(p).WorldTid == world) {
+					s.invSend(p, pkt)
+				}
+			})
 			n.warClean(role, wp)
+		}
+	} else {
+		for _, role := range roles {
+			if wp := n.wars[role]; wp != nil {
+				n.warClean(role, wp)
+			}
 		}
 	}
 	n.act(func(s *Server) {
@@ -371,6 +461,7 @@ func (n *npcSystem) warEnter(w *npcWorld, r *regionState, role int64, p npcAIPla
 	switch {
 	case r.war != nil:
 		wp.league, wp.war = p.league, r
+		r.war.members[role] = p.league
 		n.warTell(newPkt(s2cLeagueExp).u8(0).i64(wp.exp), role)
 		n.warTell(newPkt(s2cWarSelf).i64(p.league).i32(r.war.score[p.league]), role)
 		n.warTell(r.war.last, role)
@@ -460,6 +551,7 @@ func (s *Server) onWar(r *skillR) {
 		return
 	}
 	n.warOf(role).points[zone.g.id] += k.score
+	zone.war.members[role] = league
 	zone.war.add(league, k)
 	s.count("war.score")
 }
@@ -549,7 +641,7 @@ func (n *npcSystem) warPlayerBeat(role int64, p npcAIPlayer, bonus float32, war,
 	}
 	wp.league = p.league
 	if wp.beat%warCleanBeat == 0 {
-		if !war && fights {
+		if !war && fights && (wp.war == nil || !wp.war.on) {
 			n.warClean(role, wp)
 		}
 		if !feast {

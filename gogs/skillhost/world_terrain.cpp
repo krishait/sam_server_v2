@@ -323,17 +323,57 @@ bool world_get_valid_pos(int worldKey, Vector3& pos, bool large) {
 
   float up = large ? 50.0f : 1.0f;
   float down = large ? 50.5f : 1.5f;
-  if (m->hasTerrain) pos.y = TerrainGetHeightAt(m->terrain, pos.x, pos.z);
-  if (m->hasTrace) {
+  float hTerrain = m->hasTerrain ? TerrainGetHeightAt(m->terrain, pos.x, pos.z) : pos.y;
+  bool snappedAbove = false;
+  if (m->hasTrace && (!m->hasTerrain || pos.y > hTerrain + 0.5f)) {
     float floorY = pos.y;
     bool startSolid = false;
-    if (traceFloor(m, pos, up, down, floorY, startSolid)) {
+    if (traceFloor(m, pos, 1.0f, 3.0f, floorY, startSolid)) {
       if (startSolid) return false;
-      if (!m->hasTerrain || floorY >= pos.y) pos.y = floorY;
+      if (!m->hasTerrain || floorY >= hTerrain) {
+        pos.y = floorY;
+        snappedAbove = true;
+      }
+    }
+  }
+  if (!snappedAbove) {
+    if (m->hasTerrain) pos.y = hTerrain;
+    if (m->hasTrace) {
+      float floorY = pos.y;
+      bool startSolid = false;
+      if (traceFloor(m, pos, up, down, floorY, startSolid)) {
+        if (startSolid) return false;
+        if (!m->hasTerrain || floorY >= pos.y) pos.y = floorY;
+      }
     }
   }
   if (m->hasNav) return DetourIsWalkable(m->detour, pos);
   return true;
+}
+
+void world_snap_ground(int worldKey, Vector3& pos) {
+  if (!validCoord(pos)) return;
+  WorldMap* m = world_get(worldKey);
+  if (!m) return;
+
+  float hTerrain = m->hasTerrain ? TerrainGetHeightAt(m->terrain, pos.x, pos.z) : -1e9f;
+  if (m->hasTrace) {
+    float floorY = pos.y;
+    bool startSolid = false;
+    if (traceFloor(m, pos, 1.0f, 1.5f, floorY, startSolid)) {
+      if (!startSolid && (!m->hasTerrain || floorY >= hTerrain - 0.05f)) {
+        pos.y = m->hasTerrain && hTerrain > floorY ? hTerrain : floorY;
+        return;
+      }
+      if (startSolid && traceFloor(m, pos, 2.0f, 2.5f, floorY, startSolid) && !startSolid) {
+        pos.y = m->hasTerrain && hTerrain > floorY ? hTerrain : floorY;
+        return;
+      }
+    }
+  }
+  if (m->hasTerrain && pos.y < hTerrain) {
+    pos.y = hTerrain;
+  }
 }
 
 bool world_get_move_pos(int worldKey, const Vector3& startPos, const Vector3& targetPos, Vector3& out) {
@@ -374,7 +414,8 @@ bool world_get_move_pos(int worldKey, const Vector3& startPos, const Vector3& ta
       float dz = next.z - cur.z;
       float hlen2 = dx * dx + dz * dz;
       float tlen = std::sqrt(hlen2 + dy * dy);
-      if (dy > 0.f && tlen > 1e-6f && hlen2 > 0.f && (std::sqrt(hlen2) / tlen) < 0.707f) break;
+      bool onTerrain = !m->hasTrace || cur.y <= hCur + 0.5f;
+      if (onTerrain && dy > 0.f && tlen > 1e-6f && hlen2 > 0.f && (std::sqrt(hlen2) / tlen) < 0.707f) break;
       if (next.y < hNext) {
         if (hNext > next.y + 0.6f * step) break;
         delta.y += hNext - next.y;
@@ -406,29 +447,6 @@ bool world_get_move_pos(int worldKey, const Vector3& startPos, const Vector3& ta
   out = lastGood;
 
   // Final ground snap so Unity's SetPos(toPos) never embeds the player in terrain or convex floors.
-  bool traceSnapped = false;
-  if (m->hasTrace) {
-    float floorY = out.y;
-    bool startSolid = false;
-    if (traceFloor(m, out, 1.0f, 1.5f, floorY, startSolid) && !startSolid) {
-      if (!m->hasTerrain || floorY >= out.y - 1.5f) {
-        if (floorY > out.y || !m->hasTerrain) {
-          out.y = floorY;
-          traceSnapped = true;
-        }
-      }
-    }
-  }
-  if (m->hasTerrain) {
-    float hOut = TerrainGetHeightAt(m->terrain, out.x, out.z);
-    if (out.y < hOut) {
-      out.y = hOut;
-    } else if (!traceSnapped && out.y > hOut + 0.2f) {
-      Vector3 snapped = out;
-      if (world_get_valid_pos(worldKey, snapped, true) && std::fabs(snapped.y - out.y) <= 2.0f) {
-        out = snapped;
-      }
-    }
-  }
+  world_snap_ground(worldKey, out);
   return true;
 }

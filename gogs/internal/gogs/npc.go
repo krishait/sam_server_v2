@@ -86,7 +86,8 @@ type NPC struct {
 	unit    int64      // questunit.go: the call of a quest that made it
 	told    bool       // ctrl knows that it is gone
 	guardAt time.Time  // camp.go: when the guard looks around again
-	pack    int32      // minion.go: with this summon pack
+	pack      int32 // minion.go: with this summon pack
+	hideInWar bool  // leaguewar.go: role_in_war == 14 hidden while a war region is active
 
 	category int32 // of the summon pack
 	born     time.Time
@@ -108,6 +109,7 @@ type npcTmpl struct {
 	walkSpeed   float32 // walk_speed, m/s
 
 	roleInWar int32 // role_in_war: instance markers (instance.go)
+	hideInWar bool  // leaguewar.go: role_in_war == 14
 }
 
 type npcWorld struct {
@@ -127,7 +129,8 @@ type npcWorld struct {
 	varsAt   time.Time
 	paths    map[int32][][3]float32 // npc_path.go
 	flights  map[int32][]pathSample // pathmove.go
-	parade   [][3]float32           // cruise.go: the way of the wedding car, by seconds
+	parade    [][3]float32          // cruise.go: the way of the wedding car, by seconds
+	warActive bool                  // leaguewar.go: a war region in this world is active
 
 	inst *npcInstWorld // instance.go: set for an instance copy (tid is then its key)
 }
@@ -335,9 +338,10 @@ func (n *npcSystem) tmpl(tid uint32, service bool) npcTmpl {
 	t := npcTmpl{service: service, strongMin: 1, strongMax: 1}
 	mon := tid
 	if service {
+		mon = 389
 		if r, err := n.elems.GetByName("NPC_CONFIG", tid); err == nil {
 			t.ok = true
-			if src, err := r.Int("id_src_monster"); err == nil {
+			if src, err := r.Int("id_src_monster"); err == nil && src > 0 {
 				mon = uint32(src)
 			}
 		}
@@ -361,6 +365,7 @@ func (n *npcSystem) tmpl(tid uint32, service bool) npcTmpl {
 		}
 		t.setMove(i("patroll_mode"), f("patroll_range"), f("walk_speed")) // npc_move.go
 		t.roleInWar = int32(i("role_in_war"))
+		t.hideInWar = t.roleInWar == 14
 	}
 	n.tmpls[key] = t
 	return t
@@ -482,13 +487,19 @@ func (n *npcSystem) around(w *npcWorld, x, z float32) map[int64]*NPC {
 	return out
 }
 
+// warHidden reports whether an NPC is hidden during an active guild war in w.
+func (n *npcSystem) warHidden(w *npcWorld, o *NPC) bool {
+	return w != nil && w.warActive && o.hideInWar
+}
+
 // view works out which NPCs come into and go out of a player's view.
 func (n *npcSystem) view(roleID int64, world int32, x, z float32) (entered []*NPC, left []int64) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	now := n.around(n.world(world), x, z)
+	w := n.world(world)
+	now := n.around(w, x, z)
 	for id, o := range now {
-		if o.hiddenFrom(roleID) { // exclusive.go
+		if o.hiddenFrom(roleID) || n.warHidden(w, o) { // exclusive.go, leaguewar.go
 			delete(now, id)
 		}
 	}

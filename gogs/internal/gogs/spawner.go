@@ -180,7 +180,7 @@ func (n *npcSystem) newAreaNPC(w *npcWorld, sa *spawnArea, gen gamedata.NPCGen, 
 	x, y, z, onTerrain := n.genPos(w, sa.a, gen.OffsetTerrain)
 	o := &NPC{ID: npcID(w.tid, w.index), TID: tid, World: w.tid, X: x, Y: y, Z: z, Dir: sa.dir,
 		Seed: uint16(n.rnd.Intn(1 << 16)), Level: t.level, Faction: t.faction, Stand: sa.a.Stand,
-		MaxHP: w.mobHP(t.hp), Service: t.service, AreaID: sa.a.ID,
+		MaxHP: w.mobHP(t.hp), Service: t.service, AreaID: sa.a.ID, hideInWar: t.hideInWar,
 		Strong: t.strongMin + (t.strongMax-t.strongMin)*n.rnd.Float32()}
 	n.initMover(o, t, onTerrain, gen.OffsetTerrain) // npc_move.go
 	gen.TID = tid

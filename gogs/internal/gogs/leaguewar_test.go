@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"samnet/internal/gamedata"
 	"samnet/internal/gnet"
 	"samnet/internal/gsproto"
 	"samnet/internal/uproto"
@@ -506,5 +507,145 @@ func TestMapOwnersGrowReqEncode(t *testing.T) {
 	}
 	if got[2] != 501 || got[3] != 501 || got[10] != 777 || got[12] != 777 {
 		t.Fatalf("decoded map owners mismatch: %v", got)
+	}
+}
+
+func TestLeagueWarHideNPCsAndEndGap(t *testing.T) {
+	s := exclusiveServer(t, "")
+	b := newWarBench(s)
+	n := s.npcs
+	// 20:45:03 is past the 20:45:02 leagueTime cutoff while the war region is still on.
+	endGap := time.Date(2026, 12, 26, 20, 45, 3, 0, time.Local)
+	n.clock = func() time.Time { return warTime }
+
+	// Verify NPC_CONFIG with id_src_monster == 0 falls back to monster 389.
+	n.mu.Lock()
+	var zeroSrcNPC uint32
+	if n.elems != nil {
+		_ = n.elems.Each(n.elems.Schema.DataType("NPC_CONFIG"), func(r *gamedata.Record) bool {
+			if src, err := r.Int("id_src_monster"); err == nil && src == 0 {
+				zeroSrcNPC = uint32(recInt(r, "id"))
+				return false
+			}
+			return true
+		})
+	}
+	if zeroSrcNPC != 0 {
+		tm := n.tmpl(zeroSrcNPC, true)
+		tm389 := n.tmpl(389, false)
+		if tm.level != tm389.level || tm.faction != tm389.faction {
+			n.mu.Unlock()
+			t.Fatalf("NPC_CONFIG %d with id_src_monster=0 did not fall back to 389: got lvl=%d fac=%d want lvl=%d fac=%d",
+				zeroSrcNPC, tm.level, tm.faction, tm389.level, tm389.faction)
+		}
+	}
+	w := n.world(2)
+	hidden := &NPC{ID: npcID(2, 999001), TID: 5475, World: 2, X: 0, Y: 0, Z: 0, Faction: monsterFaction, MaxHP: 100, hideInWar: true,
+		cb: npcCombat{hp: 100, raw: make([]byte, 240)}}
+	binary.LittleEndian.PutUint32(hidden.cb.raw[232:], 1)
+	kept := &NPC{ID: npcID(2, 999002), TID: 5476, World: 2, X: 0, Y: 0, Z: 0, Faction: monsterFaction, MaxHP: 100, hideInWar: false,
+		cb: npcCombat{hp: 100, raw: make([]byte, 240)}}
+	binary.LittleEndian.PutUint32(kept.cb.raw[232:], 1)
+	hidden.mv = npcMover{on: true, rng: 4, speed: 2, homeX: 0, homeZ: 0, rest: 1, cruising: true}
+	n.place(w, hidden)
+	n.place(w, kept)
+	n.mu.Unlock()
+
+	r, rx, rz := b.region(t, warTestRegion)
+	n.mu.Lock()
+	hidden.X, hidden.Z, hidden.mv.homeX, hidden.mv.homeZ = rx, rz, rx, rz
+	kept.X, kept.Z = rx, rz
+	n.mu.Unlock()
+	p1 := exclusivePlayer(s, 101, 60, 2, rx, 0, rz)
+	p1.info.LeagueId, p1.info.LeagueCaste = 701, 5
+	p2 := exclusivePlayer(s, 102, 60, 2, rx, 0, rz)
+	p2.info.LeagueId, p2.info.LeagueCaste = 702, 5
+	if s.combat == nil {
+		s.combat = newCombat(s)
+	}
+	s.combat.mu.Lock()
+	s.combat.actors[101] = &combatActor{known: true, mode: modeWarFight}
+	s.combat.actors[102] = &combatActor{known: true, mode: modeWarFight}
+	s.combat.mu.Unlock()
+
+	// Before war: both visible and hittable.
+	entered, _ := n.view(101, 2, rx, rz)
+	var seenHidden, seenKept bool
+	for _, o := range entered {
+		if o.ID == hidden.ID {
+			seenHidden = true
+		}
+		if o.ID == kept.ID {
+			seenKept = true
+		}
+	}
+	if !seenHidden || !seenKept {
+		t.Fatalf("before war: seenHidden=%v seenKept=%v", seenHidden, seenKept)
+	}
+
+	// Activate war region: hidden NPC disappears from seen, is not hittable, skipped by moveTick/aiTick.
+	b.turn(256, true, 0)
+	n.mu.Lock()
+	stillSeenHidden := n.seen[101][hidden.ID]
+	stillSeenKept := n.seen[101][kept.ID]
+	hitHidden := n.hittable(hidden)
+	hitKept := n.hittable(kept)
+	n.mu.Unlock()
+	if stillSeenHidden || !stillSeenKept || hitHidden || !hitKept || !w.warActive {
+		t.Fatalf("during war: warActive=%v seenHidden=%v seenKept=%v hitHidden=%v hitKept=%v",
+			w.warActive, stillSeenHidden, stillSeenKept, hitHidden, hitKept)
+	}
+	if msgs := n.moveTick(); len(msgs[101]) != 0 {
+		t.Fatalf("hidden NPC moved during war: %v", msgs[101])
+	}
+
+	// Put p1 & p2 in war, record points, then move p2 outside the zone (still on map 2).
+	n.mu.Lock()
+	n.quests = map[int64]map[int32]uint8{
+		101: {warSkillBuff | regionAskBuff: 1},
+		102: {warSkillBuff | regionAskBuff: 1},
+	}
+	n.mu.Unlock()
+	b.beat(1)
+	s.onWar(warFrame(101, warEvScore, 0, 12))
+	s.onWar(warFrame(102, warEvScore, 0, 7))
+	s.warExp(101, 705, 500)
+	s.world.move(p2, 2, rx+500, 0, rz+500, 0)
+	b.beat(1)
+
+	// Advance past leagueTime (20:45:03) and run warCleanBeat beats while region is still ON.
+	n.clock = func() time.Time { return endGap }
+	b.beat(warCleanBeat + 1)
+	n.mu.Lock()
+	wp1 := n.wars[101]
+	stillInWar := wp1 != nil && wp1.war == r && wp1.points[r.g.id] == 12
+	n.mu.Unlock()
+	if !stillInWar {
+		t.Fatalf("warClean ran while war region was still on: %+v", wp1)
+	}
+
+	// Turn off war region: both p1 (inside) and p2 (left region, still on map 2) receive s2cWarResult (164).
+	b.turn(256, false, 0)
+	if res := b.got(101, s2cWarResult); len(res) != 1 || le32(res[0], 0) != 701 || le32(res[0], 8) != 500 || le32(res[0], 16) != 12 {
+		t.Fatalf("p1 war result mismatch: %v", res)
+	}
+	if res := b.got(102, s2cWarResult); len(res) != 1 || le32(res[0], 0) != 701 || le32(res[0], 16) != 7 {
+		t.Fatalf("p2 (outside region, same map) war result mismatch: %v", res)
+	}
+	if w.warActive || !n.hittable(hidden) {
+		t.Fatalf("after war: warActive=%v hitHidden=%v", w.warActive, n.hittable(hidden))
+	}
+	entered, _ = n.view(101, 2, rx, rz)
+	seenHidden = false
+	for _, o := range entered {
+		if o.ID == hidden.ID {
+			seenHidden = true
+		}
+	}
+	if !seenHidden {
+		t.Fatal("hidden NPC did not reappear after war ended")
+	}
+	if s.inWar(101) || s.inWar(102) {
+		t.Fatal("players still marked inWar after war finished")
 	}
 }

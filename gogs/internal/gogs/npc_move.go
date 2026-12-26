@@ -102,6 +102,9 @@ func (n *npcSystem) moveTick() map[int64][]npcMoveMsg {
 	moved := map[int64][]npcMoveMsg{}
 	for _, w := range n.worlds {
 		for _, o := range w.npcs {
+			if n.warHidden(w, o) {
+				continue
+			}
 			if o.walking() { // npc_path.go
 				if msgs := n.pathBeat(w, o); len(msgs) > 0 {
 					moved[o.ID] = msgs

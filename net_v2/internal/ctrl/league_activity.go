@@ -155,8 +155,11 @@ type leagueActState struct {
 	roleBanquet map[int64]int64 // role -> banquet id
 	banquetRole map[int64]int64 // banquet id -> role
 	mining      map[int64]bool  // m_banquet_leagues
-	ownerMaps   map[int64]map[int32]bool
-	warMaps     map[int32]bool
+	ownerMaps       map[int64]map[int32]bool
+	ownerMapsInited bool
+	ownerPushTimer  *time.Timer
+	ownerPushedSID  map[uint32]time.Time
+	warMaps         map[int32]bool
 	awards      map[int64]int32 // free war KP given today
 	lineBosses  map[int32]map[int64]bool
 
@@ -182,6 +185,7 @@ func (a *leagueActState) init() {
 	a.banquetRole = make(map[int64]int64)
 	a.mining = make(map[int64]bool)
 	a.ownerMaps = make(map[int64]map[int32]bool)
+	a.ownerPushedSID = make(map[uint32]time.Time)
 	a.warMaps = make(map[int32]bool)
 	a.awards = make(map[int64]int32)
 	a.lineBosses = make(map[int32]map[int64]bool)
@@ -644,6 +648,59 @@ func (s *Server) mapOwnerLeague(base int32) int64 {
 	return s.tierMapOwner(base, 1)
 }
 
+var mapOwnerBroadcastDelay = 3 * time.Second
+
+func (s *Server) scheduleMapOwnerBroadcastLocked(a *leagueActState) {
+	if a.ownerPushTimer != nil {
+		a.ownerPushTimer.Stop()
+	}
+	a.ownerPushTimer = time.AfterFunc(mapOwnerBroadcastDelay, s.broadcastAllMapOwnerLeague)
+}
+
+func (s *Server) buildAllMapOwnerLeagueRe(roleID int64, uclientSID uint32) *uproto.GetAllMapOwnerLeagueRe {
+	re := &uproto.GetAllMapOwnerLeagueRe{Roleid: roleID, UclientSid: uclientSID}
+	for _, r := range leagueMapRelation {
+		lid := s.mapOwnerLeague(r[0])
+		if li, ok := s.leagues.Get(lid); ok && lid != 0 {
+			re.OwnerInfos = append(re.OwnerInfos, uproto.MapOwnerLeagueInfo{
+				MapTid: uint32(r[0]), LeagueID: lid, LeagueName: bytes.Clone(li.LeagueName),
+			})
+		}
+	}
+	return re
+}
+
+func (s *Server) broadcastAllMapOwnerLeague() {
+	online := s.roles.AllOnline()
+	if len(online) == 0 {
+		return
+	}
+	base := s.buildAllMapOwnerLeagueRe(0, 0)
+	now := time.Now()
+	a := &s.ext.leagueAct
+	a.mu.Lock()
+	a.init()
+	for k, t := range a.ownerPushedSID {
+		if now.Sub(t) > 10*time.Minute {
+			delete(a.ownerPushedSID, k)
+		}
+	}
+	for _, o := range online {
+		a.ownerPushedSID[o.UclientSid] = now
+	}
+	a.mu.Unlock()
+	sent := 0
+	for _, o := range online {
+		re := &uproto.GetAllMapOwnerLeagueRe{
+			Roleid: o.RoleID, UclientSid: o.UclientSid, OwnerInfos: base.OwnerInfos,
+		}
+		if s.gates.SendProtoToGateID(o.GateID, uproto.TypeGetAllMapOwnerLeagueRe, re) {
+			sent++
+		}
+	}
+	log.Printf("ctrl[leagueact] broadcast map owners (983) to %d/%d online players (%d maps)", sent, len(online), len(base.OwnerInfos))
+}
+
 func (s *Server) handleAllMapOwnerLeague(p *PeerConn, body []byte) {
 	var msg uproto.GetAllMapOwnerLeague
 	if decodeProto(body, &msg) != nil {
@@ -653,15 +710,17 @@ func (s *Server) handleAllMapOwnerLeague(p *PeerConn, body []byte) {
 	if !ok {
 		return
 	}
-	re := &uproto.GetAllMapOwnerLeagueRe{Roleid: msg.Roleid, UclientSid: online.UclientSid}
-	for _, r := range leagueMapRelation {
-		lid := s.mapOwnerLeague(r[0])
-		if li, ok := s.leagues.Get(lid); ok && lid != 0 {
-			re.OwnerInfos = append(re.OwnerInfos, uproto.MapOwnerLeagueInfo{
-				MapTid: uint32(r[0]), LeagueID: lid, LeagueName: bytes.Clone(li.LeagueName),
-			})
-		}
+	a := &s.ext.leagueAct
+	a.mu.Lock()
+	a.init()
+	pushedAt, pushed := a.ownerPushedSID[online.UclientSid]
+	a.mu.Unlock()
+	if pushed && time.Since(pushedAt) < 120*time.Second {
+		log.Printf("ctrl[leagueact] map owner request (982) role=%d sid=%d suppressed (pushed %v ago)", msg.Roleid, online.UclientSid, time.Since(pushedAt).Round(time.Millisecond))
+		return
 	}
+	log.Printf("ctrl[leagueact] map owner request (982) role=%d sid=%d", msg.Roleid, online.UclientSid)
+	re := s.buildAllMapOwnerLeagueRe(msg.Roleid, online.UclientSid)
 	_ = p.SendProto(uproto.TypeGetAllMapOwnerLeagueRe, re)
 }
 
@@ -695,7 +754,12 @@ func (s *Server) updateMapOwnerLeague() {
 			changed[lid] = true
 		}
 	}
+	wasInited := a.ownerMapsInited
+	a.ownerMapsInited = true
 	a.ownerMaps = owners
+	if wasInited && len(changed) > 0 {
+		s.scheduleMapOwnerBroadcastLocked(a)
+	}
 	a.mu.Unlock()
 	for lid := range changed {
 		li, ok := s.leagues.Get(lid)
@@ -742,6 +806,9 @@ func (s *Server) leagueActLineFrame(typeID uint32, body []byte) bool {
 		if msg.Active != 0 {
 			a.warMaps[msg.WorldTid] = true
 		} else {
+			if a.warMaps[msg.WorldTid] {
+				s.scheduleMapOwnerBroadcastLocked(a)
+			}
 			delete(a.warMaps, msg.WorldTid)
 		}
 		a.mu.Unlock()

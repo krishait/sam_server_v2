@@ -709,7 +709,8 @@ struct Gamer {
 //   item, i32 count, i32 bag}} when the database has to give a top-up award
 
 enum { kDead = 1, kCombat = 2, kAwards = 4, kEntryPackets = 8, kWantProps = 16, kLive = 32, kKeep = 64, kFirst = 128, kTops = 256, kMapOwners = 512 };
-const int kToPortrait = 12;  // Packet::to
+const int kToPortrait = 12;       // Packet::to
+const int kToServantSkills = 14;  // Packet::to: u16 count, count x {u16 id, u8 lvl} (gogs growth_role.go)
 const int kChallengeAward = 241;  // S2C pvpladder_challenge_award
 const size_t kLastUpdateOff = 0x25ac;  // PlayerImpl: when the role was saved last
 const size_t kCombatOff = 264, kPropOff = 328, kPropSize = 4832;
@@ -831,6 +832,27 @@ void lookAt(Gamer& g, bool all) {
 // script_GetPortraitSkillInfo and ServantManager's luck skill, for the copy of
 // a player in the ranked arena: 5 x {u8 level, u8 n, n x u16 skill}, u16 luck
 // skill, u8 level.
+void emitServantSkills(Gamer& g) {
+  void* sm = sym<void* (*)(void*)>("_ZN10PlayerImpl10ServantManEv")(g.imp);
+  if (!sm) return;
+  std::map<uint16_t, uint8_t> sk;
+  auto put = [&](int id, int lvl) {
+    if (id <= 0 || id > 0xffff || lvl <= 0 || lvl > 0xff) return;
+    uint8_t& cur = sk[(uint16_t)id];
+    if ((uint8_t)lvl > cur) cur = (uint8_t)lvl;
+  };
+  put(sym<int (*)(void*)>("_ZN14ServantManager17GetCurLuckSkillIDEv")(sm),
+      sym<int (*)(void*)>("_ZN14ServantManager20GetCurLuckSkillLevelEv")(sm));
+  const auto& m1 = *(const std::map<uint16_t, uint8_t>*)((const char*)sm + 0x60);
+  const auto& m2 = *(const std::map<uint16_t, uint8_t>*)((const char*)sm + 0x90);
+  for (const auto& kv : m1) put(kv.first, kv.second);
+  for (const auto& kv : m2) put(kv.first, kv.second);
+  OutBuf o;
+  o.put<uint16_t>((uint16_t)sk.size());
+  for (const auto& kv : sk) o.put<uint16_t>(kv.first).put<uint8_t>(kv.second);
+  g_out.push_back({o.b, kToServantSkills});
+}
+
 void portrait(Gamer& g) {
   int branch = at<uint8_t>(g.imp, kPropOff + 2), prof = at<uint8_t>(g.imp, kPropOff + 1);
   if (branch < 1 || branch > 2) branch = 1;
@@ -1148,6 +1170,7 @@ void run(uint32_t seq, In in, OutBuf& o) {
     results.push_back(result);
   }
   notifyFight(*g);
+  emitServantSkills(*g);
   g_collect = false;
   auto after = g->save();
   o.put<uint8_t>(1).put<int32_t>(result);

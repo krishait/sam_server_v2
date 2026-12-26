@@ -485,6 +485,10 @@ func (n *npcSystem) aiTick(players map[int64]npcAIPlayer, now time.Time) npcAIOu
 	near := n.inspired(masters)
 	for _, w := range n.worlds {
 		for _, o := range w.npcs {
+			if n.warHidden(w, o) {
+				o.ai = nil
+				continue
+			}
 			if o.cb.dead || o.cb.raw == nil {
 				if o.sm == nil {
 					o.ai = nil

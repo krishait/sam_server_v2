@@ -429,20 +429,22 @@ static void skillMoved(ActiveImpl* a, const Vector3& pos, int ms, int type, floa
   p.u16(47).i64(a->id.id).u16((uint16_t)ms).u8((uint8_t)type).vec(pos).f32(height);
   sendS2C(S2C_AROUND, a->id, p);
 }
+static void sendCastError(ActiveImpl* a, const SKILL::Data& d, int r);
+static void clearQueued(ActiveImpl* a, int reason = 2) {
+  if (!a) return;
+  if (!a->npc && reason > 0) {
+    for (const auto& d : a->queued) sendCastError(a, d, reason);
+  }
+  a->queued.clear();
+}
+
 // ObjectInterface::SkillMove: StepMove to pos, ClearNextSession, notify
-// unless type 0x7f; traces terrain/convex hulls when moving to a new position.
+// unless type 0x7f; matches gs 0x5b70b2 (no duplicate world_get_move_pos).
 void ObjectInterface::SkillMove(const Vector3& pos, char type, short ms, unsigned short, float height) {
   if (!actor_ours(A) || A->dead) return;
-  A->queued.clear();
+  clearQueued(A, 2);
   Vector3 to = pos;
-  if (type != 0x7f) {
-    Vector3 d{pos.x - A->pos.x, pos.y - A->pos.y, pos.z - A->pos.z};
-    if (d.x * d.x + d.y * d.y + d.z * d.z > 1e-6f) {
-      Vector3 traced = A->pos;
-      if (world_get_move_pos(A->world, A->pos, pos, traced)) to = traced;
-      else to = A->pos;
-    }
-  }
+  if (type != 0x7f) world_snap_ground(A->world, to);
   skillMoved(A, to, ms, type, height);
 }
 // PlayerImpl / NPCImpl::KnockBack: dist metres along from - pos (own
@@ -532,6 +534,26 @@ void ObjectInterface::FillAttackMsg(const XID&, AttackMSG& m) {
 // gs delivers enchant messages through the world; here directly or delayed.
 struct Pending { uint64_t due; int64_t attacker; Vector3 pos; int64_t target; AttackMSG m; };
 static std::list<Pending> g_pending;
+
+struct PendingRegion {
+  uint64_t due;
+  int shape;  // 1 sphere, 2 cylinder, 3 cone
+  int64_t attID;
+  int world;
+  Vector3 attPos;
+  Vector3 origin;
+  Vector3 p2;  // cylinder/cone dir (normalized xz)
+  float radius;
+  float range;
+  float cosHalfAngle;
+  int targetType;
+  int64_t targetID;
+  size_t maxCount;
+  bool excludeSelf;
+  int affect;
+  AttackMSG m;
+};
+static std::vector<PendingRegion> g_pendingRegions;
 
 // gs collect_condition.h dofilter (target side of TestEnchantRule and the
 // region collect condition): affect_type bits say which kinds of object the
@@ -721,23 +743,70 @@ void ObjectInterface::TeamEnchant(AttackMSG& m, float range, bool excludeSelf, b
   for (auto t : to) deliver(att->id.id, att->pos, t, m);
 }
 
-template <class F>
-static void region(ActiveImpl* att, size_t maxCount, bool excludeSelf, int affect, AttackMSG& m, int delay, F inside) {
-  buffs_translate_send(att, XID(), m);
+static void applyRegion(const PendingRegion& r) {
+  ActiveImpl* att = findID(r.attID);
+  if (!att || att->world != r.world) return;
+  Vector3 center = r.origin;
+  if (r.shape == 1 && r.targetType == 1) {
+    ActiveImpl* tgt = findID(r.targetID);
+    if (!tgt || tgt->world != r.world) return;
+    center = tgt->pos;
+  }
+  float r2 = r.radius * r.radius;
+  auto inside = [&](ActiveImpl* t) -> bool {
+    if (r.shape == 1) {
+      return dist2(t->pos, center) <= r2;
+    }
+    if (r.shape == 2) {
+      float tx = t->pos.x - r.origin.x, tz = t->pos.z - r.origin.z;
+      float along = tx * r.p2.x + tz * r.p2.z;
+      if (along < 0 || along > r.range) return false;
+      float side = tx * r.p2.z - tz * r.p2.x;
+      return std::fabs(side) <= r.radius;
+    }
+    float tx = t->pos.x - r.origin.x, tz = t->pos.z - r.origin.z;
+    float l2 = tx * tx + tz * tz;
+    if (l2 > r2) return false;
+    if (l2 < 1e-6f) return true;
+    return (tx * r.p2.x + tz * r.p2.z) / std::sqrt(l2) >= r.cosHalfAngle;
+  };
   std::vector<ActiveImpl*> hit;
   for (auto& kv : g_actors) {
     ActiveImpl* t = kv.second;
-    if (excludeSelf && t == att) continue;
-    if (!canHit(att, t, affect) || !inside(t)) continue;
+    if (r.excludeSelf && t == att) continue;
+    if (!canHit(att, t, r.affect) || !inside(t)) continue;
     hit.push_back(t);
-    if (maxCount && hit.size() >= maxCount) break;
+    if (r.maxCount && hit.size() >= r.maxCount) break;
   }
-  for (auto t : hit) enchantTo(att, t, m, delay);
+  for (auto t : hit) deliver(r.attID, r.attPos, t, r.m);
+}
+
+static void dispatchRegion(ActiveImpl* att, PendingRegion& r, AttackMSG& m, int delay) {
+  buffs_translate_send(att, XID(), m);
+  r.attID = att->id.id;
+  r.world = att->world;
+  r.attPos = att->pos;
+  r.m = m;
+  int ticks = msToTicks(delay);
+  if (ticks > 0 && ticks <= 0x13ff) {
+    r.due = g_now + (uint64_t)ticks * 50;
+    g_pendingRegions.push_back(r);
+    return;
+  }
+  applyRegion(r);
 }
 
 void ObjectInterface::RegionEnchant1(RegionEnchant1Param& p, AttackMSG& m, int d) {  // sphere
-  float r2 = p.radius * p.radius;
-  region(A, p.max_count, p.exclude_self, p.affect_type, m, d, [&](ActiveImpl* t) { return dist2(t->pos, p.pos) <= r2; });
+  PendingRegion r{};
+  r.shape = 1;
+  r.origin = p.pos;
+  r.radius = p.radius;
+  r.targetType = p.target_type;
+  r.targetID = p.target.id;
+  r.maxCount = p.max_count;
+  r.excludeSelf = p.exclude_self;
+  r.affect = p.affect_type;
+  dispatchRegion(A, r, m, d);
 }
 void ObjectInterface::RegionEnchant2(RegionEnchant2Param& p, AttackMSG& m, int d) {  // cylinder self -> pos
   Vector3 s = A->pos;
@@ -745,27 +814,32 @@ void ObjectInterface::RegionEnchant2(RegionEnchant2Param& p, AttackMSG& m, int d
   float len = std::sqrt(dx * dx + dz * dz);
   float range = p.range > 0 ? p.range : len;
   if (len > 1e-4f) { dx /= len; dz /= len; } else { dx = A->dirv.x; dz = A->dirv.z; }
-  region(A, p.max_count, p.exclude_self, p.affect_type, m, d, [&](ActiveImpl* t) {
-    float tx = t->pos.x - s.x, tz = t->pos.z - s.z;
-    float along = tx * dx + tz * dz;
-    if (along < 0 || along > range) return false;
-    float side = tx * dz - tz * dx;
-    return std::fabs(side) <= p.radius;
-  });
+  PendingRegion r{};
+  r.shape = 2;
+  r.origin = s;
+  r.p2 = Vector3{dx, 0, dz};
+  r.radius = p.radius;
+  r.range = range;
+  r.maxCount = p.max_count;
+  r.excludeSelf = p.exclude_self;
+  r.affect = p.affect_type;
+  dispatchRegion(A, r, m, d);
 }
 void ObjectInterface::RegionEnchant3(RegionEnchant3Param& p, AttackMSG& m, int d) {  // cone from self to pos
   Vector3 s = A->pos;
   float dx = p.pos.x - s.x, dz = p.pos.z - s.z;
   float len = std::sqrt(dx * dx + dz * dz);
   if (len > 1e-4f) { dx /= len; dz /= len; } else { dx = A->dirv.x; dz = A->dirv.z; }
-  float r2 = p.radius * p.radius;
-  region(A, p.max_count, p.exclude_self, p.affect_type, m, d, [&](ActiveImpl* t) {
-    float tx = t->pos.x - s.x, tz = t->pos.z - s.z;
-    float l2 = tx * tx + tz * tz;
-    if (l2 > r2) return false;
-    if (l2 < 1e-6f) return true;
-    return (tx * dx + tz * dz) / std::sqrt(l2) >= p.cos_half_angle;
-  });
+  PendingRegion r{};
+  r.shape = 3;
+  r.origin = s;
+  r.p2 = Vector3{dx, 0, dz};
+  r.radius = p.radius;
+  r.cosHalfAngle = p.cos_half_angle;
+  r.maxCount = p.max_count;
+  r.excludeSelf = p.exclude_self;
+  r.affect = p.affect_type;
+  dispatchRegion(A, r, m, d);
 }
 
 static void onKilled(ActiveImpl* npc);  // reward part below
@@ -793,7 +867,7 @@ static void die(ActiveImpl* t, const XID& killer) {
   t->dead = true;
   t->hp() = 0;
   stopCast(t);
-  t->queued.clear();
+  clearQueued(t, 2);
   Out o;
   o.i64(t->id.id).i64(killer.id);
   sendFrame(0x84, o);
@@ -896,20 +970,23 @@ static void runOnce(ActiveImpl* a) {
     if (xTicks < 1) xTicks = 1;
     c.period = xTicks * 50;
     c.due = g_now + (uint64_t)c.period;
-    c.next = y > 0 ? msToTickMs(y) : y;
+    c.next = y > 0 ? msToTickMs(y) : 0;
     return;
   }
   if (r == 0 && c.next > 0) {  // session timer still runs; update next from y (gs 0x537574)
-    c.next = y > 0 ? msToTickMs(y) : y;
+    c.next = y > 0 ? msToTickMs(y) : 0;
     return;
   }
   endCast(a, r == 2, 0);
 }
 
 static int startCast(ActiveImpl* a, SKILL::Data d) {
-  if (a->dead) return -1;
+  if (a->dead) {
+    sendCastError(a, d, 2);
+    return -1;
+  }
   if (a->cast.on) {  // SkillSession::GetExclusiveMask replaces queued skill; Mutable interrupts immediately
-    a->queued.clear();
+    clearQueued(a, 2);
     if (!a->npc && canInterruptCast((uint16_t)a->cast.d.id, (uint16_t)d.id)) {
       stopCast(a, true, 0);
     } else {
@@ -993,6 +1070,16 @@ static void tickCasts() {
       deliver(p.attacker, p.pos, findID(p.target), p.m);
     } else {
       ++it;
+    }
+  }
+  for (size_t i = 0; i < g_pendingRegions.size();) {
+    if (g_pendingRegions[i].due <= g_now) {
+      PendingRegion r = g_pendingRegions[i];
+      g_pendingRegions[i] = g_pendingRegions.back();
+      g_pendingRegions.pop_back();
+      applyRegion(r);
+    } else {
+      ++i;
     }
   }
 }
@@ -1352,6 +1439,14 @@ static void sendSkillData(ActiveImpl* a) {
   Out p;
   p.u16(40).raw(w.buf.data(), w.buf.size());  // Make<skill_data>: header + SaveForClient bytes
   sendS2C(S2C_SELF, a->id, p);
+  // UEHostUserSkill.InitSkillMap clears mLearnedSkillDic; replay active extra skills.
+  for (const auto& kv : a->extraSkills) {
+    if (kv.second > 0) {
+      Out ep;
+      ep.u16(52).u16(kv.first).u8(kv.second);
+      sendS2C(S2C_SELF, a->id, ep);
+    }
+  }
 }
 
 // Properties of the progression systems (mounts, wings, servants, runes,
@@ -1546,14 +1641,16 @@ void host_equip_skill(void* owner, int op, int skill, bool skip) {
   static const char* names[] = {"upgrade", "degrade", "insert", "remove"};
   LOGV("skillhost: %lld equipment skill %s %d -> %d\n", (long long)a->id.id, names[op & 3], skill, r);
 }
-// PlayerDispatcher::player_extra_skill {u16 skill, i32 level} (InsertSkill /
+// PlayerDispatcher::player_extra_skill {u16 skill, u8 level} (InsertSkill /
 // RemoveSkill). Also while the player is added: as in gs (PlayerImpl::Load),
 // the skills of the equipment reach the client only this way, skill_data
 // (SaveForClient) leaves them out.
 void ObjectInterface::SendClientExtraSkill(int skill, int level) {
   if (!actor_ours(A) || A->npc) return;
+  if (level > 0) A->extraSkills[(uint16_t)skill] = (uint8_t)level;
+  else A->extraSkills.erase((uint16_t)skill);
   Out p;
-  p.u16(52).u16((uint16_t)skill).i32(level);
+  p.u16(52).u16((uint16_t)skill).u8((uint8_t)(level > 0 ? level : 0));
   sendS2C(S2C_SELF, A->id, p);
 }
 
@@ -1752,7 +1849,7 @@ static void opCast(In& in, bool instant) {
     d.target = t ? t->id : XID();
   }
   if (in.bad || !a) return;
-  if (buffs_dizzy(a)) return;  // PlayerController: no commands while dizzy (stun / sleep seals)
+  if (buffs_dizzy(a)) { sendCastError(a, d, 2); return; }  // PlayerController: no commands while dizzy (stun / sleep seals)
   d.level = (short)a->skill.GetSkillLevel((uint16_t)d.id);
   if (d.level <= 0) {
     sendCastError(a, d, 1);
@@ -1970,10 +2067,10 @@ static void handle(uint8_t op, In& in) {
           if (a->cast.next > 0) {
             a->cast.period = a->cast.next;
             a->cast.next = 1000;
-            a->cast.due = g_now + (uint64_t)a->cast.period;
           } else {
             a->cast.next = 0;
           }
+          a->cast.due = g_now + (uint64_t)(a->cast.period > 0 ? a->cast.period : 50);
           runOnce(a);
         }
       }
@@ -2196,6 +2293,31 @@ static void handle(uint8_t op, In& in) {
       LOGV("skillhost: %lld skill of the couple %u: %d -> %d\n", (long long)a->id.id, skill, had, a->skill.GetSkillLevel(skill));
       break;
     }
+    case 0x2E: {  // active + passive servant skills from growthhost: {i64 role, u16 count, count * {u16 id, u8 lvl}}
+      ActiveImpl* a = findID(in.get<int64_t>());
+      int n = in.get<uint16_t>();
+      std::map<uint16_t, uint8_t> next;
+      for (int i = 0; i < n && !in.bad; i++) {
+        uint16_t skill = in.get<uint16_t>();
+        uint8_t lvl = in.get<uint8_t>();
+        if (skill && lvl) next[skill] = lvl;
+      }
+      if (in.bad || !a || a->npc) break;
+      ObjectInterface oi(a);
+      for (const auto& kv : a->servantSkills) {
+        if (next.find(kv.first) == next.end()) a->skill.RemoveSkill(kv.first, oi);
+      }
+      for (const auto& kv : next) {
+        auto it = a->servantSkills.find(kv.first);
+        if (it == a->servantSkills.end() || it->second != kv.second) {
+          a->skill.RemoveSkill(kv.first, oi);
+          a->skill.InsertSkill(kv.first, kv.second, oi, (SKILL_MASK)2);
+        }
+      }
+      a->servantSkills = std::move(next);
+      LOGV("skillhost: %lld synced %zu servant skills\n", (long long)a->id.id, a->servantSkills.size());
+      break;
+    }
     case 0x21: {  // duel.h: {i64 role, i64 target, u8 what, i32 param, i32 level required, i32 seconds}
       int64_t id = in.get<int64_t>(), target = in.get<int64_t>();
       int what = in.get<uint8_t>(), param = in.get<int32_t>(), level = in.get<int32_t>(), secs = in.get<int32_t>();
@@ -2316,6 +2438,7 @@ static void dropClient() {
   for (auto& kv : g_actors) { tasks_drop(kv.first); delete kv.second; }
   g_actors.clear();
   g_pending.clear();
+  g_pendingRegions.clear();
   world_clear_maps();
   LOGI("skillhost: gogs disconnected, actors cleared\n");
 }

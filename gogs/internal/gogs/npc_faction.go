@@ -51,6 +51,9 @@ func (n *npcSystem) factionEnemies(faction uint32) uint32 {
 
 // hittable: players (and their summons) can attack the monster.
 func (n *npcSystem) hittable(o *NPC) bool {
+	if n.warHidden(n.worlds[o.World], o) {
+		return false
+	}
 	if o.ai != nil && o.ai.returning {
 		return false
 	}
@@ -72,6 +75,9 @@ func (n *npcSystem) foes(o, t *NPC) bool {
 
 // mobHit: other monsters can attack it.
 func (n *npcSystem) mobHit(o *NPC) bool {
+	if n.warHidden(n.worlds[o.World], o) {
+		return false
+	}
 	return !o.forbid && !o.Service && len(o.cb.raw) >= 236 && le32(o.cb.raw, 232) != 0
 }
 

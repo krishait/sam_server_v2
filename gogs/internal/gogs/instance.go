@@ -1148,6 +1148,31 @@ func (s *Server) leaveInstance(p *Player) {
 	}
 }
 
+// instLeaveTo leaves the instance to a specific world and position (quest teleport).
+func (s *Server) instLeaveTo(p *Player, inst *instWorld, world int32, x, y, z float32) {
+	st := s.instSt()
+	st.mu.Lock()
+	if st.in[p.RoleID] != inst {
+		st.mu.Unlock()
+		return
+	}
+	if pl := inst.players[p.RoleID]; pl != nil {
+		pl.leaving = 1
+		if inst.orig[p.RoleID] {
+			inst.left[p.RoleID] = true
+		}
+	}
+	st.mu.Unlock()
+	log.Printf("gogs: role %d quest teleport leaving instance %d -> world %d (%.1f, %.1f, %.1f)", p.RoleID, inst.id, world, x, y, z)
+	s.count("task.transport")
+	if s.ctrl != nil {
+		_ = s.ctrl.send(uproto.TypeInstanceLeave, &uproto.InstanceLeave{
+			Roleid: p.RoleID, LineID: s.cfg.LineID, InstanceID: inst.id,
+			TargetLineID: s.cfg.LineID, WorldTid: world, Posx: x, Posy: y, Posz: z,
+		})
+	}
+}
+
 // instClose is SetClose / FreeInstance: the copy and its NPCs go away.
 func (s *Server) instClose(inst *instWorld) {
 	st := s.instSt()
