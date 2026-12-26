@@ -266,7 +266,7 @@ func (lb *liveBot) switchLine(targetLine int32, timeout time.Duration) error {
 	if cid, ok := m.Fields.Int("cid"); !ok || cid != lb.bot.RoleID {
 		return fmt.Errorf("self_info cid mismatch on line %d: got %v want %d", targetLine, cid, lb.bot.RoleID)
 	}
-	if err := lb.bot.Send("get_all_data", nil); err != nil {
+	if err := lb.bot.Send("get_all_data", map[string]any{"detail_inv": int8(1), "detail_equip": int8(1), "detail_task": int8(1)}); err != nil {
 		return fmt.Errorf("get_all_data(line %d): %w", targetLine, err)
 	}
 	return nil
@@ -331,7 +331,7 @@ func connectAndEnter(c *cfg, uid string, lineID int32) (*liveBot, error) {
 		lb.cleanLogout()
 		return nil, fmt.Errorf("unexpected self_info: cid=%d (want %d) level=%d", cid, b.RoleID, lvl)
 	}
-	if err := b.Send("get_all_data", nil); err != nil {
+	if err := b.Send("get_all_data", map[string]any{"detail_inv": int8(1), "detail_equip": int8(1), "detail_task": int8(1)}); err != nil {
 		lb.cleanLogout()
 		return nil, fmt.Errorf("get_all_data on line %d: %w", lineID, err)
 	}
@@ -944,7 +944,9 @@ func main() {
 			return errors.New("bot1 not connected")
 		}
 		if bot1.state.Snapshot().Counts["task_data"] == 0 {
-			return errors.New("bot1 did not receive task_data on Go line")
+			if _, err := bot1.waitS2CFrom(0, c.timeout, "task_data"); err != nil {
+				return errors.New("bot1 did not receive task_data on Go line")
+			}
 		}
 		sMark, _ := bot1.marks()
 		if err := bot1.bot.Send("player_mount", map[string]any{"mount_tid": int32(0), "oper": int8(2)}); err != nil {
