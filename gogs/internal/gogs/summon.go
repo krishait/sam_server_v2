@@ -441,7 +441,7 @@ func (n *npcSystem) summonBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlaye
 			ai.order = append(ai.order, target.ID)
 		}
 	}
-	if target != nil && p.attacks && p.atk > 0 && o.cb.reg {
+	if target != nil && p.attacks && p.atk > 0 && p.strategy != aiNothing && o.cb.reg {
 		ai.target = target.ID
 		rng := o.cb.atkRange
 		if rng <= 0 {
@@ -458,7 +458,7 @@ func (n *npcSystem) summonBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlaye
 			out.attacks = append(out.attacks, [2]int64{o.ID, target.ID})
 			return msgs
 		}
-		if p.run > 0 {
+		if p.run > 0 && !p.fixed() {
 			stopAt := rng * 0.8
 			if stopAt < 0.8 {
 				stopAt = 0.8

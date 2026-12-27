@@ -295,3 +295,88 @@ func TestNPCEvadeInvulnerable(t *testing.T) {
 		t.Fatalf("expected monster hittable again at home: ai=%v noHit=%v hittable=%v", o.ai, o.noHit, hittableAfter)
 	}
 }
+
+// TestNPCAIStrategy: id_strategy 6 has no task in a fight (pillars of fire), 4
+// and 9 hit what comes near but never run after anybody.
+func TestNPCAIStrategy(t *testing.T) {
+	for strategy, want := range map[uint32]struct {
+		moves   bool
+		attacks int // at a target that stands beside it
+	}{aiMelee: {true, 1}, aiFixMelee: {false, 1}, aiFixMelee2: {false, 1}, aiNothing: {false, 0}} {
+		raw := testMonsterRaw(false, 20, 40, 40, 4, 3)
+		binary.LittleEndian.PutUint32(raw[60:], strategy)
+		o := &NPC{ID: npcID(2, 1), TID: 5, World: 2}
+		o.cb = npcCombat{raw: raw, reg: true, atkRange: 2}
+		n := testAIWorld(o)
+		n.mu.Lock()
+		n.addAggro(o, 7, 100, time.Now())
+		n.mu.Unlock()
+		n.aiTick(map[int64]npcAIPlayer{7: {world: 2, x: 10}}, time.Now())
+		if moved := o.X != 0; moved != want.moves {
+			t.Errorf("strategy %d: moved %v", strategy, moved)
+		}
+		out := n.aiTick(map[int64]npcAIPlayer{7: {world: 2, x: o.X + 1}}, time.Now())
+		if len(out.attacks) != want.attacks || o.ai == nil || o.ai.returning {
+			t.Errorf("strategy %d: %d attacks, fight %+v", strategy, len(out.attacks), o.ai)
+		}
+	}
+}
+
+// TestFirePillars: "Спасти Сайера" (quests 493-496, map 133). The three
+// "Зажигалка" (4903-4905) breathe fire every few seconds where they stand and
+// do not follow the player who runs through.
+func TestFirePillars(t *testing.T) {
+	bin := os.Getenv("GOGS_SKILLHOST")
+	if bin == "" {
+		t.Skip("GOGS_SKILLHOST not set")
+	}
+	s := exclusiveServer(t, bin)
+	const role = int64(3940)
+	p := exclusivePlayer(s, role, 60, 133, -32, 3.4, -124.5)
+	s.refreshNPCs(p)
+	s.combatEnter(p)
+	waitFor(t, "player props", func() bool { a, ok := s.combat.actor(role); return ok && a.known && a.maxHP > 0 })
+	stop := make(chan struct{})
+	defer close(stop)
+	s.startNPCAI(stop)
+	pillars := func() map[int32][3]float32 {
+		s.npcs.mu.Lock()
+		defer s.npcs.mu.Unlock()
+		out := map[int32][3]float32{}
+		for _, o := range s.npcs.world(133).npcs {
+			if o.TID >= 4903 && o.TID <= 4905 {
+				out[int32(o.TID)] = [3]float32{o.X, o.Z, float32(b2i(o.ai != nil))}
+			}
+		}
+		return out
+	}
+	stood := pillars()
+	if len(stood) != 3 {
+		t.Fatalf("pillars %v", stood)
+	}
+	least := int32(math.MaxInt32)
+	fights := 0
+	for i := 0; i < 24; i++ { // along the three, then he stands in the fire of the first
+		x := float32(-32 + 2*i)
+		if i > 11 {
+			x = -32
+		}
+		s.applyDiff(p, s.world.move(p, 133, x, 3.6, -124.5, 0), nil)
+		s.combatMoved(p)
+		time.Sleep(500 * time.Millisecond)
+		if a, _ := s.combat.actor(role); a.hp < least {
+			least = a.hp
+		}
+		for tid, at := range pillars() {
+			if at[0] != stood[tid][0] || at[1] != stood[tid][1] {
+				t.Fatalf("pillar %d went from %v to %v", tid, stood[tid], at)
+			}
+			fights += int(at[2])
+		}
+	}
+	a, _ := s.combat.actor(role)
+	t.Logf("at least %d of %d HP, beats in a fight %d", least, a.maxHP, fights)
+	if fights == 0 || least >= a.maxHP {
+		t.Error("the fire did nothing")
+	}
+}

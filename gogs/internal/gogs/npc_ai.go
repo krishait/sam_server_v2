@@ -56,6 +56,8 @@ import (
 //     (0x88; PlayerImpl sends the rage to every NPC that fights the player),
 //     Taunt calls BeTaunted (0x89, seconds: the taunter is the target for
 //     that long). With an older skillhost the HP drop (0x83) is the aggro.
+//   - id_strategy (MONSTER_CONFIG @60): the traps and pillars that never leave
+//     their place, see aiNothing and fixed (2026-12-27).
 //   - Help: NPCImpl::OnEnterCombat asks for help when MONSTER_CONFIG
 //     ask_help_mode (@244) is set: monsters within ask_help_range (@248)
 //     that can help (npc_policy.go askHelp) take its aggro. Trigger op 25
@@ -120,6 +122,24 @@ type npcAIParams struct {
 	size       float32 // body size before the strong factor
 	helpMode   uint32  // ask_help_mode
 	helpRange  float32
+	strategy   int32 // id_strategy
+}
+
+// id_strategy (@60, AIPolicy::AddPrimaryTask): what a monster does by itself in
+// a fight. Others than these are in no monster of the data (1 range, 2 magic,
+// 3 both, 5 and 8 run away).
+const (
+	aiMelee     = 0 // runs after the target and hits it
+	aiFixMelee  = 4 // hits what is in range, never moves (also 9)
+	aiNothing   = 6 // no task at all: only its policy or script acts (traps, pillars of fire)
+	aiFixMagic  = 7
+	aiFixMelee2 = 9
+)
+
+// fixed is AIPolicy::IsFixStrategy: it does not run after anybody, not even
+// for a skill of its policy (SkillTask2).
+func (p npcAIParams) fixed() bool {
+	return p.strategy == aiFixMelee || p.strategy == aiFixMagic || p.strategy == aiFixMelee2
 }
 
 func npcAIParamsOf(raw []byte) npcAIParams {
@@ -130,7 +150,7 @@ func npcAIParamsOf(raw []byte) npcAIParams {
 	p := npcAIParams{aggressive: le32(raw, 240) != 0, sight: f(228), ignore: f(260), follow: f(264), run: f(296),
 		aggroTime: time.Duration(f(268) * float32(time.Second)),
 		atk:       int32(le32(raw, 704)), passive: int32(le32(raw, 1028)), passiveLvl: int32(le32(raw, 1032)),
-		size: f(36), helpMode: le32(raw, 244), helpRange: f(248)}
+		size: f(36), helpMode: le32(raw, 244), helpRange: f(248), strategy: int32(le32(raw, 60))}
 	if d := f(272); d > 0 {
 		p.halfDecay = time.Duration(d * float32(time.Second))
 	}
@@ -812,7 +832,7 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 				out.casts = append(out.casts, npcCastReq{npc: o.ID, target: t.target, skill: t.skill, level: t.level})
 				return msgs
 			}
-			if p.run > 0 {
+			if p.run > 0 && !p.fixed() {
 				return n.aiStep(w, o, p, tp.x, tp.z, d-t.rng*0.8)
 			}
 			o.skillDone(t)
@@ -823,6 +843,12 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 	pl := players[target]
 	if o.sc != nil && o.sc.dance != nil && p.run > 0 {
 		return n.danceBeat(w, o, o.sc.dance, players, p)
+	}
+	if p.strategy == aiNothing { // no MeleeTask: stays where it is and does not turn
+		if ai.moved {
+			return []npcMoveMsg{n.aiStop(o, p)}
+		}
+		return nil
 	}
 	rng := o.cb.atkRange
 	if rng <= 0 {
@@ -841,7 +867,7 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 		}
 		return msgs
 	}
-	if p.run <= 0 { // cannot move: waits for the target to come near
+	if p.run <= 0 || p.fixed() { // cannot move: waits for the target to come near
 		return nil
 	}
 	stopAt := rng * 0.8
