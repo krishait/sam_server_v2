@@ -3,12 +3,14 @@
 #pragma once
 #include "abi.h"
 #include "items.h"
+#include "reward.h"
 
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <deque>
 #include <map>
+#include <memory>
 #include <random>
 #include <vector>
 
@@ -154,6 +156,7 @@ struct ActiveImpl {
   // monster, gogs bosstune.go, 0: no limit
   int maxHit = 0;                      // the most HP one hit takes from it
   float playerMin = 0, playerMax = 0;  // percent of the full HP of a player its hit takes
+  std::shared_ptr<const BossReward> reward;
 
   // buffs.cpp: gs BuffMan (ActiveImpl + 0x1438), BuffNotifier (+0x40),
   // active_seal (+0x1428) and the property updates ObjectInterface asked for

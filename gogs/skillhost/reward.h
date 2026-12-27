@@ -40,6 +40,20 @@ struct Drop {
   std::vector<DropItem> items;
 };
 
+// gogs bosstune.go, not in gs: what a monster gives when it dies.
+struct BossReward {
+  struct Item { int tid = 0, count = 1; float chance = 100; bool bind = false; };
+  int who = 0;          // 0 each player with minDamage percent of its full HP, 1 each member of the best team, 2 one of them for each item
+  float minDamage = 1;
+  bool ownDrop = true;  // the drop tables of the monster too
+  float exp = 0;        // percent of the exp from the level of the player to the next one
+  uint32_t money = 0;
+  std::vector<Item> items;
+};
+// One of its items, by its chance, in as many piles as it takes.
+void rw_boss_item(const BossReward::Item& it, Drop& out);
+void rw_boss_money(uint32_t money, Drop& out);
+
 // DropMananger::GenerateRewardForPlayer for one player (no team, no league,
 // no fatigue or anti-wallow, not an instance): PlayerItemMatter (monster drop
 // tables, then ItemMatterFromConfig) and PlayerMoneyMatter.

@@ -61,6 +61,7 @@ type matter struct {
 	money    uint32   // money matter
 	item     *invItem // item matter
 	quality  uint8    // of the item (ItemMatterImpl): a rare one is mailed when it vanishes
+	mailed   bool     // sent by mail like a rare one
 	loc      uint8    // backpack of the item (PlayerImpl::GetLocation)
 	delay    time.Duration
 	deadline time.Time
@@ -279,11 +280,12 @@ func (s *Server) onDrop(r *skillR) {
 	nItems := int(r.u16())
 	for i := 0; i < nItems && !r.bad; i++ {
 		quality, delay := r.u8(), r.u8()
+		mailed := quality&0x80 != 0 // bosstune.go: the reward of a boss is not lost
 		it := s.getSkillItem(r)
 		if it == nil {
 			continue
 		}
-		m := &matter{world: world, owner: owner, item: it, quality: quality, loc: itemLoc(it.location), delay: time.Duration(delay) * time.Second}
+		m := &matter{world: world, owner: owner, item: it, quality: quality & 0x7f, mailed: mailed, loc: itemLoc(it.location), delay: time.Duration(delay) * time.Second}
 		m.x, m.y, m.z = s.dropPos(world, x, y, z, nItems, body)
 		list = append(list, m)
 	}
@@ -409,7 +411,7 @@ func (s *Server) matterExpire(m *matter) {
 	if roles := s.removeMatter(m); roles != nil {
 		s.sendToRoles(roles, newPkt(s2cObjectDisappear).i64(m.id))
 		s.count("reward.matter_expired")
-		if m.item == nil || m.quality <= mailRare || !isPlayerID(m.owner) {
+		if m.item == nil || m.quality <= mailRare && !m.mailed || !isPlayerID(m.owner) {
 			return
 		}
 		it := m.item.clone()

@@ -19,9 +19,9 @@ func TestBossTuneFile(t *testing.T) {
 		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		return loadBossTune(path, known)
+		return loadBossTune(path, known, known)
 	}
-	if l := loadBossTune(path, known); l != nil {
+	if l := loadBossTune(path, known, known); l != nil {
 		t.Fatalf("no file: %v", l)
 	}
 	if l := load("# only a comment\n"); len(l) != 0 {
@@ -40,6 +40,11 @@ func TestBossTuneFile(t *testing.T) {
   - {id: 8, max_hit: 101}
   - {id: 9, player_min: .nan}
   - {id: 10, player_min: 40, player_max: 30}
+  - {id: 11, reward: {who: nobody}}
+  - {id: 12, reward: {items: [{id: 300}]}}
+  - {id: 13, reward: {items: [{id: 5, count: 0}]}}
+  - {id: 14, reward: {items: [{id: 5, chance: 101}]}}
+  - {id: 15, reward: {exp: .nan}}
   -
 `)
 	if len(l) != 2 {
@@ -75,10 +80,9 @@ func TestBossTuneFile(t *testing.T) {
 	}
 }
 
-// TestBossTuneFight (real skillhost, see TestCombatSkillhost): a very strong
-// and a weak player fight the dragon of the island. No hit takes more from it
-// than max_hit, its hits take player_min of the full HP of either player.
-func TestBossTuneFight(t *testing.T) {
+// bossData gives the test a data folder with this boss_tune.yaml.
+func bossData(t *testing.T, text string) {
+	t.Helper()
 	src := os.Getenv("GOGS_GS_DATA")
 	if src == "" {
 		t.Skip("GOGS_GS_DATA not set")
@@ -103,12 +107,19 @@ func TestBossTuneFight(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const dragon, fullHP = 13782, 500_000_000
-	text := "bosses:\n  - {map: 26, id: 13782, hp: 500000000, max_hit: 0.02, player_min: 8, player_max: 30}\n"
 	if err := os.WriteFile(filepath.Join(data, bossTuneFile), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GOGS_GS_DATA", data)
+}
+
+// TestBossTuneFight (real skillhost, see TestCombatSkillhost): a very strong
+// and a weak player fight the dragon of the island. No hit takes more from it
+// than max_hit, its hits take player_min of the full HP of either player.
+func TestBossTuneFight(t *testing.T) {
+	const dragon, fullHP = 13782, 500_000_000
+	text := "bosses:\n  - {map: 26, id: 13782, hp: 500000000, max_hit: 0.02, player_min: 8, player_max: 30}\n"
+	bossData(t, text)
 
 	var mu sync.Mutex
 	var skills []uint16
@@ -214,5 +225,134 @@ func TestBossTuneFight(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Log(hits)
+	}
+}
+
+// TestBossReward (real skillhost): the dragon of the island dies. Both players
+// who hit it get the whole reward, the bound item bound; what is not picked up
+// goes by mail; the drop of data_base.bytes stays away.
+func TestBossReward(t *testing.T) {
+	const dragon = 13782
+	bossData(t, `bosses:
+  - map: 26
+    id: 13782
+    hp: 1000
+    damage: 0
+    defense: 0
+    max_hit: 20
+    player_max: 1
+    reward:
+      min_damage: 5
+      own_drop: false
+      exp: 10
+      money: 777
+      items:
+        - {id: 2467, count: 7, bind: true}
+        - {id: 1653, count: 2, chance: 100}
+        - {id: 1615, chance: 0}
+`)
+	var mu sync.Mutex
+	var skills []uint16
+	s := startSkillhostTest(t, func(_ int64, m *gsproto.Msg) {
+		if m.Name != "skill_data" {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		v, _ := m.Fields.Get("items")
+		for _, it := range v.([]any) {
+			if id, ok := it.(gsproto.Obj).Int("idSkill"); ok {
+				skills = append(skills, uint16(id))
+			}
+		}
+	}, nil)
+	n := s.npcs
+	n.mu.Lock()
+	var id int64
+	var x, y, z float32
+	for _, o := range n.world(26).npcs {
+		if o.TID == dragon {
+			id, x, y, z = o.ID, o.X, o.Y, o.Z
+		}
+	}
+	n.mu.Unlock()
+	roles := []int64{1001, 1002}
+	for _, role := range roles {
+		p := &Player{RoleID: role, Prof: 1, Level: 90, WorldTid: 26, X: x + 2, Y: y, Z: z, info: &roleData{}, visible: map[int64]bool{}}
+		p.info.Detail = uproto.RoleDetail{Prof: 1, Level: 90}
+		s.world.add(p)
+		s.world.markReady(p)
+		s.refreshNPCs(p)
+		s.combatEnter(p)
+		s.handleCombatCmd(p, "select_target", gsproto.Obj{{K: "id", V: id}})
+	}
+	waitFor(t, "skills", func() bool { mu.Lock(); defer mu.Unlock(); return len(skills) > 0 })
+	mu.Lock()
+	list := append([]uint16(nil), skills...)
+	mu.Unlock()
+	st := s.rewardSt()
+	drops := func() map[int64][]*matter {
+		out := map[int64][]*matter{}
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		for _, m := range st.matters {
+			if m.mine == nil {
+				out[m.owner] = append(out[m.owner], m)
+			}
+		}
+		return out
+	}
+	got := map[int64][]*matter{}
+	for end := time.Now().Add(40 * time.Second); time.Now().Before(end) && len(got) < 2; {
+		for i := range list {
+			for j, role := range roles { // one after the other, so that both take a part
+				s.handleCombatCmd(s.world.Get(role), "cast_skill", gsproto.Obj{{K: "skill_id", V: list[(i+j)%len(list)]}, {K: "target_id", V: id},
+					{K: "pos_x", V: x}, {K: "pos_y", V: y}, {K: "pos_z", V: z}, {K: "param", V: int8(0)}})
+			}
+			time.Sleep(50 * time.Millisecond)
+			for r, l := range drops() {
+				if len(l) > len(got[r]) {
+					got[r] = l
+				}
+			}
+		}
+	}
+	time.Sleep(200 * time.Millisecond) // the rest of the same drop
+	for r, l := range drops() {
+		if len(l) > len(got[r]) {
+			got[r] = l
+		}
+	}
+	lost := func() uint64 { s.smu.Lock(); defer s.smu.Unlock(); return uint64(s.stats["mail.item_lost"]) }
+	if len(got[1002]) > 0 { // nobody picked it up: not a rare item, still a mail (here without a link)
+		n := lost()
+		for _, m := range got[1002] {
+			if m.item != nil && m.item.tid == 1653 {
+				s.matterExpire(m)
+				break
+			}
+		}
+		if lost() != n+1 {
+			t.Error("an item of the reward was not mailed")
+		}
+	}
+	for _, role := range roles {
+		count, money := map[int32]int64{}, uint32(0)
+		for _, m := range got[role] {
+			if m.item == nil {
+				money += m.money
+				continue
+			}
+			count[int32(m.item.tid)] += int64(m.item.count)
+			if bound := m.item.proc&procBind2 != 0; int32(m.item.tid) == 2467 && !bound {
+				t.Errorf("role %d: item 2467 is not bound", role)
+			}
+			if !m.mailed || m.quality > 0x7f {
+				t.Errorf("role %d: item %d: mailed %v quality %d", role, m.item.tid, m.mailed, m.quality)
+			}
+		}
+		if money != 777 || count[2467] != 7 || count[1653] != 2 || len(count) != 2 {
+			t.Errorf("role %d got %v, money %d", role, count, money)
+		}
 	}
 }

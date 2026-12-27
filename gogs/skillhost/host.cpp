@@ -1348,9 +1348,9 @@ static void mazeDrop(ActiveImpl* npc, ActiveImpl* p, int difficulty, Drop& d) {
   }
 }
 
-static void sendDrop(ActiveImpl* npc, ActiveImpl* owner, const Drop& d) {
+static void sendDrop(ActiveImpl* npc, int64_t owner, const Drop& d) {
   Out o;
-  o.i64(npc->id.id).i64(owner->id.id).i32(npc->world).vec(npc->pos).f32(npc->body);
+  o.i64(npc->id.id).i64(owner).i32(npc->world).vec(npc->pos).f32(npc->body);
   o.u16((uint16_t)d.money.size());
   for (int64_t m : d.money) o.u32((uint32_t)m).u8((uint8_t)d.moneyDelay);
   o.u16((uint16_t)d.items.size());
@@ -1403,6 +1403,36 @@ static std::vector<ActiveImpl*> teamInReach(ActiveImpl* at, int64_t team, float 
     if (dist2(p->pos, at->pos) <= r2) out.push_back(p);
   }
   return out;
+}
+
+// gogs bosstune.go, not in gs: the reward of a monster (op 0x34). best: the
+// players with the largest entry, a team or one. Who hit it and is somewhere
+// else now gets the items by mail (gogs matterExpire).
+static void bossReward(ActiveImpl* npc, const std::map<int64_t, ActiveImpl::Hurt>& hurt, const std::vector<int64_t>& best) {
+  const BossReward& r = *npc->reward;
+  std::vector<int64_t> to;
+  if (r.who == 0) {
+    for (auto& kv : hurt)
+      if (kv.second.dmg > 0 && kv.second.dmg * 100.0 >= (double)npc->maxHP() * r.minDamage) to.push_back(kv.first);
+  } else {
+    to = best;
+  }
+  if (to.empty()) return;
+  std::map<int64_t, Drop> drops;
+  for (auto& it : r.items) {
+    if (r.who == 2) rw_boss_item(it, drops[to[rand() % to.size()]]);
+    else for (int64_t id : to) rw_boss_item(it, drops[id]);
+  }
+  for (int64_t id : to) {
+    Drop& d = drops[id];
+    rw_boss_money(r.money, d);
+    if (!d.money.empty() || !d.items.empty()) sendDrop(npc, id, d);
+    ActiveImpl* p = findID(id);
+    int64_t e = p && !p->npc && r.exp > 0 ? (int64_t)((double)rw_lvlup_exp(p->level()) * r.exp / 100) : 0;
+    if (e > 0) incExp(p, e, npc->pos);
+    LOGV("skillhost: npc %lld tid %d reward for %lld: %zu items, %lld exp\n", (long long)npc->id.id, npc->tid, (long long)id,
+         d.items.size(), (long long)e);
+  }
 }
 
 static void onKilled(ActiveImpl* npc) {
@@ -1497,6 +1527,13 @@ static void onKilled(ActiveImpl* npc) {
     tasks_event_last(killer->id.id, TEV_KILL, (const unsigned char*)args, sizeof args);
   }
   if (!npc->monster) return;
+  if (npc->reward) {
+    std::vector<int64_t> best;
+    if (ownerTeam) for (ActiveImpl* p : reach[ownerTeam]) best.push_back(p->id.id);
+    else if (owner) best.push_back(owner->id.id);
+    bossReward(npc, hurt, best);
+    if (!npc->reward->ownDrop) return;
+  }
   if (ownerTeam) {
     // NPCImpl::DropReward to the team -> DropMananger::GenerateRewardForTeam
     std::vector<TeamMember> tm;
@@ -1507,7 +1544,7 @@ static void onKilled(ActiveImpl* npc) {
       for (ActiveImpl* p : reach[ownerTeam]) mazeDrop(npc, p, difficulty, drops[p->id.id]);
     for (auto& kv : drops) {
       ActiveImpl* p = findID(kv.first);
-      if (p && (!kv.second.money.empty() || !kv.second.items.empty())) sendDrop(npc, p, kv.second);
+      if (p && (!kv.second.money.empty() || !kv.second.items.empty())) sendDrop(npc, p->id.id, kv.second);
       LOGV("skillhost: npc %lld tid %d drops %zu money, %zu items for team %lld member %lld\n", (long long)npc->id.id,
            npc->tid, kv.second.money.size(), kv.second.items.size(), (long long)ownerTeam, (long long)kv.first);
     }
@@ -1519,7 +1556,7 @@ static void onKilled(ActiveImpl* npc) {
   rw_drop(npc->tid, hurt[owner->id.id].level ? hurt[owner->id.id].level : owner->level(), owner->prof(),
           difficulty, teamInst, owner->war.owner, d);
   mazeDrop(npc, owner, difficulty, d);
-  if (!d.money.empty() || !d.items.empty()) sendDrop(npc, owner, d);
+  if (!d.money.empty() || !d.items.empty()) sendDrop(npc, owner->id.id, d);
   LOGV("skillhost: npc %lld tid %d drops %zu money, %zu items for %lld\n", (long long)npc->id.id, npc->tid, d.money.size(),
        d.items.size(), (long long)owner->id.id);
 }
@@ -2551,6 +2588,27 @@ static void handle(uint8_t op, In& in) {
       float least = in.get<float>(), top = in.get<float>();
       ActiveImpl* a = findID(id);
       if (!in.bad && a && a->npc) a->maxHit = std::max(0, most), a->playerMin = least, a->playerMax = top;
+      break;
+    }
+    case 0x34: {  // gogs bosstune.go: {i64 monster, u8 who, f32 min_damage, u8 own_drop, f32 exp, u32 money,
+                  // u8 n, n x {i32 item, i32 count, f32 chance, u8 bind}}: its reward (BossReward)
+      int64_t id = in.get<int64_t>();
+      auto r = std::make_shared<BossReward>();
+      r->who = in.get<uint8_t>();
+      r->minDamage = in.get<float>();
+      r->ownDrop = in.get<uint8_t>() != 0;
+      r->exp = in.get<float>();
+      r->money = in.get<uint32_t>();
+      for (int n = in.get<uint8_t>(); n > 0 && !in.bad; n--) {
+        BossReward::Item it;
+        it.tid = in.get<int32_t>();
+        it.count = in.get<int32_t>();
+        it.chance = in.get<float>();
+        it.bind = in.get<uint8_t>() != 0;
+        r->items.push_back(it);
+      }
+      ActiveImpl* a = findID(id);
+      if (!in.bad && a && a->npc) a->reward = r;
       break;
     }
     case 0x21: {  // duel.h: {i64 role, i64 target, u8 what, i32 param, i32 level required, i32 seconds}

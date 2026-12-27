@@ -13,11 +13,62 @@
 #             (менше число: довший бій)
 # player_min  найменше, що забирає удар боса, у відсотках здоров'я гравця
 # player_max  найбільше, що забирає удар боса, у відсотках здоров'я гравця
+#
+# reward      нагорода за вбивство (можна не вказувати, тоді все як раніше)
+#   who         хто отримує: all (кожен, хто бився), team (кожен у групі, що завдала
+#               найбільше шкоди), one (кожен предмет випадковому гравцеві цієї групи)
+#   min_damage  для all: скільки відсотків здоров'я боса треба зняти, щоб отримати нагороду
+#   own_drop    false: звичайна здобич боса з data_base.bytes більше не падає
+#   exp         досвід, у відсотках від досвіду до наступного рівня гравця
+#   money       гроші
+#   items       предмети: id, count (кількість), chance (шанс у відсотках, без нього 100),
+#               bind: true (прив'язаний, не можна передати). name лише підказка
 
 bosses:
   # Острів Туманів
-  - {map: 26, id: 13782, name: "Чорний дракон", hp: 500000000, max_hit: 0.02, player_min: 8, player_max: 30}
-  - {map: 26, id: 13783, name: "Воїн у червоному", hp: 500000000, max_hit: 0.02, player_min: 4, player_max: 25}
+  - map: 26
+    id: 13782
+    name: "Чорний дракон"
+    hp: 500000000
+    max_hit: 0.02
+    player_min: 8
+    player_max: 30
+    reward:
+      who: all
+      min_damage: 1
+      own_drop: false
+      exp: 2
+      items:
+        - {id: 2101, name: "Орден хаоса", count: 120, bind: true}
+        - {id: 1672, name: "Кровь демона", count: 45, bind: true}
+        - {id: 1620, name: "Драконий кристалл", count: 2, bind: true}
+        - {id: 1623, name: "Драконий эликсир", count: 1, chance: 50, bind: true}
+        - {id: 3415, name: "Огонь духа", count: 2, bind: true}
+        - {id: 3416, name: "Бессмертная душа", count: 1, chance: 50, bind: true}
+        - {id: 4572, name: "Фрагмент анимуса", count: 15, bind: true}
+        - {id: 2467, name: "Дух лавы", count: 10, bind: true}
+        - {id: 1653, name: "Святой камень усиления", count: 3, bind: true}
+  - map: 26
+    id: 13783
+    name: "Воїн у червоному"
+    hp: 500000000
+    max_hit: 0.02
+    player_min: 4
+    player_max: 25
+    reward:
+      who: all
+      min_damage: 1
+      own_drop: false
+      exp: 1
+      items:
+        - {id: 2101, name: "Орден хаоса", count: 60, bind: true}
+        - {id: 1672, name: "Кровь демона", count: 20, bind: true}
+        - {id: 1620, name: "Драконий кристалл", count: 1, bind: true}
+        - {id: 3415, name: "Огонь духа", count: 1, bind: true}
+        - {id: 3416, name: "Бессмертная душа", count: 1, chance: 25, bind: true}
+        - {id: 4572, name: "Фрагмент анимуса", count: 7, bind: true}
+        - {id: 2467, name: "Дух лавы", count: 5, bind: true}
+        - {id: 1653, name: "Святой камень усиления", count: 1, bind: true}
 
   # Світові боси
   - {map: 2, id: 23112, name: "Світовий бос", max_hit: 0.02, player_min: 6, player_max: 30}

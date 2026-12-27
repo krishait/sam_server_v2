@@ -371,3 +371,31 @@ void rw_team_drop(int monsterTid, int npcLevel, bool unique, int difficulty, boo
   }
   for (auto& kv : out) kv.second.moneyDelay = moneyDelay;
 }
+
+void rw_boss_item(const BossReward::Item& it, Drop& out) {
+  if (!reward_ready() || rand() % 1000000 >= it.chance * 10000) return;
+  for (int left = it.count; left > 0 && out.items.size() < (size_t)kDropMax;) {
+    int quality = 0;
+    void* d = GenerateItem(items_dataman(), it.tid, &quality, nullptr, 0);
+    if (!d) return;
+    ItemDataHead* h = (ItemDataHead*)d;
+    int n = (int)std::min<unsigned long>(std::max<unsigned long>(h->pile, 1), (unsigned long)left);
+    h->total = n;
+    h->mall = 0;
+    if (it.bind) h->proc |= 0x10;
+    DropItem r;
+    r.quality = quality | 0x80;  // gogs mails what the owner did not pick up
+    r.delay = std::max(1, (int)(unsigned char)PickUpDelay(quality));
+    r.item = items_from_data(d, 0);
+    FreeItem(d);
+    if (!r.item.tid) return;
+    out.items.push_back(r);
+    left -= n;
+  }
+}
+
+void rw_boss_money(uint32_t money, Drop& out) {
+  if (!money || !reward_ready()) return;
+  out.money.push_back(money);
+  out.moneyDelay = std::max(1, (int)(unsigned char)g_cfg[0x4c / 4]);
+}

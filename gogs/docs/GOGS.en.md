@@ -268,4 +268,11 @@ Not in the original gs. `boss_tune.yaml` sits in the data folder (`gs_data_root`
 
 Length of a fight: `100 / (0.925 x max_hit)` hits. With `max_hit: 0.02` about 5400, that is roughly 10 minutes for five players with 1.8 hits a second.
 
-Code: `internal/gogs/bosstune.go`, in skillhost `capHit` and `hitOnPlayer` (`host.cpp`, op 0x33). Update `gogs` and `skillhost` together. Tests: `TestBossTuneFile`, `TestBossTuneFight`.
+The reward (`reward`, optional):
+
+- `who`: `all` (each player who took at least `min_damage` percent of the boss's HP, 1 if left out), `team` (each member in reach of the team with the most damage, or the single player), `one` (each item to a random one of them).
+- `own_drop: false`: the monster's own drop (tables and money of `data_base.bytes`) does not fall. The mails for the place in the damage list (`DAMAGE_AWARD_CONFIG`) stay as they are.
+- `exp`: percent of the exp from the player's level to the next one; `money`; `items`: up to 32 of `{id, count, chance, bind}`. A large count becomes several piles.
+- The items fall around the boss and go into the bag by themselves. What the player did not get within 30 seconds (full bag, another map, logged out) comes by mail, common items too. Money does not come by mail.
+
+Code: `internal/gogs/bosstune.go`, in skillhost `capHit`, `hitOnPlayer` (op 0x33) and `bossReward` (op 0x34, `host.cpp`). Update `gogs` and `skillhost` together. Tests: `TestBossTuneFile`, `TestBossTuneFight`, `TestBossReward`.

@@ -309,6 +309,13 @@ func loadNPCSystem(cfg Config) (*npcSystem, error) {
 	n.tunes = loadBossTune(filepath.Join(dataPath, bossTuneFile), func(tid uint32) bool {
 		_, err := n.elems.GetByName("MONSTER_CONFIG", tid)
 		return err == nil
+	}, func(id uint32) bool {
+		for _, dt := range n.elems.TypesOf(id) {
+			if strings.HasSuffix(n.elems.Schema.DataTypeName(dt), "_ESSENCE") {
+				return true
+			}
+		}
+		return false
 	})
 	n.ext = newNPCExt(loadAIPolicies(filepath.Join(dataPath, "script")))
 	n.ext.lib = newScriptLib(dataPath, cfg.LineID)                            // mobscript.go
