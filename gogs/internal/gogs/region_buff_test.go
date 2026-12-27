@@ -135,7 +135,7 @@ func TestRegionBuffs(t *testing.T) {
 	n.mu.Lock()
 	w := n.worlds[sp.world]
 	mk := func(id int32, x float32) *regionState {
-		return &regionState{g: &mapRegion{id: id, pos: [3]float32{x, 0, 5000}, radius: 10, low: -1e6, high: 1e6, req: [7]int32{5: 1},
+		return &regionState{g: &mapRegion{id: id, event: true, pos: [3]float32{x, 0, 5000}, radius: 10, low: -1e6, high: 1e6, req: [7]int32{5: 1},
 			enter: sp.r.g.enter}, on: true, inside: map[int64]bool{}, history: map[int64]bool{}, alone: map[int64][]*spawnArea{}, buffs: []uint16{378}}
 	}
 	w.regions = append(w.regions, mk(-1, 5000), mk(-2, 5012))

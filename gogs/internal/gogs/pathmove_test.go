@@ -158,7 +158,7 @@ func TestFlights(t *testing.T) {
 	s.flightStart(p, id)
 	sent(98)
 	due := s.flightOf(p.RoleID).due()
-	now := time.Now()
+	now := clock
 	s.flightBeat(now.Add(due + 4*time.Second))
 	if s.flightOf(p.RoleID) == nil {
 		t.Fatal("over too early")

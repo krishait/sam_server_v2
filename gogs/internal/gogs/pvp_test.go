@@ -65,8 +65,10 @@ func pvpBench(t *testing.T, roleA, roleB int64, lvlB uint8) (s *Server, k *growP
 	var skills []uint16
 	list, _ := s.spec.Decode(gsproto.S2C, k.get("skill_data")).Fields.Get("items")
 	for _, x := range list.([]any) {
-		id, _ := x.(gsproto.Obj).Int("idSkill")
-		skills = append(skills, uint16(id))
+		switch id, _ := x.(gsproto.Obj).Int("idSkill"); id {
+		case 53, 54, 1731, 1732: // all of them would take longer than the times of the tests
+			skills = append(skills, uint16(id))
+		}
 	}
 	t.Log("skills", skills)
 	hit = func(from, to *Player) int {

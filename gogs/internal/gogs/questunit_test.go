@@ -330,6 +330,7 @@ func TestQuestKillPlayer(t *testing.T) {
 		t.Errorf("a kill outside of the region counts %d", c)
 	}
 	s.world.move(a, world, 0, 0, 0, 0)
+	s.regionBeat()
 	s.questKilled(b, a.RoleID)
 	waitFor(t, "the kill counts", func() bool { return counts.of(a.RoleID, quest) == 1 })
 	if c := counts.of(b.RoleID, quest); c != 0 {

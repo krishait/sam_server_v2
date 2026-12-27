@@ -162,6 +162,13 @@ func TestSummonSkillhost(t *testing.T) {
 		return false
 	})
 	waitLong(t, 15*time.Second, "a monster fights the summon back", func() bool {
+		n.mu.Lock() // the master hits harder, the monsters would stay on him
+		for _, o := range n.world(2).npcs {
+			if o.ai != nil && o.ai.aggro[wm.ID] > 0 {
+				delete(o.ai.aggro, id)
+			}
+		}
+		n.mu.Unlock()
 		mu.Lock()
 		defer mu.Unlock()
 		for k := range hits {

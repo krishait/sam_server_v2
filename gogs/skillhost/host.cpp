@@ -762,6 +762,8 @@ void ObjectInterface::TeamEnchant(AttackMSG& m, float range, bool excludeSelf, b
 
 static void applyRegion(const PendingRegion& r) {
   ActiveImpl* att = findID(r.attID);
+  if (!att) att = subobj_find(r.attID);  // what lies on the ground: circles, walls, bullets
+  if (!att) att = find(r.m.ainfo.attacker);  // it is gone, the hit is still on its way
   if (!att || att->world != r.world) return;
   Vector3 center = r.origin;
   if (r.shape == 1 && r.targetType == 1) {
