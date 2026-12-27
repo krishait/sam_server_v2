@@ -56,8 +56,9 @@ func (s *Server) handleAnimusCmd(p *Player, name string, data []byte) bool {
 	case 0, 1:
 		if typ == 0 {
 			v = [2]int32{}
-		} else if !s.animusActive(p, v) {
+		} else if on, _ := s.animusActive(p, v); !on {
 			s.animusSend(p, typ, 1, p.RoleID, st.m[p.RoleID])
+			log.Printf("gogs: role %d animus %d/%d refused", p.RoleID, v[0], v[1])
 			return true
 		}
 		s.animusSave(p.RoleID, v)
@@ -65,9 +66,11 @@ func (s *Server) handleAnimusCmd(p *Player, name string, data []byte) bool {
 		log.Printf("gogs: role %d animus %d/%d", p.RoleID, v[0], v[1])
 	case 2:
 		v = s.animusLoad(p.RoleID)
-		if v[1] != 0 && s.growth != nil && !s.animusActive(p, v) {
-			v = [2]int32{}
-			s.animusSave(p.RoleID, v)
+		if v[1] != 0 {
+			if on, known := s.animusActive(p, v); known && !on {
+				v = [2]int32{}
+				s.animusSave(p.RoleID, v)
+			}
 		}
 		st.m[p.RoleID] = v
 		if v[1] == 0 {
@@ -105,28 +108,35 @@ func (s *Server) animusShow(p *Player, typ uint8, v [2]int32) {
 }
 
 // animusActive: the pack is one of the library and active for good
-// (PlayerGeneralGrowth::IsActivedForever, runCall 10).
-func (s *Server) animusActive(p *Player, v [2]int32) bool {
+// (PlayerGeneralGrowth::IsActivedForever, runCall 10). known is false when
+// growthhost gave no answer: then a kept choice must not be dropped.
+func (s *Server) animusActive(p *Player, v [2]int32) (on, known bool) {
 	e := s.elements()
-	if s.growth == nil || e == nil || v[0] <= 0 || v[1] <= 0 {
-		return false
+	if s.growth == nil || e == nil {
+		return false, false
+	}
+	if v[0] <= 0 || v[1] <= 0 {
+		return false, true
 	}
 	lib, err := e.GetByName("GENERAL_GROWTH_LIB_CONFIG", uint32(v[0]))
 	if err != nil || lib == nil {
-		return false
+		return false, true
 	}
 	in := false
 	for o := 12; o < 12+60*4 && o+4 <= len(lib.Raw); o += 4 {
 		in = in || int32(le32(lib.Raw, o)) == v[1]
 	}
 	if !in {
-		return false
+		return false, true
 	}
 	r := s.growOf(p)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	a := s.growRunLocked(p, r, "animus", 0, growStep{kind: 1, data: (&skillW{}).u8(10).i32(v[1]).b})
-	return a != nil && len(a.results) == 1 && a.results[0] == 1
+	if a == nil || len(a.results) == 0 {
+		return false, false
+	}
+	return a.results[0] == 1, true // the facts of the quests come after it
 }
 
 // ---- storage

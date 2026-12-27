@@ -507,12 +507,13 @@ func (s *Server) taskGrowFact(p *Player, name string, a, b int64) {
 		r := s.growOf(p)
 		r.mu.Lock()
 		defer r.mu.Unlock()
+		asked := false
 		for _, f := range r.facts {
 			if f.name == name && f.a == a && f.b == b {
-				f.sent = false
+				f.sent, asked = false, true
 			}
 		}
-		if len(r.facts) < 200 {
+		if !asked && len(r.facts) < 200 {
 			r.facts = append(r.facts, &growFact{name: name, a: a, b: b})
 		}
 		if r.in {

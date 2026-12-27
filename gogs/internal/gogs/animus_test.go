@@ -108,7 +108,7 @@ find:
 					g.quiet("general_growth_op", op, int32(r.ID), int32(pc.ID))
 				}
 			}
-			if s.animusActive(p, [2]int32{int32(r.ID), int32(pc.ID)}) {
+			if on, _ := s.animusActive(p, [2]int32{int32(r.ID), int32(pc.ID)}); on {
 				lib, pack = int32(r.ID), int32(pc.ID)
 				break find
 			}
@@ -170,6 +170,21 @@ find:
 	want("from Redis", seen{q.RoleID, "3 0 " + id})
 	do(p, 2, 0, 0, 0)
 	want("the own one", seen{p.RoleID, "2 0 " + id}, seen{q.RoleID, "2 0 " + id})
+	// quests that ask for a value of the growth systems: their answers come
+	// with every request to growthhost
+	gr := s.growOf(p)
+	gr.mu.Lock()
+	gr.facts = append(gr.facts, &growFact{name: "_ZN13TaskInterface10GetWingNumEv"}, &growFact{name: "_ZNK13TaskInterface11GetMountNumEv"})
+	gr.mu.Unlock()
+	do(p, 1, lib, pack, 0)
+	want("on, with quests", seen{p.RoleID, "1 0 " + id}, seen{q.RoleID, "1 0 " + id})
+	do(p, 2, 0, 0, 0)
+	want("the own one, with quests", seen{p.RoleID, "2 0 " + id}, seen{q.RoleID, "2 0 " + id})
+	h := s.growth // growthhost gives no answer: the choice stays
+	s.growth = nil
+	do(p, 2, 0, 0, 0)
+	want("without growthhost", seen{p.RoleID, "2 0 " + id}, seen{q.RoleID, "2 0 " + id})
+	s.growth = h
 	do(p, 0, 0, 0, 0)
 	want("off", seen{p.RoleID, "0 0 0"}, seen{q.RoleID, "0 0 0"})
 	mu.Lock()
