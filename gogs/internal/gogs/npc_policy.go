@@ -219,6 +219,7 @@ type npcExt struct {
 	skills    map[int32]npcSkillInfo // of the skills scripts learned, from skillhost
 	lib       *scriptLib             // mobscript.go
 	people    map[int64]npcAIPlayer  // the players of the line, the dead too
+	immune    map[int64]time.Time    // fury.go: invulnerable by a buff until
 	sceneVars map[int32][]int32      // commander.go
 	aggroEv   atomic.Bool            // skillhost sends AddAggro events (0x87)
 

@@ -125,6 +125,7 @@ class SkillInterface {
   int LearnToLevel(uint16_t, unsigned char, ObjectInterface, bool);
   int InsertSkill(uint16_t, unsigned char, ObjectInterface, SKILL_MASK);
   void NpcLearnSkill(uint16_t, ObjectInterface, int);
+  void PassiveSkillHandle(ObjectInterface&, int skill, int level, char undo);
   char PrepareSkill(SKILL::Data&, ObjectInterface&);
   char StartSkill(SKILL::Data&, ObjectInterface&, int&, int&);
   char Run(SKILL::Data&, ObjectInterface&, int&, int&);
@@ -156,6 +157,7 @@ class SkillInterface {
   float GetSkillMinRange(uint16_t, ObjectInterface);
   bool TestCoolTime(ObjectInterface&, int);
   int AddSkillBuff(ObjectInterface, unsigned short, bool, int);
+  void ModifyImmuneMask(int, bool);
   int DelSkillBuff(ObjectInterface, unsigned short);
   bool HasBuff(unsigned short, ObjectInterface);
   int GetBuffLevel(ObjectInterface&, unsigned short) const;
@@ -193,6 +195,9 @@ class ObjectInterface {
   int GetPropertyAttack(int i);
   void SendFightBubble(int64_t target, short bubble);
   void Sneak(bool on);
+  void SetOverWhelmingMode(bool on, int secs);
+  bool GetRageState() const;
+  bool InQteState();
   void Transform(int id);  // transform.cpp: ActiveImpl::SkillChangeShape
   // host.cpp: what the two camps gathered, for the towers and soldiers of the camp war
   float GetCampRedWoodRatio();
@@ -204,6 +209,8 @@ class ObjectInterface {
   // host.cpp: summons (gs ObjectInterface::CreateMinors: SUMMON_MONSTER_NPC_PACK_CONFIG id)
   void CreateMinors(unsigned int pack, std::vector<long>* out, bool atPos, const Vector3& pos, float height, float a);
   void VictimCreateMinors(const minor_param_t& p);
+  int GetServantParam(int n, int servant) const;
+  int GetServantSkillLevel(unsigned short skill) const;
   // subobj.cpp: SubObjects (gs ObjectInterface::CreateSubObject / SendTriggerSubobject / TriggerRemoteCtrlSubObject)
   bool CreateSubObject(int tid, const Vector3& pos, const Vector3& dir, float speed, const AttackMSG& atkMsg, int flag, int delayMs, int hitBackTid, const XID& target, float scale);
   void SendTriggerSubobject(long subobjId, unsigned short performId, unsigned short performTimeMs, const Vector3& pos, long targetId);

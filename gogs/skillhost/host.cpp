@@ -19,6 +19,7 @@
 #include "pvp.h"
 #include "side.h"
 #include "duel.h"
+#include "fury.h"
 #include "subobj.h"
 #include "tasks.h"
 #include "world_terrain.h"
@@ -163,6 +164,7 @@ static void delActor(int64_t id) {
   subobj_on_owner_remove(id);
   auto it = g_actors.find(id);
   if (it == g_actors.end()) return;
+  if (it->second->npc) fury_gone(it->second);
   delete it->second;
   g_actors.erase(it);
 }
@@ -218,6 +220,7 @@ void markCombat(ActiveImpl* t, const XID& att) {
   if (ActiveImpl* a = find(att)) a->combatUntil = g_now + 10000;
 }
 void updateProps(ActiveImpl* a) {
+  if (a->npc) memcpy(a->cur(), a->base(), 364);  // property_policy::UpdateNPCBaseProp
   for (auto f : a->npc ? g_updNPC : g_updPlayer) f(a->prop);
   if (a->hp() > a->maxHP()) a->hp() = a->maxHP();
   if (a->mp() > a->maxMP()) a->mp() = a->maxMP();
@@ -269,9 +272,9 @@ void ObjectInterface::SendFightBubble(int64_t target, short bubble) {
   sendS2C(S2C_SELF, targetPlayer ? t->id : A->id, p);
 }
 // gs PlayerImpl::OI_Sneak (NPCs: nothing): sneak mode on / off; gogs hides
-// the player from the others (0x97 {i64 id, u8 1, u8 on}). No rage mode here.
+// the player from the others (0x97 {i64 id, u8 1, u8 on}). Not in the rage state.
 void ObjectInterface::Sneak(bool on) {
-  if (!actor_ours(A) || A->npc || A->sneak == on) return;
+  if (!actor_ours(A) || A->npc || A->sneak == on || (on && A->rageState())) return;
   A->sneak = on;
   Out o;
   o.i64(A->id.id).u8(1).u8(on ? 1 : 0);
@@ -342,6 +345,29 @@ float ObjectInterface::GetCampBlueWoodRatio() { return campRatio(1, 0); }
 float ObjectInterface::GetCampBlueMineRatio() { return campRatio(1, 1); }
 float ObjectInterface::GetCampBlueFruitRatio() { return campRatio(1, 2); }
 
+// The passive skills of servants that act in a fight: their buffs are triggers
+// and auras. The rest only changes properties, those come from growthhost with
+// the other progression systems (setGrow).
+static bool servantRuns(unsigned skill) {
+  switch (skill) {
+    case 511: case 512: case 513: case 515: case 525: case 526: case 535: case 536: case 539: case 540:
+    case 558: case 559: case 561: case 562: case 563: case 564: case 565: case 566: return true;
+  }
+  return (skill >= 2209 && skill <= 2213) || (skill >= 1908 && skill <= 1953);  // 1908..: full equipment of a servant
+}
+// gs PlayerImpl::GetServantParam (ServantManager) and MercenaryImpl::GetServantParam:
+// what the servant gives to the numbers of its skills, n is 1..6.
+int ObjectInterface::GetServantParam(int n, int servant) const {
+  if (!actor_ours(A) || n < 1 || n > 6) return 0;
+  auto it = A->servantParams.find(servant);
+  return it == A->servantParams.end() ? 0 : it->second[n - 1];
+}
+// The level of a skill of the active servant, 0 without it.
+int ObjectInterface::GetServantSkillLevel(unsigned short skill) const {
+  if (!actor_ours(A)) return 0;
+  auto it = A->servantLevels.find(skill);
+  return it == A->servantLevels.end() ? 0 : it->second;
+}
 // gs ObjectInterface::CreateMinors(pack, ...): the summons of a skill
 // (Skill::CreateMinors, SUMMON_MONSTER_NPC_PACK_CONFIG). gogs makes the NPCs
 // (0x99 {i64 master, u32 pack, u8 at pos, vec pos}); libskill gets no ids
@@ -918,6 +944,7 @@ static void die(ActiveImpl* t, const XID& killer) {
     pvp_death(t, k, g_pkFlag);
   }
   buffs_before_death(t);
+  fury_gone(t);
   t->dead = true;
   t->hp() = 0;
   stopCast(t);
@@ -934,9 +961,16 @@ int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool 
   if (t->dead) return 0;
   XID realAtt = (att.type == XID_SUBOBJECT) ? m.ainfo.attacker : att;
   markCombat(t, realAtt);
+  if (invulnerable(t) || (dmg <= 0 && (flags & 2))) {  // bubbles: 8 immune, 2 dodged
+    int bubble = invulnerable(t) ? 8 : 2;
+    buffs_be_attacked(t, realAtt, m.ainfo, 0, crit, m.attacker_mode, flags);
+    SendFightBubble(m.ainfo.attacker.id, bubble);
+    return 0;
+  }
   if (g_pkFlag && !t->npc) pvp_hit(playerOf(find(realAtt)), t, true);
   buffs_be_attacked(t, realAtt, m.ainfo, dmg, crit, m.attacker_mode, flags);  // BuffMan::EF_BeAttacked
   rideOff(t);
+  fury_attacked(t, realAtt, m, dmg);
   if (dmg > 0) {
     Out p;
     p.u16(45).i64(att.id).i64(t->id.id).i32(dmg).u16(m.skill_id).u8(m.skill_level).i32(flags).u8(m.attack_stage);
@@ -944,6 +978,7 @@ int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool 
     sendS2C(S2C_AROUND, t->id, p);
     t->hp() -= dmg;
     if (t->hp() < 0) t->hp() = 0;
+    fury_flush(t, false);
     sendHP(t, realAtt);
   }
   LOGV("skillhost: %lld hit by %lld skill %u dmg %d crit %d hp %d\n", (long long)t->id.id, (long long)att.id, m.skill_id, dmg, crit, t->hp());
@@ -954,14 +989,16 @@ int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool 
 void ObjectInterface::DoEnchant(const XID&, const AttackMSG&, int, bool, char, int, const Vector3&) {}
 void ObjectInterface::BeHurt(const XID& att, const attacker_info_t& ainfo, int dmg, bool flag, char) {
   ActiveImpl* t = A;
-  if (t->dead || dmg <= 0) return;
+  if (t->dead || dmg <= 0 || invulnerable(t)) return;
   XID realAtt = (att.type == XID_SUBOBJECT) ? ainfo.attacker : att;
   markCombat(t, realAtt);
+  fury_hurt(t, realAtt, ainfo, dmg);
   Out p;
   p.u16(46).i64(att.id).i32(dmg).u8(0);  // object_be_hurt
   sendS2C(S2C_AROUND, t->id, p);
   t->hp() -= dmg;
   if (t->hp() < 0) t->hp() = 0;
+  fury_flush(t, false);
   sendHP(t, realAtt);
   addHurt(t, realAtt, dmg);
   if (t->hp() == 0) {  // a buff of an earlier hit carries its flag
@@ -1094,6 +1131,7 @@ void stopCast(ActiveImpl* a, bool interrupted, uint8_t reason) {
     p.u16(interrupted ? 43 : 44).i64(a->id.id).u16(skill).u8(reason);
     sendS2C(S2C_AROUND, a->id, p);
   }
+  qte_skill_end(a, skill);
 }
 
 static void endCast(ActiveImpl* a, bool interrupted, uint8_t reason) {
@@ -1673,6 +1711,7 @@ static void opAddPlayer(In& in) {
   if (hp < 0) { a->hp() = 0; a->dead = true; }  // re-registered while dead
   a->mp() = mp > 0 ? mp : a->maxMP();
   updateProps(a);
+  fury_add(a);
   learn_mark_saved(a);                   // the skills as gogs has them (0x96 when they change)
   if (bdLen) {
     buffs_load(a, bd, bdLen);  // user_enter_world: BuffMan::Load after the skills
@@ -1807,11 +1846,14 @@ static void opAddNPC(In& in) {
   int64_t npcExp = 0;  // optional: i64 kill exp, u8 exp_mode (reward)
   int expMode = 0;
   if (in.off + 9 <= in.n) { npcExp = in.get<int64_t>(); expMode = in.get<uint8_t>(); }
+  a->fury.boss = expMode & 0x80;  // MONSTER_CONFIG boss_type
+  expMode &= 0x7f;
   uint32_t inheritMask = 0;
   if (in.off + 9 <= in.n) {  // summon: master (0: none), u8 bit 0 link_kill_to_master, bit 1 not attackable,
                              // bit 2: no summon, the id is the only player it fights,
                              // bit 3: no summon, the id called it; then u8 mode, i64 team, i64 guild
                              // bit 4: u32 summon_prop_inherit_mask follows
+                             // bit 5: i32 summon_param_servant_id follows
     a->master = in.get<int64_t>();
     int f = in.get<uint8_t>();
     a->killToMaster = f & 1;
@@ -1824,6 +1866,11 @@ static void opAddNPC(In& in) {
       a->shareLeague = in.get<int64_t>();
     }
     if ((f & 16) && in.off + 4 <= in.n) inheritMask = in.get<uint32_t>();
+    if (f & 32) {  // gs CreateMinor: the summon keeps the parameters its servant has now
+      int servant = in.get<int32_t>();
+      ActiveImpl* m = findID(a->master);
+      if (m && !m->npc && m->servantParams.count(servant)) a->servantParams[servant] = m->servantParams[servant];
+    }
   }
   freshProps(a);
   *(float*)(a->prop + 4804) = 20.f;
@@ -1884,6 +1931,7 @@ static void opAddNPC(In& in) {
     updateProps(a);
     a->hp() = a->maxHP();
   }
+  fury_add(a);
   LOGV("skillhost: npc %lld tid %d level %d hp %d/%d\n", (long long)id, tid, level, a->hp(), a->maxHP());
 }
 
@@ -1912,8 +1960,11 @@ static void opCast(In& in, bool instant) {
   }
   if (in.bad || !a) return;
   if (buffs_dizzy(a)) { sendCastError(a, d, 2); return; }  // PlayerController: no commands while dizzy (stun / sleep seals)
+  if (!qte_may_cast(a, d.id, d.target.id)) { sendCastError(a, d, 16); return; }
   d.level = (short)a->skill.GetSkillLevel((uint16_t)d.id);
-  if (d.level <= 0) {
+  if (qte_in(a)) {
+    d.level = instant ? 1 : (uint8_t)d.flag;  // SkillSession::SetLevel: how well he hit the buttons
+  } else if (d.level <= 0) {
     sendCastError(a, d, 1);
     return;
   }
@@ -1922,6 +1973,7 @@ static void opCast(In& in, bool instant) {
     ObjectInterface oi(a);
     int r = a->skill.InstantSkill(d, oi);
     if (r != 0) sendCastError(a, d, r);
+    qte_skill_end(a, d.id);
     return;
   }
   startCast(a, d);
@@ -1987,6 +2039,7 @@ static void heartbeat() {
     if (a->dead) continue;
     buffs_heartbeat(a);
     if (a->dead) continue;
+    fury_heartbeat(a);
     // PlayerImpl::OnHeartbeat: nothing comes back in the oracle maze
     if (g_genHPMP && (a->npc || world_instance_type(a->world) != kInstMaze)) g_genHPMP(a->prop, a->combatUntil > g_now);
     if (a->hp() != a->sentHP || a->mp() != a->sentMP) sendProps(a);
@@ -2327,6 +2380,7 @@ static void handle(uint8_t op, In& in) {
         a->dead = false;
         a->combatUntil = 0;
         a->hurt.clear();  // NPC back home: NPCImpl::ClearDamageList
+        fury_home(a);
         stopCast(a);
         a->queued.clear();
         a->hp() = std::max(1, (int)(a->maxHP() * ratio + 0.5f));
@@ -2425,29 +2479,49 @@ static void handle(uint8_t op, In& in) {
       LOGV("skillhost: %lld skill of the couple %u: %d -> %d\n", (long long)a->id.id, skill, had, a->skill.GetSkillLevel(skill));
       break;
     }
-    case 0x2E: {  // active + passive servant skills from growthhost: {i64 role, u16 count, count * {u16 id, u8 lvl}}
+    case 0x2E: {  // active + passive servant skills from growthhost: {i64 role, u16 count, count * {u16 id, u8 lvl},
+                  // u16 count, count * {i32 servant, 6 x i32 parameters}}
       ActiveImpl* a = findID(in.get<int64_t>());
       int n = in.get<uint16_t>();
-      std::map<uint16_t, uint8_t> next;
+      std::map<uint16_t, uint8_t> next, levels;
       for (int i = 0; i < n && !in.bad; i++) {
         uint16_t skill = in.get<uint16_t>();
         uint8_t lvl = in.get<uint8_t>();
-        if (skill && lvl && UESKILL::SkillInterface::GetType(skill) != 3) next[skill] = lvl;
+        if (skill && lvl) levels[skill] = lvl;
+        if (skill && lvl && (UESKILL::SkillInterface::GetType(skill) != 3 || servantRuns(skill))) next[skill] = lvl;
+      }
+      std::map<int, std::array<int, 6>> params;
+      for (int i = in.get<uint16_t>(); i > 0 && !in.bad; i--) {
+        auto& v = params[in.get<int32_t>()];
+        for (int& x : v) x = in.get<int32_t>();
       }
       if (in.bad || !a || a->npc) break;
+      a->servantLevels = std::move(levels);
+      a->servantParams = std::move(params);
       ObjectInterface oi(a);
       for (const auto& kv : a->servantSkills) {
-        if (next.find(kv.first) == next.end()) a->skill.RemoveSkill(kv.first, oi);
+        auto it = next.find(kv.first);
+        if (it != next.end() && it->second == kv.second) continue;
+        if (servantRuns(kv.first)) a->skill.PassiveSkillHandle(oi, kv.first, kv.second, 1);
+        else a->skill.RemoveSkill(kv.first, oi);
       }
       for (const auto& kv : next) {
         auto it = a->servantSkills.find(kv.first);
-        if (it == a->servantSkills.end() || it->second != kv.second) {
+        if (it != a->servantSkills.end() && it->second == kv.second) continue;
+        if (servantRuns(kv.first)) {
+          a->skill.PassiveSkillHandle(oi, kv.first, kv.second, 0);
+        } else {
           a->skill.RemoveSkill(kv.first, oi);
           a->skill.InsertSkill(kv.first, kv.second, oi, (SKILL_MASK)2);
         }
       }
       a->servantSkills = std::move(next);
       LOGV("skillhost: %lld synced %zu servant skills\n", (long long)a->id.id, a->servantSkills.size());
+      break;
+    }
+    case 0x32: {  // fury.h: {i32 the full rage, i32 what a second takes away}
+      int max = in.get<int32_t>(), perSec = in.get<int32_t>();
+      if (!in.bad) rage_config(max, perSec);
       break;
     }
     case 0x21: {  // duel.h: {i64 role, i64 target, u8 what, i32 param, i32 level required, i32 seconds}

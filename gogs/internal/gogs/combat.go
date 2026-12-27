@@ -71,6 +71,7 @@ type combatActor struct {
 	shapeType  int32             // shape.go: BODY_TRANSFORM_CONFIG transform_type
 	combatAt   time.Time         // team.go: last hit given or taken (gs combat timer)
 	cds        map[int32]skillCD // active cooldowns from set_cooldown (PutRole)
+	fury       furyState         // fury.go: rage, guard bar, invulnerable until
 }
 
 type combatSys struct {
@@ -89,7 +90,8 @@ type combatSys struct {
 	revives  []revivePrice   // the price of the revival in place by dead count
 	monsters *gamedata.Elements
 
-	cures cureSt // cure.go
+	cures cureSt  // cure.go
+	fury  furyCfg // fury.go
 }
 
 // newCombat connects the line to skillhost; nil when skill_host is not set
@@ -118,6 +120,7 @@ func newCombat(s *Server) *combatSys {
 	}
 	c.hello = w.b
 	c.loadResurrect(s.npcs.elems)
+	c.fury.load(s.npcs.elems)
 	c.link = &skillLink{addr: s.cfg.SkillHost, onUp: c.onUp, onEv: c.onEvent}
 	log.Printf("gogs: combat via skillhost %s (%d professions)", s.cfg.SkillHost, len(imgs))
 	return c
@@ -164,6 +167,7 @@ func (c *combatSys) onUp() {
 	c.worldMaps = map[int32]int32{}
 	c.mu.Unlock()
 	c.link.send(0x01, &skillW{b: c.hello})
+	c.link.send(0x32, (&skillW{}).i32(c.fury.maxRage).i32(c.fury.decRage)) // fury.go
 	c.s.npcs.dropRegistered()
 	for _, v := range c.s.world.Players() {
 		if p := c.s.world.Get(v.RoleID); p != nil && c.s.world.isReady(p) {
@@ -373,6 +377,7 @@ func (s *Server) selfInfo00(p *Player) map[string]any {
 	if s.combat != nil {
 		if a, ok := s.combat.actor(p.RoleID); ok && a.known {
 			m["hp"], m["maxHp"], m["mp"], m["maxMp"] = a.hp, a.maxHP, a.mp, a.maxMP
+			a.fury.rage(m)
 		}
 	}
 	return m
@@ -401,8 +406,7 @@ func (s *Server) handleCombatCmd(p *Player, name string, f gsproto.Obj) bool {
 			if o := s.world.Get(id); o != nil {
 				if a, ok := c.actor(id); ok && a.known {
 					v := s.world.snap(o)
-					s.sendCmd(p, "player_info_00", map[string]any{"idPlayer": id, "sLevel": v.Level,
-						"hp": a.hp, "maxHp": a.maxHP, "mp": a.mp, "maxMp": a.maxMP})
+					s.sendCmd(p, "player_info_00", playerInfo00(id, v.Level, a))
 				}
 			}
 		}
@@ -433,6 +437,7 @@ func (s *Server) handleCombatCmd(p *Player, name string, f gsproto.Obj) bool {
 		if name == "cast_skill" {
 			target, _ := f.Int("target_id")
 			param, _ := f.Int("param")
+			param = c.qteLevel(v.Prof, param) // fury.go
 			w.u16(uint16(skill)).i64(target).f32(fval(f, "pos_x")).f32(fval(f, "pos_y")).f32(fval(f, "pos_z")).
 				f32(fval(f, "dir_x")).f32(fval(f, "dir_y")).f32(fval(f, "dir_z")).u8(uint8(int8(param)))
 			c.link.send(0x07, w)
@@ -783,6 +788,10 @@ func (c *combatSys) onEvent(e skillEvent) {
 		if id, kind, v := r.i64(), r.u8(), r.i32(); !r.bad {
 			s.onFollow(id, kind, v)
 		}
+	case 0xA5: // fury.go: rage of a player, guard bar of a monster
+		s.onFury(r)
+	case 0xA6: // fury.go: a buff makes invulnerable
+		s.onImmune(r)
 	case 0xA0: // mine.go: the buffs a mine asks for
 		if role, mine, ok := r.i64(), r.i64(), r.u8() != 0; !r.bad {
 			s.onMineBuffs(role, mine, ok)
@@ -822,7 +831,7 @@ func (s *Server) onHP(id int64) {
 		s.npcs.setHP(id, a.hp, a.maxHP)
 		for _, role := range c.watchersOf(id) {
 			if p := s.world.Get(role); p != nil {
-				s.sendCmd(p, "npc_info_00", map[string]any{"idNPC": id, "hp": a.hp, "maxHp": a.maxHP})
+				s.sendCmd(p, "npc_info_00", a.fury.guard(map[string]any{"idNPC": id, "hp": a.hp, "maxHp": a.maxHP}))
 			}
 		}
 		return
@@ -835,8 +844,7 @@ func (s *Server) onHP(id int64) {
 	v := s.world.snap(p)
 	for _, role := range c.watchersOf(id) {
 		if o := s.world.Get(role); o != nil {
-			s.sendCmd(o, "player_info_00", map[string]any{"idPlayer": id, "sLevel": v.Level,
-				"hp": a.hp, "maxHp": a.maxHP, "mp": a.mp, "maxMp": a.maxMP})
+			s.sendCmd(o, "player_info_00", playerInfo00(id, v.Level, a))
 		}
 	}
 }

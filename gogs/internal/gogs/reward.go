@@ -151,7 +151,11 @@ func (s *Server) rewardSave(p *Player, v *roleData) {
 // exp_factor) and exp_mode.
 func npcRewardTail(w *skillW, raw []byte) {
 	exp, mode := npcExp(raw)
-	w.i64(exp).u8(uint8(mode))
+	m := uint8(mode) & 0x7f
+	if len(raw) >= 140 && le32(raw, 136) != 0 { // boss_type: it has a guard bar (skillhost fury.cpp)
+		m |= 0x80
+	}
+	w.i64(exp).u8(m)
 }
 
 func npcExp(raw []byte) (int64, int32) {

@@ -13,8 +13,8 @@ package gogs
 // others, object_sneak {id, 0}. gs leaves out teammates (no teams on this
 // line). While sneaking, the others neither get the player when it comes
 // into view nor its moves and packets (World.watchers is empty), and
-// aggressive monsters do not find it (gs object_info flag 8). Rage mode,
-// which forbids sneaking in gs, is not on this line.
+// aggressive monsters do not find it (gs object_info flag 8). The rage state
+// forbids sneaking (fury.go).
 //
 // Float (gs PlayerImpl::SetFloat): object state 0x200000000,
 // player_enter_spec_state {id, 1, 0} / player_leave_spec_state {id, 1} to the

@@ -647,7 +647,13 @@ func (s *Server) handleNPCCmd(p *Player, name string, f gsproto.Obj) bool {
 		id, _ := f.Int("id")
 		s.sendCmd(p, "select_target", map[string]any{"idTarget": id})
 		if o := s.npcs.get(p.RoleID, id); o != nil {
-			s.sendCmd(p, "npc_info_00", map[string]any{"idNPC": o.ID, "hp": s.npcs.curHP(o), "maxHp": o.MaxHP})
+			m := map[string]any{"idNPC": o.ID, "hp": s.npcs.curHP(o), "maxHp": o.MaxHP}
+			if s.combat != nil {
+				if a, ok := s.combat.actor(id); ok {
+					a.fury.guard(m) // fury.go
+				}
+			}
+			s.sendCmd(p, "npc_info_00", m)
 		}
 	case "unselect":
 		s.sendCmd(p, "unselect", nil)

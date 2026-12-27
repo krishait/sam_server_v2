@@ -42,9 +42,10 @@ package gogs
 // world (gs SummonManager::ClearAll runs only in NPCImpl::Reborn).
 // summon_prop_inherit_mask (ModifyPropFromMaster) and VictimCreateMinors
 // (0x99 with optional trailing radius for player or NPC victims) are
-// implemented with skillhost. Not done: master_cast_skill_on_summon, extra UI,
-// exclusive visibility, servant summons (summon_param_servant_id). Units
-// called by quests: questunit.go.
+// implemented with skillhost. A summon of a servant (summon_param_servant_id)
+// takes the parameters the servant has at that moment. Not done:
+// master_cast_skill_on_summon, extra UI, exclusive visibility. Units called by
+// quests: questunit.go.
 
 import (
 	"encoding/binary"
@@ -77,6 +78,7 @@ type npcSummon struct {
 	attackable   bool // MONSTER_CONFIG can_be_attack
 	follow       bool // follow_on_summon
 	inheritMask  uint32
+	servant      int32 // summon_param_servant_id: its skills use the numbers of this servant
 }
 
 type summonCfg struct {
@@ -88,6 +90,7 @@ type summonCfg struct {
 	category, dirType, angle                int32
 	kind                                    int32 // exclusive_mode (questunit.go), 3: the boss of a guild (leaguemine.go)
 	inheritMask                             uint32
+	servant                                 int32 // summon_param_servant_id
 }
 
 func (n *npcSystem) summonCfg(id uint32) (summonCfg, bool) {
@@ -104,10 +107,11 @@ func (n *npcSystem) summonCfg(id uint32) (summonCfg, bool) {
 	if len(b) >= 120 {
 		inherit = binary.LittleEndian.Uint32(b[116:])
 	}
+	servant, _ := r.Int("summon_param_servant_id")
 	return summonCfg{id: int32(id), pack: i(8), num: i(12), levelMode: i(16), exist: i(20),
 		rng: math.Float32frombits(uint32(i(24))), rngType: i(28), rngAngle: i(32),
 		follow: i(36) != 0, logout: i(40) != 0, linkPK: i(68) != 0, kind: i(48), followAttack: i(44) != 0, killToMaster: i(64) != 0, specificPos: i(84) != 0,
-		category: i(88), dirType: i(92), angle: i(96), inheritMask: inherit}, true
+		category: i(88), dirType: i(92), angle: i(96), inheritMask: inherit, servant: int32(servant)}, true
 }
 
 // summonMax is SUMMON_CATEGORY_CONFIG max_count[category] (NPCTemplateManager::GetMaxSummonCountByCategory).
@@ -308,7 +312,7 @@ func (n *npcSystem) summonUnits(w *npcWorld, v Player, cfg summonCfg, at *[3]flo
 		attackable := canHit != 0 && (cfg.linkPK || n.factionEnemies(monsterFaction)&t.faction != 0)
 		sm := &npcSummon{master: v.RoleID, pack: uint32(cfg.id), category: cfg.category, born: now, followAttack: cfg.followAttack,
 			aggressive: ap.aggressive, sight: ap.sight, killToMaster: cfg.killToMaster, attackable: attackable, follow: cfg.follow,
-			inheritMask: cfg.inheritMask}
+			inheritMask: cfg.inheritMask, servant: cfg.servant}
 		if sm.sight <= 0 {
 			sm.sight = summonAggroDefault
 		}

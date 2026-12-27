@@ -37,7 +37,7 @@ const (
 	growTops      = 256 // with what the top lists give (top_title.go)
 	growMapOwners = 512 // with league map owners for PlayerWipeoutInstance
 	growName      = 1024 // with the name, for the messages to everybody
-	growServantSkills = 14 // growPacket.to: {u16 n, n x {u16 id, u8 lvl}}
+	growServantSkills = 14 // growPacket.to: {u16 n, n x {u16 id, u8 lvl}, u16 m, m x {i32 servant, 6 x i32}}
 	growReply     = 3 * time.Second
 	growStart   = 60 * time.Second // loading the game data
 	growRespawn = 10 * time.Second

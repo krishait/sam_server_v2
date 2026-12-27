@@ -462,7 +462,10 @@ func (sc *mobScript) env() {
 		return push(L, num(float64(r+npcBody(sc.o.cb.raw, sc.o.Strong))))
 	})
 	set("CheckCurSkillType", ret(lua.LFalse))
-	set("GetInvincibleBuffInfo", ret(lua.LFalse, num(0)))
+	set("GetInvincibleBuffInfo", func(L *lua.LState) int { // fury.go: is he invulnerable, seconds left
+		left := n.ext.immuneLeft(argID(L, 2), sc.now)
+		return push(L, lua.LBool(left > 0), num(float64(left)))
+	})
 	set("StartMoveWhileSkilling", func(L *lua.LState) int { // min, max, target, wit, two chances
 		sc.dance = &mobDance{min: float32(argNum(L, 2)), max: float32(argNum(L, 3)), target: argID(L, 4),
 			sealed: argNum(L, 5) * argNum(L, 6), inside: argNum(L, 5) * argNum(L, 7)}

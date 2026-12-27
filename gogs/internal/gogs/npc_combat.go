@@ -284,9 +284,15 @@ func (n *npcSystem) regMsg(o *NPC) *skillW {
 		if o.sm.inheritMask != 0 {
 			fl |= 16
 		}
+		if o.sm.servant > 0 {
+			fl |= 32
+		}
 		w.i64(o.sm.master).u8(fl)
 		if o.sm.inheritMask != 0 {
 			w.u32(o.sm.inheritMask)
+		}
+		if o.sm.servant > 0 {
+			w.i32(o.sm.servant)
 		}
 	} else if c := o.call; c != nil && c.mode != 0 { // questunit.go: bit 3, only the caller's side fights it
 		w.i64(c.role).u8(uint8(b2i(o.noHit))<<1 | 8).u8(uint8(c.mode)).i64(c.team).i64(c.league)

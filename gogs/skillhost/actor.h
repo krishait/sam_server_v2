@@ -4,6 +4,7 @@
 #include "abi.h"
 #include "items.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <deque>
@@ -84,6 +85,8 @@ struct ActiveImpl {
   std::deque<SKILL::Data> queued;
   std::map<uint16_t, uint8_t> extraSkills;   // active extra skills sent via player_extra_skill (52)
   std::map<uint16_t, uint8_t> servantSkills; // active + passive servant skills synced from growthhost (op 0x2E)
+  std::map<uint16_t, uint8_t> servantLevels; // the same with the passive ones left out there: GetServantSkillLevel
+  std::map<int, std::array<int, 6>> servantParams;  // servant -> Servant::Params; a summon has those of its servant only
 
   EquipCtx* eq = nullptr;  // player: gs equipment (items.cpp), nullptr without the gs item system
 
@@ -134,6 +137,20 @@ struct ActiveImpl {
     int64_t other = 0;
   } duel;
 
+  // fury.cpp: rage, the guard bar of a boss, the button series
+  struct Fury {
+    uint64_t hitAt = 0, takenAt = 0;  // ms: the next hit given / taken that brings rage
+    bool rageWaits = false;           // the state goes on after the invulnerability (PlayerImpl + 0x4ba4)
+    bool calm = false;                // out of the fight since a heartbeat
+    int64_t qteBoss = 0;              // player: in the series against this boss (PlayerImpl + 0x4958)
+    int64_t qteNext = 0;              // it starts at the next flush
+    bool boss = false;                // monster: MONSTER_CONFIG boss_type (NPCImpl + 0x270f)
+    bool wasBroken = false;           // in this fight already (NPCImpl + 0x2710)
+    uint64_t brokenUntil = 0;         // ms
+    int64_t breaker = 0;              // the player whose hit did it (NPCImpl + 0x2810)
+    int sent = 0, sentMax = 0, sentState = 0;
+  } fury;
+
   // buffs.cpp: gs BuffMan (ActiveImpl + 0x1438), BuffNotifier (+0x40),
   // active_seal (+0x1428) and the property updates ObjectInterface asked for
   BuffMan* buffs = nullptr;
@@ -166,10 +183,15 @@ struct ActiveImpl {
   int64_t& exp2() { return *(int64_t*)(prop + 16); }  // active_prop::Exp2 (stored exp)
   int& hp() { return *(int*)(prop + 24); }
   int& mp() { return *(int*)(prop + 28); }
+  int& bp() { return *(int*)(prop + 32); }  // MP_TYPE 1: the guard bar of a boss
+  int& rage() { return *(int*)(prop + 4816); }
+  int& maxRage() { return *(int*)(prop + 4820); }
+  unsigned char& rageState() { return prop[4824]; }
   int* base() { return (int*)(prop + 40); }
   int* cur() { return (int*)(prop + 404); }
   int maxHP() { return cur()[0]; }
   int maxMP() { return cur()[1]; }
+  int maxBP() { return cur()[2]; }
   float curf(int off) { return *(float*)(prop + 404 + off); }
   // a gs ActiveImpl field at offset off (>= 0x148) inside active_prop
   template <class T> T& gsf(int off) { return *(T*)(prop + (off - 0x148)); }

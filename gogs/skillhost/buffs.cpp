@@ -11,6 +11,7 @@
 // change the properties (ObjectInterface::Enhance*), show icons
 // (ObjectInterface::AddBuff(id, level, sender, time)), visual states and seals.
 #include "buffs.h"
+#include "fury.h"
 #include "gsimage.h"
 #include "wrapper.h"
 #include "tasks.h"
@@ -627,6 +628,7 @@ void buffs_flush() {
       if (!a->npc) sendFullProps(a);
     }
     notifierUpdate(a);
+    fury_flush(a);
     if (a->buffSaveDirty) {
       a->buffSaveDirty = false;
       if (!a->npc && a->buffs) sendBuffSave(a);

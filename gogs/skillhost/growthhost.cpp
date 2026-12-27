@@ -1,6 +1,7 @@
 // growthhost: the player code of the original gs (progression systems, fight
 // value, vitality) in a process of its own. See ../docs/GOGS.md.
 #include "gsimage.h"
+#include <array>
 #include <dlfcn.h>
 #include <elf.h>
 #include <fcntl.h>
@@ -848,9 +849,28 @@ void emitServantSkills(Gamer& g) {
   for (const auto& kv : m1) put(kv.first, kv.second);
   // m2 (sm + 0x90, ActivePassiveLuckySkill) is omitted: passive servant stats
   // are already applied in growthhost (growExtra) and must not be double-counted.
+  // ServantManager::OnEnterWorld: a summoned servant in full equipment gives
+  // its assist skill (SERVANT_CONFIG assist_skill_id), a passive of triggers
+  // that works with the parameters of the servant (Servant::Param 1..6). gs has
+  // not worked them out for the others (CalcParams), they hold garbage there.
+  std::map<int, std::array<int, 6>> params;
+  int slots = sym<int (*)(void*)>("_ZNK14ServantManager20GetSummonLocationNumEv")(sm);
+  for (int i = 0; i < slots; i++) {
+    if (sym<bool (*)(void*, unsigned char)>("_ZNK14ServantManager11IsSlotEmptyEh")(sm, i)) continue;
+    void* servant = sym<void* (*)(void*, unsigned char)>("_ZN14ServantManager16GetSummonServantEh")(sm, i);
+    if (!servant || !sym<bool (*)(void*)>("_ZNK7Servant18IsServantEquipFullEv")(servant)) continue;
+    put(at<int>(sym<void* (*)(void*)>("_ZNK7Servant11GetTemplateEv")(servant), 0x78), 1);
+    auto& v = params[at<int>(servant, 4)];
+    for (int k = 0; k < 6; k++) v[k] = sym<int (*)(void*, int)>("_ZNK7Servant5ParamEi")(servant, k + 1);
+  }
   OutBuf o;
   o.put<uint16_t>((uint16_t)sk.size());
   for (const auto& kv : sk) o.put<uint16_t>(kv.first).put<uint8_t>(kv.second);
+  o.put<uint16_t>((uint16_t)params.size());  // u16 n, n x {i32 servant, 6 x i32}
+  for (const auto& kv : params) {
+    o.put<int32_t>(kv.first);
+    for (int v : kv.second) o.put<int32_t>(v);
+  }
   g_out.push_back({o.b, kToServantSkills});
 }
 

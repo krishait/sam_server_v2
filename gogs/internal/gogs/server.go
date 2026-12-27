@@ -82,7 +82,7 @@ type Server struct {
 
 	buffSaves     sync.Map // buff.go: role id -> last skillhost BuffMan::Save
 	skillSaves    sync.Map // learn.go: role id -> last skillhost SkillInterface::Save
-	servantSkills sync.Map // growth_role.go: role id -> []byte ({u16 n, n x {u16 id, u8 lvl}})
+	servantSkills sync.Map // growth_role.go: role id -> []byte (growServantSkills)
 	spec       *gsproto.Spec
 	world      *World
 

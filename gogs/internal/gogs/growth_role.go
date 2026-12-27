@@ -451,7 +451,7 @@ func (s *Server) growSend(p *Player, l []growPacket) {
 	}
 }
 
-// sendServantSkills sends the role's active/lucky servant skills to skillhost (op 0x2E).
+// sendServantSkills sends the role's servant skills and parameters to skillhost (op 0x2E).
 func (s *Server) sendServantSkills(p *Player) {
 	if s.combat == nil || !s.combat.link.up() || p == nil {
 		return
