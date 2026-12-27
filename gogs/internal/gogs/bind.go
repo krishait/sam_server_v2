@@ -250,6 +250,7 @@ func (s *Server) sendAround(p *Player, cmd string, m map[string]any) {
 func (s *Server) bindPut(p *Player, v Player) {
 	s.applyDiff(p, s.world.move(p, v.WorldTid, v.X, v.Y, v.Z, v.Dir), nil)
 	s.refreshNPCs(p)
+	s.combatMoved(p)
 }
 
 // ---- a shared mount ----
@@ -478,6 +479,7 @@ func (s *Server) bindFollow(p *Player, move map[string]any) {
 			m["id"] = o.RoleID
 			s.applyDiff(o, s.world.move(o, v.WorldTid, v.X, v.Y, v.Z, v.Dir), m)
 			s.refreshNPCs(o)
+			s.combatMoved(o)
 		}
 		return
 	}

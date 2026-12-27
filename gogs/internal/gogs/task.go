@@ -820,6 +820,7 @@ func (s *Server) taskTransport(p *Player, world int32, x, y, z float32, dir uint
 		s.npcs.forget(p.RoleID)
 	}
 	s.refreshNPCs(p)
+	s.combatMoved(p)
 	if old.WorldTid != world {
 		s.regionBeat()
 		s.npcFlush()

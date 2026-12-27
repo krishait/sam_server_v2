@@ -178,6 +178,7 @@ func (s *Server) cruiseStart(p *Player, pair *cruisePair) {
 func (s *Server) cruiseMove(p *Player, c *cruise, at [3]float32, dir uint8) {
 	s.applyDiff(p, s.world.move(p, c.world, at[0], at[1], at[2], dir), nil)
 	s.refreshNPCs(p)
+	s.combatMoved(p)
 }
 
 // cruiseSend names him and her: the client seats them by that.

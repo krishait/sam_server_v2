@@ -59,16 +59,17 @@ type combatActor struct {
 	deaths     int32
 	deathAt    time.Time
 	revivedAt  time.Time // social.go: no jump of the map for a while
+	castAt     time.Time // last skill he asked for (combatMoved)
 	reviveWait time.Duration
 	world      int32 // last position sent (NPCs)
 	x, y, z    float32
 	dir        uint8
-	seal       uint64             // buff.go: silent / root / idle seals
-	mode       uint64             // sneak.go: object state of sneak / float
-	shape      int32              // shape.go: skill shape (0 normal)
-	shapeType  int32              // shape.go: BODY_TRANSFORM_CONFIG transform_type
-	combatAt   time.Time          // team.go: last hit given or taken (gs combat timer)
-	cds        map[int32]skillCD  // active cooldowns from set_cooldown (PutRole)
+	seal       uint64            // buff.go: silent / root / idle seals
+	mode       uint64            // sneak.go: object state of sneak / float
+	shape      int32             // shape.go: skill shape (0 normal)
+	shapeType  int32             // shape.go: BODY_TRANSFORM_CONFIG transform_type
+	combatAt   time.Time         // team.go: last hit given or taken (gs combat timer)
+	cds        map[int32]skillCD // active cooldowns from set_cooldown (PutRole)
 }
 
 type combatSys struct {
@@ -277,6 +278,34 @@ func (c *combatSys) sendPos(id int64, world int32, x, y, z float32, dir uint8) {
 	c.link.send(0x05, (&skillW{}).i64(id).i32(world).f32(x).f32(y).f32(z).u8(dir))
 }
 
+// castWalk is how long after a cast a walking player brings the monsters he
+// comes to into skillhost: the longest skill that goes on while he walks.
+const castWalk = 15 * time.Second
+
+// combatMoved tells skillhost where a player is after every step: a skill that
+// goes on while he walks (the whirl of the warrior) hits around him, and the
+// areas and balls on the ground (subobj.cpp) feel who steps on them. A move
+// made by skillhost itself (onSkillMove) does not come here.
+func (s *Server) combatMoved(p *Player) {
+	c := s.combat
+	if c == nil || !c.link.up() {
+		return
+	}
+	c.mu.Lock()
+	a := c.actors[p.RoleID]
+	known := a != nil
+	casts := known && time.Since(a.castAt) < castWalk
+	c.mu.Unlock()
+	if !known {
+		return
+	}
+	v := s.world.snap(p)
+	c.sendPos(p.RoleID, v.WorldTid, v.X, v.Y, v.Z, v.Dir)
+	if casts {
+		s.syncNPCs(p)
+	}
+}
+
 func (c *combatSys) setTarget(role, target int64) {
 	c.mu.Lock()
 	if old, ok := c.targets[role]; ok {
@@ -389,6 +418,11 @@ func (s *Server) handleCombatCmd(p *Player, name string, f gsproto.Obj) bool {
 		v := s.world.snap(p)
 		c.sendPos(p.RoleID, v.WorldTid, v.X, v.Y, v.Z, v.Dir)
 		s.syncNPCs(p)
+		c.mu.Lock()
+		if a := c.actors[p.RoleID]; a != nil {
+			a.castAt = time.Now()
+		}
+		c.mu.Unlock()
 		skill, _ := f.Int("skill_id")
 		w := (&skillW{}).i64(p.RoleID)
 		if name == "cast_skill" {

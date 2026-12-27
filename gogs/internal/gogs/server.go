@@ -770,6 +770,7 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.applyDiff(p, d, step)
 		s.bindFollow(p, step)
 		s.refreshNPCs(p)
+		s.combatMoved(p)
 		s.gatherMoved(p) // mine.go
 	case "get_all_data":
 		s.invAllData(p, m.Data)  // inventory.go
