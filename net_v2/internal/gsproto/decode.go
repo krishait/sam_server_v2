@@ -111,19 +111,19 @@ func (r *reader) scalar(t, field string) (any, int64, error) {
 		return v, v, nil
 	case "f32":
 		f := math.Float32frombits(binary.LittleEndian.Uint32(b))
-		return roundF(float64(f)), int64(f), nil
+		return safeF(float64(f)), int64(f), nil
 	case "f64":
 		f := math.Float64frombits(binary.LittleEndian.Uint64(b))
-		return f, int64(f), nil
+		return safeF(f), int64(f), nil
 	}
 	return nil, 0, nil
 }
 
-func roundF(f float64) float64 {
+func safeF(f float64) float64 {
 	if math.IsNaN(f) || math.IsInf(f, 0) {
 		return 0
 	}
-	return math.Round(f*1e4) / 1e4
+	return f
 }
 
 func scalarSize(t string) int {

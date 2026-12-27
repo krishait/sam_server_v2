@@ -81,6 +81,71 @@ func TestPlayerMoveRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPlayerMoveFloat32Precision(t *testing.T) {
+	s := Default()
+	wantX := float32(-82.123802)
+	wantY := float32(29.534140)
+	wantZ := float32(-173.865906)
+	in := map[string]any{
+		"info": map[string]any{
+			"pos_x": wantX, "pos_y": wantY, "pos_z": wantZ,
+			"world_tid": 141, "flags": 0, "use_time": 50, "speed": 600, "face_dir": 180,
+		},
+	}
+	b, err := s.Encode(C2S, "player_move", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := s.Decode(C2S, b)
+	if m.Err != "" || m.Name != "player_move" {
+		t.Fatalf("decode: %+v", m)
+	}
+	for _, tc := range []struct {
+		name string
+		want float32
+	}{
+		{"pos_x", wantX},
+		{"pos_y", wantY},
+		{"pos_z", wantZ},
+	} {
+		v, ok := m.Fields.Get(tc.name)
+		if !ok {
+			t.Fatalf("missing %s", tc.name)
+		}
+		got := float32(v.(float64))
+		if math.Float32bits(got) != math.Float32bits(tc.want) {
+			t.Fatalf("%s: got %.9f (0x%08x), want %.9f (0x%08x)",
+				tc.name, got, math.Float32bits(got), tc.want, math.Float32bits(tc.want))
+		}
+	}
+
+	// Verify NaN and +Inf decode to 0 and marshal cleanly to JSON.
+	for _, bad := range []float32{float32(math.NaN()), float32(math.Inf(1))} {
+		b2, err := s.Encode(C2S, "player_move", map[string]any{
+			"info": map[string]any{
+				"pos_x": bad, "pos_y": bad, "pos_z": bad,
+				"world_tid": 141, "flags": 0, "use_time": 50, "speed": 0, "face_dir": 0,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m2 := s.Decode(C2S, b2)
+		if m2.Err != "" {
+			t.Fatalf("decode non-finite %v: %+v", bad, m2)
+		}
+		for _, k := range []string{"pos_x", "pos_y", "pos_z"} {
+			v, _ := m2.Fields.Get(k)
+			if f, ok := v.(float64); !ok || f != 0 {
+				t.Fatalf("non-finite %v %s: got %#v, want 0", bad, k, v)
+			}
+		}
+		if _, err := json.Marshal(m2); err != nil {
+			t.Fatalf("json.Marshal non-finite %v: %v", bad, err)
+		}
+	}
+}
+
 func TestVariableC2S(t *testing.T) {
 	s := Default()
 	b, err := s.Encode(C2S, "move_multi_item", map[string]any{

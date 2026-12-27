@@ -941,7 +941,11 @@ void ObjectInterface::SendPerformSkill(unsigned short skill, unsigned char lvl, 
   Out p;
   p.u16(42).i64(A->id.id).u16(skill).u8(lvl).u8(stage).u16(ptime).u8(byServer).u8(flag);
   p.i64(targets ? targets->id : 0);
-  if (flag & 2) p.vec(A->pos);
+  if (flag & 2) {
+    Vector3 sp = A->pos;
+    if (!A->npc && world_is_start_solid(A->world, sp)) world_snap_ground(A->world, sp);
+    p.vec(sp);
+  }
   if (flag & 4) p.u16(faceDir);
   if (flag & 8) p.u8(cycle);
   if (flag & 0x10) p.u16(charge).u16(chargeMax);
