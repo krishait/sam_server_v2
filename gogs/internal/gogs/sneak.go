@@ -4,7 +4,7 @@ package gogs
 //
 // libskill buffs call ObjectInterface::Sneak (filter Invisible, 13 buffs) and
 // ObjectInterface::SetFloat (filter SetFloat, 8 buffs). skillhost sends
-// 0x97 {i64 id, u8 kind (1 sneak, 2 float, 3 and 4: the war), u8 on}; only players do anything
+// 0x97 {i64 id, u8 kind (1 sneak, 2 float, 3 and 4: the war, 5: cure.go), u8 on}; only players do anything
 // in gs.
 //
 // Sneak (gs PlayerImpl::OI_Sneak -> ActiveImpl::SetSneakState, object state
@@ -72,7 +72,15 @@ func (s *Server) onObjMode(r *skillR) {
 	if r.bad || isNPCID(id) {
 		return
 	}
-	bits := map[uint8]uint64{1: modeSneak, 2: modeFloat, 3: modeWarFight, 4: modeWarScore}
+	if kind == 5 && on {
+		s.cureStop(id) // cure.go: one who is laid low cures nobody
+	}
+	s.setMode(id, kind, on)
+}
+
+// setMode changes one state of an actor and tells it.
+func (s *Server) setMode(id int64, kind uint8, on bool) {
+	bits := map[uint8]uint64{1: modeSneak, 2: modeFloat, 3: modeWarFight, 4: modeWarScore, 5: modeDying}
 	bit := bits[kind]
 	if bit == 0 {
 		log.Printf("gogs: skillhost mode %d for %d unknown", kind, id)
@@ -81,6 +89,10 @@ func (s *Server) onObjMode(r *skillR) {
 	c := s.combat
 	c.mu.Lock()
 	if a := c.actors[id]; a != nil {
+		if kind == 5 && on == (a.mode&bit != 0) { // cured, and then the buff ends
+			c.mu.Unlock()
+			return
+		}
 		if on {
 			a.mode |= bit
 		} else {
@@ -93,8 +105,8 @@ func (s *Server) onObjMode(r *skillR) {
 		return
 	}
 	if kind != 1 {
-		s.count(map[uint8]string{2: "combat.float", 3: "combat.war", 4: "combat.war_flag"}[kind])
-		state := map[uint8]uint8{2: 1, 3: 2, 4: 5}[kind]
+		s.count(map[uint8]string{2: "combat.float", 3: "combat.war", 4: "combat.war_flag", 5: "combat.dying"}[kind])
+		state := map[uint8]uint8{2: 1, 3: 2, 4: 5, 5: 0}[kind]
 		name, f := "player_leave_spec_state", map[string]any{"playerId": id, "state": state}
 		if on {
 			name, f["param"] = "player_enter_spec_state", int32(0)

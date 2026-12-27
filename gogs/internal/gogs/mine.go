@@ -97,6 +97,7 @@ type mineTmpl struct {
 	cooldown, protect    float32
 
 	multi, roll, noBreak bool   // is_multiple, is_need_roll, uninterruptable
+	maze                 bool   // is_chaosmaze_trans (chaosmaze.go)
 	need, excl           uint32 // buffs
 	runeStart, rune      uint32 // cast_on_gather_begin, cast_on_gather_success
 	runeLevel            uint8
@@ -156,6 +157,7 @@ func readMineTmpl(raw []byte) mineTmpl {
 		t.shareInTeam, t.maxShare = u(336) != 0, int32(u(340))
 		t.league, t.exclMap, t.inst, t.chaos = u(348) != 0, int32(u(352)), int32(u(388)), u(392)
 	}
+	t.maze = len(raw) >= 405 && raw[404] != 0
 	t.mobPack, t.minePack = int32(u(120)), int32(u(124))
 	ctrls := func(o int) mineCtrls {
 		c := mineCtrls{one: u(o) != 0}
@@ -844,6 +846,9 @@ func (s *Server) gatherDone(p *Player, g *gathering) {
 		}
 	}
 	s.chaosElement(p, t.chaos)
+	if t.maze {
+		go s.cmazePortal(p) // chaosmaze.go
+	}
 	s.battleMined(p, mo.tid)
 	s.campMined(p, mo.tid)
 	s.taskEvent(p, tevMining, (&skillW{}).u32(mo.tid).b) // task.go: OnTaskMining

@@ -87,6 +87,8 @@ type combatSys struct {
 	waits    []time.Duration // resurrect_wait_time by dead count
 	revives  []revivePrice   // the price of the revival in place by dead count
 	monsters *gamedata.Elements
+
+	cures cureSt // cure.go
 }
 
 // newCombat connects the line to skillhost; nil when skill_host is not set
@@ -358,6 +360,7 @@ func (s *Server) combatEnter(p *Player) {
 
 func (s *Server) combatLeave(roleID int64) {
 	if s.combat != nil {
+		s.cureStop(roleID) // cure.go
 		s.combat.remove(roleID)
 	}
 }
@@ -415,6 +418,7 @@ func (s *Server) handleCombatCmd(p *Player, name string, f gsproto.Obj) bool {
 			return true
 		}
 		s.gatherStop(p.RoleID, "skill") // mine.go: a new session ends the old one
+		s.cureStop(p.RoleID)            // cure.go
 		v := s.world.snap(p)
 		c.sendPos(p.RoleID, v.WorldTid, v.X, v.Y, v.Z, v.Dir)
 		s.syncNPCs(p)
@@ -444,6 +448,15 @@ func (s *Server) handleCombatCmd(p *Player, name string, f gsproto.Obj) bool {
 			w.i64(id)
 		}
 		c.link.send(0x08, w)
+		return true
+	case "offline_robot":
+		skills, _ := f.Int("skills_setting")
+		revive, _ := f.Int("auto_resurrect")
+		fatigue, _ := f.Int("auto_clear_fatigue")
+		s.robotStart(p, uint8(skills), revive != 0, fatigue != 0) // robot.go
+		return true
+	case "cure_friend_player":
+		s.handleCureCmd(p, f) // cure.go
 		return true
 	case "stop_charge":
 		if !c.link.up() {
@@ -562,6 +575,9 @@ func (s *Server) resurrect(p *Player, free bool) {
 				x, y, z = tp.X, tp.Y, tp.Z
 			}
 		}
+	}
+	if s.cmazeRevive(p, ratio, reviveType) { // chaosmaze.go
+		return
 	}
 	s.reviveAt(p, x, y, z, ratio, reviveType)
 	log.Printf("gogs: role %d revived (free %v) at %.1f %.1f %.1f", p.RoleID, free, x, y, z)
@@ -749,6 +765,19 @@ func (c *combatSys) onEvent(e skillEvent) {
 		s.onSkillMove(r)
 	case 0x9E: // exclusive.go: quest states for the event regions
 		s.onQuestStates(r)
+	case 0xA2: // robot.go: what it cast
+		if role, target, what, near := r.i64(), r.i64(), r.u8(), r.f32(); !r.bad {
+			s.robotCast(role, target, what, near)
+		}
+	case 0xA3: // robot.go: the way to a target
+		role := r.i64()
+		way := make([][3]float32, r.u8())
+		for i := range way {
+			way[i] = [3]float32{r.f32(), r.f32(), r.f32()}
+		}
+		if !r.bad {
+			s.robotWay(role, way)
+		}
 	case 0xA0: // mine.go: the buffs a mine asks for
 		if role, mine, ok := r.i64(), r.i64(), r.u8() != 0; !r.bad {
 			s.onMineBuffs(role, mine, ok)
@@ -812,6 +841,7 @@ func (s *Server) playerDie(id, killer int64) {
 	c := s.combat
 	p := s.world.Get(id)
 	war := s.inWar(id)                                 // leaguewar.go
+	s.cureStop(id)                                     // cure.go
 	inTower := s.battleFatal(id) || s.instNoRevive(id) // a tower, the maze, an arena or the chaos war: no count, no wait, the client offers no revive
 	c.mu.Lock()
 	a := c.actors[id]

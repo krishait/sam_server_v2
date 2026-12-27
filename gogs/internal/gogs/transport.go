@@ -134,6 +134,9 @@ func (s *Server) handleTransport(p *Player, f gsproto.Obj) {
 	world, _ := f.Int("target_world_tid")
 	id, _ := f.Int("transpoint_id")
 	x, y, z, ok := s.trans.target(int32(world), int32(id))
+	if s.cmazeHeld(p) { // chaosmaze.go
+		return
+	}
 	home, _ := s.homeOf(p.RoleID)                                    // home_world.go: HomePlayerImpl::LongJump
 	if s.instOfKey(s.world.snap(p).WorldTid) != nil && home == nil { // instance.go: InstancePlayerImpl::LongJump
 		ok = false

@@ -286,6 +286,7 @@ func (s *Server) npcMoveBeat() {
 	s.cruiseBeat(time.Now())       // cruise.go
 	s.bindBeat(time.Now())         // bind.go
 	s.sceneBeat()                  // commander.go
+	s.cmazeBeat(time.Now())         // chaosmaze.go
 	defer s.npcFlush()
 	for role, msgs := range s.npcs.moveTick() {
 		p := s.world.Get(role)

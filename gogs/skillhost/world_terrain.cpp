@@ -34,6 +34,7 @@ void (*DetourCtor)(void*);
 void (*DetourDtor)(void*);
 void (*DetourInitial)(void*, void*, void*, void*);
 bool (*DetourIsWalkable)(void*, const Vector3&);
+static int (*DetourStraightPath)(void*, const Vector3&, const Vector3&, void*);  // the last: DetourPath, a vector of the corners
 
 bool g_inited = false;
 bool g_hasDetourSyms = false;
@@ -196,6 +197,7 @@ bool resolveSyms() {
   *(void**)&DetourCtor = gsimage_sym("_ZN9DetourManC1Ev");
   *(void**)&DetourDtor = gsimage_sym("_ZN9DetourManD1Ev");
   *(void**)&DetourInitial = gsimage_sym("_ZN9DetourMan7InitialEP9dtNavMeshP7TerrainP13trace_manager");
+  *(void**)&DetourStraightPath = gsimage_sym("_ZN9DetourMan16FindStraightPathERK7Vector3S2_R10DetourPath");
   *(void**)&DetourIsWalkable = gsimage_sym("_ZN9DetourMan10IsWalkableERK7Vector3");
   g_hasDetourSyms = DtLoadNavMesh && DetourCtor && DetourDtor && DetourInitial && DetourIsWalkable;
   return true;
@@ -356,6 +358,20 @@ bool world_is_walkable(int worldKey, const Vector3& p) {
   WorldMap* m = world_get(worldKey);
   if (m && m->hasNav) return DetourIsWalkable(m->detour, p);
   return true;
+}
+
+std::vector<Vector3> world_walk_path(int worldKey, const Vector3& from, const Vector3& to) {
+  union Path {  // DetourPath
+    char raw[64];
+    std::vector<Vector3> v;
+    Path() { memset(raw, 0, sizeof raw); }
+    ~Path() { v.~vector(); }
+  } path;
+  if (!validCoord(from) || !validCoord(to)) return {};
+  WorldMap* m = world_get(worldKey);
+  if (!m || !m->hasNav || !DetourStraightPath) return {to};
+  if (DetourStraightPath(m->detour, from, to, &path) < 0) return {};
+  return path.v;
 }
 
 bool world_is_start_solid(int worldKey, const Vector3& pos) {

@@ -121,6 +121,11 @@ func (n *npcSystem) loadSpawners(w *npcWorld, g *gamedata.ObjGen) {
 			w.skipped["instance marker"]++
 			continue
 		}
+		if w.inst == nil && n.mazeWorlds[w.tid] && a.Gens[0].NPCType == 1 && n.tmpl(a.Gens[0].TID, false).roleInWar == roleBornPlace {
+			w.entries = append(w.entries, place{w.tid, a.Pos[0], a.Pos[1], a.Pos[2], sa.dir}) // ChaosMazeWorldImpl::RecordEntryPos
+			w.skipped["born places"]++
+			continue
+		}
 		if sa.ctrl != nil {
 			sa.ctrl.areas = append(sa.ctrl.areas, sa)
 			continue

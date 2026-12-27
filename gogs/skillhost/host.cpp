@@ -285,6 +285,15 @@ void ObjectInterface::SetFloat(bool on) {
   o.i64(A->id.id).u8(2).u8(on ? 1 : 0);
   sendFrame(0x97, o);
 }
+// gs PlayerImpl::SetDying (buffs 5 and 122 of monsters): object state
+// 0x100000000 and player_enter_spec_state / player_leave_spec_state 0
+// (0x97 {i64 id, u8 5, u8 on}); a friend cures it (cure.go).
+void ObjectInterface::SetDying(bool on) {
+  if (!actor_ours(A) || A->npc) return;
+  Out o;
+  o.i64(A->id.id).u8(5).u8(on ? 1 : 0);
+  sendFrame(0x97, o);
+}
 // The war of the guilds (pvp.cpp; gs: players only)
 void ObjectInterface::SetLeagueWarFighting(bool on) {
   if (actor_ours(A) && !A->npc) pvp_war(A, false, on);
@@ -1888,6 +1897,54 @@ static void opCast(In& in, bool instant) {
   startCast(a, d);
 }
 
+// PlayerAI::SelectSkill and TryCastSkill (robot.go): {i64 role, i64 target, u8
+// 1: he runs after it, n * u16 skill, the best first} -> 0xA2 {i64 role, i64
+// target, u8 which skill he cast (0xff none, 0xfe he is still busy), f32 how
+// near the last one, the basic attack, wants him}.
+static void opRobotCast(In& in) {
+  int64_t role = in.get<int64_t>(), target = in.get<int64_t>();
+  bool chase = in.get<uint8_t>() != 0;
+  ActiveImpl *a = findID(role), *t = findID(target);
+  if (in.bad || !a || a->npc) return;
+  Out o;
+  o.i64(role).i64(target);
+  if (a->cast.on || buffs_dizzy(a)) {
+    sendFrame(0xA2, o.u8(0xfe).f32(0));
+    return;
+  }
+  if (!t || t->dead || t->world != a->world) {
+    sendFrame(0xA2, o.u8(0xff).f32(0));
+    return;
+  }
+  ObjectInterface oi(a);
+  float dx = t->pos.x - a->pos.x, dz = t->pos.z - a->pos.z, dist = std::sqrt(dx * dx + dz * dz), near = 0;
+  int cast = 0xff;
+  for (int i = 0; in.n - in.off >= 2; i++) {
+    uint16_t skill = in.get<uint16_t>();
+    int level = skill ? a->skill.GetSkillLevel(skill) : 0;
+    if (level <= 0) continue;
+    float least = a->skill.GetSkillMinRange(skill, oi) + a->body + t->body;
+    near = least;
+    float range = chase ? least : a->skill.GetSkillRange(skill, oi) + a->body + t->body;
+    if (cast != 0xff || range < dist || !a->skill.TestCoolTime(oi, skill)) continue;
+    SKILL::Data d;
+    memset(&d, 0, sizeof d);
+    d.id = skill;
+    d.level = (short)level;
+    d.target = t->id;
+    d.pos = a->pos;
+    d.pos2 = t->pos;
+    if (UESKILL::SkillInterface::IsInstant(skill)) {
+      if (a->skill.InstantSkill(d, oi) != 0) continue;
+    } else {
+      startCast(a, d);
+      if (!a->cast.on) continue;
+    }
+    cast = i;
+  }
+  sendFrame(0xA2, o.u8((uint8_t)cast).f32(near));
+}
+
 // Once a second: ActiveImpl heartbeat HP/MP regeneration (active_prop::GenHPandMP
 // from the gs code, in or out of combat) and the changed values to gogs.
 static void heartbeat() {
@@ -2173,6 +2230,25 @@ static void handle(uint8_t op, In& in) {
              a->skill.GetCoolDownTime((uint16_t)skill, 1, oi), a->skill.GetSkillMinRange((uint16_t)skill, oi), a->skill.NpcCastRange((uint16_t)skill, oi, 1));
         sendFrame(0x9C, o);
       }
+      break;
+    }
+    case 0x2F: {  // BuffMan::ClearSpecBuff: {i64 id, u32 mask} (cure.go)
+      ActiveImpl* a = findID(in.get<int64_t>());
+      uint32_t mask = in.get<uint32_t>();
+      if (!in.bad && a) buffs_clear_spec(a, (int)mask);
+      break;
+    }
+    case 0x30: opRobotCast(in); break;
+    case 0x31: {  // the way of a robot: {i64 role, vec to} -> 0xA3 {i64 role, u8 n, n * vec corner} (robot.go)
+      ActiveImpl* a = findID(in.get<int64_t>());
+      Vector3 to = in.vec();
+      if (in.bad || !a) break;
+      std::vector<Vector3> way = world_walk_path(a->world, a->pos, to);
+      if (way.size() > 200) way.clear();
+      Out o;
+      o.i64(a->id.id).u8((uint8_t)way.size());
+      for (const Vector3& p : way) o.vec(p);
+      sendFrame(0xA3, o);
       break;
     }
     case 0x15: {  // a buff like the quest award DeliverBuff: {i64 role, u16 skill buff id, u8 1: not saved (oracle maze)}

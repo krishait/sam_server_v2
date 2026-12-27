@@ -152,6 +152,9 @@ type Server struct {
 	posMu   sync.Mutex // exclusive.go: validPos
 	posAsks map[int64]func(float32)
 	posNext int64
+	robots  robotSt // robot.go
+
+	chaosMaze chaosMazeSt // chaosmaze.go
 }
 
 // New makes a line; Start connects it.
@@ -289,6 +292,7 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		go s.ladderRegister(l) // ladder.go, platform.go
 		go s.leagueMinesUp()   // leaguemine.go
 		go s.campAskScores(l)  // camp.go
+		go s.cmazeUp(l)         // chaosmaze.go
 		s.topsAsk(l, topHourly|topDaily|topWeekly|topArena)
 		if s.cfg.RegisterWorlds {
 			for _, w := range s.cfg.Worlds {
@@ -350,6 +354,14 @@ func (s *Server) onCtrlFrame(l *link, typeID uint32, payload []byte) {
 		var m uproto.PayActivityNotify
 		if m.Decode(gnet.NewReader(payload)) == nil {
 			s.onPayActivity(&m)
+		}
+	case uproto.TypeChaosMazeEnterRe: // chaosmaze.go
+		var m uproto.ChaosMazeEnterRe
+		if m.Decode(gnet.NewReader(payload)) == nil {
+			s.count("ctrl.ChaosMazeEnter_Re")
+			if p := s.world.Get(m.Roleid); p != nil {
+				s.errMsg(p, m.Retcode)
+			}
 		}
 	case uproto.TypeCommonCommand: // tower.go
 		var m uproto.CommonCommand
@@ -438,6 +450,9 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 			}
 		}
 	}
+	if from != "instance" && s.inMaze(p.WorldTid) { // chaosmaze.go
+		from = s.cmazeLogin(p, d, m.LoginType)
+	}
 	if p.Y == 0 { // npc.go: no height given, stand on the terrain
 		if y, ok := s.npcs.groundY(p.WorldTid, p.X, p.Z); ok {
 			p.Y, from = y, from+", terrain height"
@@ -498,6 +513,7 @@ func (s *Server) leave(roleID int64) {
 	s.exchLeave(roleID)
 	s.instLeave(roleID)
 	s.mazeLeave(roleID)
+	s.robotDrop(roleID) // robot.go
 	s.growLeave(roleID)
 	s.taskLeave(roleID)
 	log.Printf("gogs: role %d left", roleID)
@@ -784,6 +800,12 @@ func (s *Server) handleC2S(m *uproto.C2SLineData) {
 		s.sendSkins(p)           // entry.go: last, the client takes it as "all data is here"
 	case "transport":
 		s.handleTransport(p, msg.Fields) // transport.go
+	case "gohome":
+		s.goHome(p) // gohome.go
+	case "chaosmaze_enter": // chaosmaze.go
+		s.cmazeEnter(p)
+	case "chaosmaze_leave":
+		s.cmazeLeave(p)
 	case "get_others_equipment":
 		s.handleGetOthersEquip(p, m.Data) // appear.go
 	case "query_player_info":

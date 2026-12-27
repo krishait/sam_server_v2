@@ -39,6 +39,7 @@ type Player struct {
 	sneak     bool      // sneak.go: the others do not see the player
 	saveAt    time.Time // autosave.go
 	gone      *atomic.Bool
+	mazeBack  *place // chaosmaze.go: where he was before the maze
 }
 
 // left: the player has gone and is saved. What still runs for him in the

@@ -353,6 +353,9 @@ func (s *Server) savePlace(p *Player) place {
 			}
 		}
 	}
+	if p.mazeBack != nil && s.inMaze(v.WorldTid) { // chaosmaze.go
+		return *p.mazeBack
+	}
 	return place{v.WorldTid, v.X, v.Y, v.Z, v.Dir}
 }
 

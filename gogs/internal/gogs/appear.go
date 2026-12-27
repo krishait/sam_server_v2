@@ -49,6 +49,9 @@ func (s *Server) addAppearState(p *Player, st map[string]any) map[string]any {
 	}
 	v |= s.sealOf(p.RoleID) // buff.go
 	v |= s.modeOf(p.RoleID) // sneak.go
+	if v&modeDying != 0 {
+		st["idDoctorPlayer"] = s.doctorOf(p.RoleID) // cure.go
+	}
 	v = addShapeState(st, v, s.shapeOf(p.RoleID))
 	v |= s.teamBits(p.RoleID) // team.go
 	v = s.addFlightState(st, v, p.RoleID)

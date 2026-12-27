@@ -154,6 +154,7 @@ class SkillInterface {
   int CastRune(uint16_t, unsigned char, int, ObjectInterface);
   int GetCoolDownTime(uint16_t, unsigned char, ObjectInterface);
   float GetSkillMinRange(uint16_t, ObjectInterface);
+  bool TestCoolTime(ObjectInterface&, int);
   int AddSkillBuff(ObjectInterface, unsigned short, bool, int);
   int DelSkillBuff(ObjectInterface, unsigned short);
   bool HasBuff(unsigned short, ObjectInterface);
@@ -208,6 +209,7 @@ class ObjectInterface {
   void SendTriggerSubobject(long subobjId, unsigned short performId, unsigned short performTimeMs, const Vector3& pos, long targetId);
   void TriggerRemoteCtrlSubObject(const AttackMSG& atkMsg, const XID& target, const Vector3& pos);
   void SetFloat(bool on);
+  void SetDying(bool on);
   void ModifyLeagueWarScore(int);
   void SetLeagueWarFighting(bool);
   void SetLeagueWarScoring(bool);

@@ -785,7 +785,8 @@ void beat(void* imp) {
 //   12 {i32 param, i64 guild, u8 rank, u8 guild level}: LeagueSync of ctrl
 //     (PlayerImpl::UpdateLeagueInfo)
 //   13 {i32 result}: the answer of ctrl to gain_league_skill_item
-//   15 {}: the skills of the player by button (portrait)
+//   15 {}: the skills of the player by button (portrait); {u8 1}: only those
+//      of the row he chose (robot.go)
 //   16 {i32 rank, u8 won, i32 seconds left, i32 best rank}: the reward of the
 //      ranked arena (PlayerPVPLadder::AcceptChallengeAward)
 //   17 {}: a try of it used, 18 {}: may the player go there (0 or the error),
@@ -853,7 +854,7 @@ void emitServantSkills(Gamer& g) {
   g_out.push_back({o.b, kToServantSkills});
 }
 
-void portrait(Gamer& g) {
+void portrait(Gamer& g, bool own) {
   int branch = at<uint8_t>(g.imp, kPropOff + 2), prof = at<uint8_t>(g.imp, kPropOff + 1);
   if (branch < 1 || branch > 2) branch = 1;
   if (prof < 1 || prof > 6) prof = 1;
@@ -870,7 +871,7 @@ void portrait(Gamer& g) {
     std::vector<int> l;
     for (int row : {b, 0}) {
       for (int i = 0; i < 5 && set[k * 30 + row * 5 + i + 3] > 0; i++) l.push_back(set[k * 30 + row * 5 + i + 3]);
-      if (!b) break;
+      if (!b || own) break;
     }
     button(level(set[k * 30 + b * 5 + 3]), l);
   }
@@ -886,7 +887,7 @@ int32_t runCall(Gamer& g, In in) {
   uint8_t which = in.get<uint8_t>();
   void* pk = (char*)g.imp + kPKOff;
   if (which == 15) {
-    portrait(g);
+    portrait(g, in.e > in.p && in.get<uint8_t>() == 1);
     return 0;
   }
   if (which >= 16 && which <= 19) {

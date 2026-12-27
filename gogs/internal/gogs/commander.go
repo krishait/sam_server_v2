@@ -108,7 +108,7 @@ func (s *Server) sceneBeat() {
 	defer n.mu.Unlock()
 	for tid, roles := range players {
 		w := n.worlds[tid]
-		if w == nil || w.inst == nil {
+		if w == nil {
 			continue
 		}
 		ids := n.ext.sceneVars[w.mapTid()]

@@ -122,6 +122,7 @@ type npcWorld struct {
 	mines    []*spawnMine                // mine.go: the mine areas
 	index    int                         // last NPC index given out
 	names    map[int32]int64             // mobscript.go: RegisterNameID -> NPC
+	entries  []place                    // chaosmaze.go: the born places
 	regions  []*regionState              // region.go
 	alone    map[int32]*gamedata.NPCArea // exclusive.go: the areas for one player, by id
 	spots    map[int32]*gamedata.NPCArea // more places of an area (NPCArea.Attach)
@@ -188,6 +189,7 @@ func (w *npcWorld) mobHP(hp int32) int32 {
 
 // npcSystem holds the map data and the NPCs of the loaded worlds.
 type npcSystem struct {
+	mazeWorlds map[int32]bool // chaosmaze.go
 	mu        sync.Mutex
 	radius    float32
 	root           string           // map folders (gs.conf [WorldConfig] root_path)
@@ -257,7 +259,7 @@ func loadNPCSystem(cfg Config) (*npcSystem, error) {
 	}
 	n := &npcSystem{radius: cfg.ViewRadius, root: root, paths: map[int32]string{}, terrainMirrors: map[int32]int32{},
 		objName: conf.Get("WorldConfig", "object_gen_data"), hmName: "heightmap.bytes",
-		disabled: map[int32]bool{}, tmpls: map[uint32]npcTmpl{}, worlds: map[int32]*npcWorld{}, insts: map[int32]*npcInstWorld{},
+		mazeWorlds: map[int32]bool{}, disabled: map[int32]bool{}, tmpls: map[uint32]npcTmpl{}, worlds: map[int32]*npcWorld{}, insts: map[int32]*npcInstWorld{},
 		seen: map[int64]map[int64]bool{}, rnd: rand.New(rand.NewSource(rand.Int63()))}
 	if n.radius <= 0 {
 		n.radius = 60
@@ -277,6 +279,9 @@ func loadNPCSystem(cfg Config) (*npcSystem, error) {
 			}
 			if p != "" {
 				n.paths[tid] = p
+			}
+			if conf.Int(sec, "type", 0) == worldTypeMaze {
+				n.mazeWorlds[tid] = true
 			}
 			if tm > 0 {
 				n.terrainMirrors[tid] = tm
