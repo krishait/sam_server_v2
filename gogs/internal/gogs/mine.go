@@ -41,6 +41,11 @@ package gogs
 //     so does going further than gather_end_range.
 //   - mines of guilds: leaguemine.go.
 //
+//   - The template of an area may be a MINE_PACK_CONFIG instead of a mine
+//     (SpawnerManager::LoadMine -> MinePackageSpawner): every mine of it is
+//     drawn from the pack (generate_mine_from_package), and drawn again when
+//     it comes back. The ore and the wounded heroes of the purgatory are such.
+//
 // Not done: tools (id_equipment_required, eliminate_tool: not in the data),
 // drops shared in a team (is_share_in_team), battle and camp mines (their maps
 // are not hosted here), aggros (not in the data).
@@ -178,6 +183,7 @@ func readMineTmpl(raw []byte) mineTmpl {
 // mineObj is the mine part of a matter.
 type mineObj struct {
 	tid     uint32
+	pack    uint32     // MINE_PACK_CONFIG it was drawn from
 	area    *spawnMine // nil: made by a monster or another mine
 	offset  float32
 	refresh time.Duration
@@ -332,35 +338,112 @@ func (s *Server) fillMines(world int32, a *spawnMine) int {
 	n := 0
 	for _, m := range a.a.Mines {
 		tid := uint32(m.Num) // gamedata.Mine.Num is the template id
+		refresh := time.Duration(m.Refresh) * time.Second
 		t := s.mineTmpl(tid)
 		if !t.ok {
+			if s.minePack(tid) == nil {
+				log.Printf("gogs: world %d: mine %d unknown", world, tid)
+				s.count("mine.unknown")
+				continue
+			}
+			for k := uint32(0); k < max(m.Unk, 1); k++ {
+				if s.spawnPackMine(world, a, tid, m.F, refresh) {
+					n++
+				}
+			}
 			continue
 		}
-		refresh := time.Duration(m.Refresh) * time.Second
 		if refresh == 0 {
 			refresh = time.Duration(t.refresh) * time.Second
 		}
 		for k := uint32(0); k < max(m.Unk, 1); k++ { // Unk is the number
-			s.spawnMine(world, a, tid, m.F, refresh, t)
+			s.spawnMine(world, a, tid, 0, m.F, refresh, t)
 			n++
 		}
 	}
 	return n
 }
 
-// respawnMine brings a gathered mine back while its area is on.
-func (s *Server) respawnMine(m *matter) {
+// minePack is the MINE_PACK_CONFIG with this id (nil: there is none).
+func (s *Server) minePack(id uint32) []byte {
+	if id == 0 || s.npcs == nil || s.npcs.elems == nil {
+		return nil
+	}
+	r, err := s.npcs.elems.GetByName("MINE_PACK_CONFIG", id)
+	if err != nil || len(r.Raw) < 76 {
+		return nil
+	}
+	return r.Raw
+}
+
+// pickMine is itemdataman::generate_mine_from_package: active_rate, then one
+// of the eight mines by its rate; 0 = none this time.
+func pickMine(pack []byte, rnd func() float32) uint32 {
+	f := func(o int) float32 { return math.Float32frombits(le32(pack, o)) }
+	if rnd() > f(8) {
+		return 0
+	}
+	var last uint32
+	x := rnd()
+	for i := 0; i < 8; i++ {
+		rate := f(16 + 8*i)
+		if rate <= 0 {
+			continue
+		}
+		last = le32(pack, 12+8*i)
+		if x -= rate; x < 0 {
+			break
+		}
+	}
+	return last // also when the rates give a little less than 1
+}
+
+// spawnPackMine draws a mine from a pack. When there is none this time, the
+// pack is asked again after the refresh time.
+func (s *Server) spawnPackMine(world int32, a *spawnMine, pack uint32, offset float32, refresh time.Duration) bool {
+	tid := pickMine(s.minePack(pack), rand.Float32)
+	t := s.mineTmpl(tid)
+	if !t.ok {
+		if tid != 0 {
+			log.Printf("gogs: world %d: mine %d of pack %d unknown", world, tid, pack)
+			s.count("mine.unknown")
+		} else if a.a.AutoRevive != 0 {
+			time.AfterFunc(max(refresh, mineRefreshMin), func() {
+				if s.mineAreaFilled(a) {
+					s.spawnPackMine(world, a, pack, offset, refresh)
+				}
+			})
+		}
+		return false
+	}
+	if refresh == 0 {
+		refresh = time.Duration(t.refresh) * time.Second
+	}
+	s.spawnMine(world, a, tid, pack, offset, refresh, t)
+	return true
+}
+
+func (s *Server) mineAreaFilled(a *spawnMine) bool {
 	st := s.mineSt()
 	st.mu.Lock()
-	on := st.filled[m.mine.area]
-	st.mu.Unlock()
-	if on {
-		s.spawnMine(m.world, m.mine.area, m.mine.tid, m.mine.offset, m.mine.refresh, m.mine.t)
+	defer st.mu.Unlock()
+	return st.filled[a]
+}
+
+// respawnMine brings a gathered mine back while its area is on.
+func (s *Server) respawnMine(m *matter) {
+	mo := m.mine
+	switch {
+	case !s.mineAreaFilled(mo.area):
+	case mo.pack != 0:
+		s.spawnPackMine(m.world, mo.area, mo.pack, mo.offset, mo.refresh)
+	default:
+		s.spawnMine(m.world, mo.area, mo.tid, 0, mo.offset, mo.refresh, mo.t)
 	}
 }
 
 // spawnMine is MineSpawner::CreateMine: a random place of the area box.
-func (s *Server) spawnMine(world int32, a *spawnMine, tid uint32, offset float32, refresh time.Duration, t mineTmpl) {
+func (s *Server) spawnMine(world int32, a *spawnMine, tid, pack uint32, offset float32, refresh time.Duration, t mineTmpl) {
 	f := func(k int) float32 { return math.Float32frombits(uint32(a.a.Raw[k])) }
 	rnd := func(c, e float32) float32 {
 		if e <= 0 {
@@ -376,7 +459,7 @@ func (s *Server) spawnMine(world int32, a *spawnMine, tid uint32, offset float32
 		}
 	}
 	s.addMine(&matter{world: world, x: x, y: y, z: z, dir: dirByte([3]float32{f(4), f(5), f(6)}),
-		mine: &mineObj{tid: tid, area: a, offset: offset, refresh: refresh, t: t, born: time.Now()}})
+		mine: &mineObj{tid: tid, pack: pack, area: a, offset: offset, refresh: refresh, t: t, born: time.Now()}})
 }
 
 // mineDeeds is MineMatterImpl::OnMined: what a gathered mine sets off.

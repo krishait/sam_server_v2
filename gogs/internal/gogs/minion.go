@@ -197,22 +197,8 @@ func (n *npcSystem) createMines(w *npcWorld, src minionSrc, pack int32) {
 		return
 	}
 	num, exist, rng := int32(le32(r.Raw, 12)), int32(le32(r.Raw, 16)), math.Float32frombits(le32(r.Raw, 20))
-	f := func(o int) float32 { return math.Float32frombits(le32(mp.Raw, o)) }
 	for ; num > 0; num-- {
-		if n.rnd.Float32() > f(8) { // active_rate
-			continue
-		}
-		var tid uint32
-		x := n.rnd.Float32()
-		for i := 0; i < 8; i++ {
-			if x -= f(16 + 8*i); x < 0 {
-				tid = le32(mp.Raw, 12+8*i)
-				break
-			}
-		}
-		if tid == 0 {
-			tid = le32(mp.Raw, 12)
-		}
+		tid := pickMine(mp.Raw, n.rnd.Float32)
 		if tid == 0 {
 			continue
 		}
