@@ -444,7 +444,16 @@ void ObjectInterface::SkillMove(const Vector3& pos, char type, short ms, unsigne
   if (!actor_ours(A) || A->dead) return;
   clearQueued(A, 2);
   Vector3 to = pos;
-  if (type != 0x7f) world_snap_ground(A->world, to);
+  if (type != 0x7f) {
+    world_snap_ground(A->world, to);
+    if (world_is_start_solid(A->world, to)) {
+      world_get_valid_pos(A->world, to, false);
+      if (world_is_start_solid(A->world, to)) to = A->pos;
+    }
+  } else if (world_is_start_solid(A->world, to)) {
+    world_snap_ground(A->world, to);
+    if (world_is_start_solid(A->world, to)) to = A->pos;
+  }
   skillMoved(A, to, ms, type, height);
 }
 // PlayerImpl / NPCImpl::KnockBack: dist metres along from - pos (own

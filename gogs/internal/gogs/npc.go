@@ -190,8 +190,9 @@ func (w *npcWorld) mobHP(hp int32) int32 {
 type npcSystem struct {
 	mu        sync.Mutex
 	radius    float32
-	root      string           // map folders (gs.conf [WorldConfig] root_path)
-	paths     map[int32]string // world tid -> folder name
+	root           string           // map folders (gs.conf [WorldConfig] root_path)
+	paths          map[int32]string // world tid -> folder name
+	terrainMirrors map[int32]int32  // world tid -> terrain_mirror tid (heightmap.bytes)
 	objName   string
 	hmName    string
 	elems     *gamedata.Elements
@@ -254,7 +255,7 @@ func loadNPCSystem(cfg Config) (*npcSystem, error) {
 	if cfg.GSDataRoot != "" {
 		root, dataPath = cfg.GSDataRoot, cfg.GSDataRoot
 	}
-	n := &npcSystem{radius: cfg.ViewRadius, root: root, paths: map[int32]string{},
+	n := &npcSystem{radius: cfg.ViewRadius, root: root, paths: map[int32]string{}, terrainMirrors: map[int32]int32{},
 		objName: conf.Get("WorldConfig", "object_gen_data"), hmName: "heightmap.bytes",
 		disabled: map[int32]bool{}, tmpls: map[uint32]npcTmpl{}, worlds: map[int32]*npcWorld{}, insts: map[int32]*npcInstWorld{},
 		seen: map[int64]map[int64]bool{}, rnd: rand.New(rand.NewSource(rand.Int63()))}
@@ -269,12 +270,16 @@ func loadNPCSystem(cfg Config) (*npcSystem, error) {
 			continue
 		}
 		p := conf.Get(sec, "path")
+		tm := int32(conf.Int(sec, "terrain_mirror", 0))
 		for _, tid := range confWorlds(conf, sec) {
 			if conf.Get(sec, "tid2") != "" { // WorldTemplate::Register
 				p = fmt.Sprintf("c%d/", tid-100)
 			}
 			if p != "" {
 				n.paths[tid] = p
+			}
+			if tm > 0 {
+				n.terrainMirrors[tid] = tm
 			}
 		}
 	}
@@ -396,7 +401,18 @@ func (n *npcSystem) world(tid int32) *npcWorld {
 		return w
 	}
 	dir := filepath.Join(n.root, p)
-	if h, err := gamedata.LoadHeightmap(filepath.Join(dir, n.hmName)); err == nil {
+	hmDir := dir
+	for cur, hop := mapTid, 0; hop < 4; hop++ {
+		mt := n.terrainMirrors[cur]
+		if mt <= 0 || mt == cur {
+			break
+		}
+		cur = mt
+		if mp, ok := n.paths[cur]; ok {
+			hmDir = filepath.Join(n.root, mp)
+		}
+	}
+	if h, err := gamedata.LoadHeightmap(filepath.Join(hmDir, n.hmName)); err == nil {
 		w.terrain = h
 	} else if !os.IsNotExist(err) {
 		log.Printf("gogs: world %d heightmap: %v", tid, err)

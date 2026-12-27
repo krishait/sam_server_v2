@@ -172,3 +172,65 @@ func TestNPCInfoListEncodes(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNPCTerrainMirror(t *testing.T) {
+	dir := t.TempDir()
+	dataRoot := filepath.Join(dir, "config")
+	j3Dir := filepath.Join(dataRoot, "j3")
+	c41Dir := filepath.Join(dataRoot, "c41")
+	if err := os.MkdirAll(j3Dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(c41Dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Minimal 1x1 heightmap (2x2 verts) at height 42.0 in j3.
+	hm := make([]byte, 24+4*4)
+	hm[0] = 1                                       // version
+	hm[4], hm[8] = 1, 1                             // rows, cols
+	hm[12], hm[13], hm[14], hm[15] = 0, 0, 0x80, 0x3f // grid = 1.0f
+	hm[16], hm[17], hm[18], hm[19] = 0, 0, 0x80, 0x3f // inv/step = 1.0f
+	hm[20] = 4                                      // count = 4
+	for i := 0; i < 4; i++ {
+		o := 24 + 4*i
+		hm[o], hm[o+1], hm[o+2], hm[o+3] = 0, 0, 0x28, 0x42 // 42.0f
+	}
+	if err := os.WriteFile(filepath.Join(j3Dir, "heightmap.bytes"), hm, 0644); err != nil {
+		t.Fatal(err)
+	}
+	// Copy valid data_base.bytes? Instead construct npcSystem directly via loadNPCSystem if GAMEDATA_BASE exists.
+	base := os.Getenv("GAMEDATA_BASE")
+	if base == "" {
+		t.Skip("GAMEDATA_BASE not set")
+	}
+	baseBytes, err := os.ReadFile(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataRoot, "data_base.bytes"), baseBytes, 0644); err != nil {
+		t.Fatal(err)
+	}
+	conf := "[WorldConfig]\nroot_path = ./config/\nobject_gen_data = objgen.bytes\n[Data]\npath = ./config/\nbase_data = data_base.bytes\n[World_03]\ntid = 3\npath = j3/\n[World_141]\ntid = 141\npath = c41/\nterrain_mirror = 3\n"
+	confPath := filepath.Join(dir, "gs.conf")
+	if err := os.WriteFile(confPath, []byte(conf), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	cfg.GSConf, cfg.GSDataRoot = confPath, dataRoot
+	n, err := loadNPCSystem(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := n.terrainMirrors[141]; got != 3 {
+		t.Fatalf("terrainMirrors[141] = %d, want 3", got)
+	}
+	n.mu.Lock()
+	w := n.world(141)
+	n.mu.Unlock()
+	if w.terrain == nil {
+		t.Fatal("expected mirrored heightmap from j3/ to be loaded for world 141")
+	}
+	if y, ok := w.terrain.HeightAt(0, 0); !ok || y != 42.0 {
+		t.Fatalf("HeightAt(0, 0) = (%v, %v), want (42, true)", y, ok)
+	}
+}

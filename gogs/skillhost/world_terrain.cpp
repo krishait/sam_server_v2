@@ -40,8 +40,10 @@ bool g_hasDetourSyms = false;
 std::string g_collisionFile = "convexdata.bytes";
 std::string g_navmeshFile = "navmesh.bytes";
 std::map<int, std::string> g_worldDirs;  // mapTid -> dir without trailing '/'
-std::map<int, int> g_worldKeyToTid;      // instance worldKey -> mapTid
-std::map<int, int> g_worldKeyToType;     // instance worldKey -> instance type (DYNAMIC_INSTANCE_CONFIG)
+std::map<int, int> g_terrainMirror;       // mapTid -> terrain_mirror tid (heightmap + navmesh)
+std::map<int, int> g_convexMirror;        // mapTid -> convex_mirror tid (convexdata)
+std::map<int, int> g_worldKeyToTid;       // instance worldKey -> mapTid
+std::map<int, int> g_worldKeyToType;      // instance worldKey -> instance type (DYNAMIC_INSTANCE_CONFIG)
 std::map<int, int> g_worldKeyToDifficulty;  // instance worldKey -> difficulty
 
 struct WorldMap {
@@ -89,6 +91,22 @@ bool validCoord(const Vector3& p) {
          std::fabs(p.x) <= 1e5f && std::fabs(p.y) <= 1e5f && std::fabs(p.z) <= 1e5f;
 }
 
+// gs Terrain::GetHeightAt returns ~1.2345679e8f when (x, z) is outside the heightmap.
+bool validHeight(float h) {
+  return std::isfinite(h) && std::fabs(h) < 1e5f;
+}
+
+std::string resolveMirrorDir(int tid, const std::map<int, int>& mirrors, const std::string& fallback) {
+  int cur = tid;
+  for (int hop = 0; hop < 4; hop++) {
+    auto it = mirrors.find(cur);
+    if (it == mirrors.end() || it->second <= 0 || it->second == cur) break;
+    cur = it->second;
+  }
+  auto d = g_worldDirs.find(cur);
+  return d == g_worldDirs.end() ? fallback : d->second;
+}
+
 bool parseGsConf(const std::string& gsDir) {
   std::string confPath = joinPath(gsDir, "gs.conf");
   std::ifstream f(confPath);
@@ -103,6 +121,7 @@ bool parseGsConf(const std::string& gsDir) {
 
   struct PendingWorld {
     int tid = 0, tid2 = 0;
+    int terrainMirror = 0, convexMirror = 0;
     std::string path;
   };
   std::map<std::string, PendingWorld> worlds;
@@ -127,6 +146,8 @@ bool parseGsConf(const std::string& gsDir) {
       if (k == "tid") worlds[sec].tid = atoi(v.c_str());
       else if (k == "tid2") worlds[sec].tid2 = atoi(v.c_str());
       else if (k == "path") worlds[sec].path = v;
+      else if (k == "terrain_mirror") worlds[sec].terrainMirror = atoi(v.c_str());
+      else if (k == "convex_mirror") worlds[sec].convexMirror = atoi(v.c_str());
     }
   }
 
@@ -134,12 +155,19 @@ bool parseGsConf(const std::string& gsDir) {
   g_navmeshFile = navmeshName;
   std::string absRoot = joinPath(gsDir, rootPath);
   g_worldDirs.clear();
+  g_terrainMirror.clear();
+  g_convexMirror.clear();
   for (const auto& kv : worlds) {
     if (kv.second.tid > 0 && kv.second.tid2 > 0) {  // WorldTemplate::Register: tid..tid2, folders c<tid-100>
-      for (int t = kv.second.tid; t <= kv.second.tid2; t++)
+      for (int t = kv.second.tid; t <= kv.second.tid2; t++) {
         g_worldDirs[t] = joinPath(absRoot, "c" + std::to_string(t - 100));
+        if (kv.second.terrainMirror > 0) g_terrainMirror[t] = kv.second.terrainMirror;
+        if (kv.second.convexMirror > 0) g_convexMirror[t] = kv.second.convexMirror;
+      }
     } else if (kv.second.tid > 0 && !kv.second.path.empty()) {
       g_worldDirs[kv.second.tid] = stripTrailingSlash(joinPath(absRoot, kv.second.path));
+      if (kv.second.terrainMirror > 0) g_terrainMirror[kv.second.tid] = kv.second.terrainMirror;
+      if (kv.second.convexMirror > 0) g_convexMirror[kv.second.tid] = kv.second.convexMirror;
     }
   }
   return !g_worldDirs.empty();
@@ -197,11 +225,16 @@ WorldMap* world_get(int worldKey) {
   memset(m->trace, 0, sizeof m->trace);
   memset(m->detour, 0, sizeof m->detour);
 
+  // Follow gs.conf terrain_mirror (heightmap + navmesh, gs WorldTemplate::LoadTerrain)
+  // and convex_mirror (convexdata, gs WorldTemplate::LoadTraceMan).
+  std::string terrDir = resolveMirrorDir(tid, g_terrainMirror, m->dir);
+  std::string convDir = resolveMirrorDir(tid, g_convexMirror, m->dir);
+
   // Terrain (heightmap.bytes)
   TerrainCtor(m->terrain);
   unsigned char cfg[512];
   memset(cfg, 0, sizeof cfg);
-  strncpy((char*)(cfg + 0x14), m->dir.c_str(), 255);
+  strncpy((char*)(cfg + 0x14), terrDir.c_str(), 255);
   TerrainInit(m->terrain, cfg);
   void* heightPtr = nullptr;
   memcpy(&heightPtr, m->terrain, sizeof heightPtr);
@@ -209,7 +242,7 @@ WorldMap* world_get(int worldKey) {
 
   // Collision (convexdata.bytes)
   TraceCtor(m->trace);
-  std::string convexPath = joinPath(m->dir, g_collisionFile);
+  std::string convexPath = joinPath(convDir, g_collisionFile);
   if (access(convexPath.c_str(), R_OK) == 0) {
     TraceLoadConvex(m->trace, convexPath.c_str());
     m->hasTrace = TraceValid(m->trace);
@@ -217,7 +250,7 @@ WorldMap* world_get(int worldKey) {
 
   // NavMesh (navmesh.bytes)
   if (g_hasDetourSyms) {
-    std::string navPath = joinPath(m->dir, g_navmeshFile);
+    std::string navPath = joinPath(terrDir, g_navmeshFile);
     if (access(navPath.c_str(), R_OK) == 0) {
       void* nav = DtLoadNavMesh(navPath.c_str());
       if (nav) {
@@ -229,8 +262,14 @@ WorldMap* world_get(int worldKey) {
   }
 
   g_maps[tid] = m;
-  fprintf(stderr, "skillhost: world %d (%s): terrain=%d trace=%d nav=%d\n",
-          tid, m->dir.c_str(), m->hasTerrain ? 1 : 0, m->hasTrace ? 1 : 0, m->hasNav ? 1 : 0);
+  if (terrDir != m->dir || convDir != m->dir) {
+    fprintf(stderr, "skillhost: world %d (%s, terr=%s, conv=%s): terrain=%d trace=%d nav=%d\n",
+            tid, m->dir.c_str(), terrDir.c_str(), convDir.c_str(),
+            m->hasTerrain ? 1 : 0, m->hasTrace ? 1 : 0, m->hasNav ? 1 : 0);
+  } else {
+    fprintf(stderr, "skillhost: world %d (%s): terrain=%d trace=%d nav=%d\n",
+            tid, m->dir.c_str(), m->hasTerrain ? 1 : 0, m->hasTrace ? 1 : 0, m->hasNav ? 1 : 0);
+  }
   return m;
 }
 
@@ -305,7 +344,10 @@ void world_clear_maps() {
 float world_terrain_height(int worldKey, const Vector3& p) {
   if (!validCoord(p)) return p.y;
   WorldMap* m = world_get(worldKey);
-  if (m && m->hasTerrain) return TerrainGetHeightAt(m->terrain, p.x, p.z);
+  if (m && m->hasTerrain) {
+    float h = TerrainGetHeightAt(m->terrain, p.x, p.z);
+    if (validHeight(h)) return h;
+  }
   return p.y;
 }
 
@@ -316,6 +358,27 @@ bool world_is_walkable(int worldKey, const Vector3& p) {
   return true;
 }
 
+bool world_is_start_solid(int worldKey, const Vector3& pos) {
+  if (!validCoord(pos)) return false;
+  WorldMap* m = world_get(worldKey);
+  if (!m) return false;
+  if (m->hasTerrain) {
+    float ht = TerrainGetHeightAt(m->terrain, pos.x, pos.z);
+    if (validHeight(ht) && ht > pos.y + 0.0001f) return true;
+  }
+  if (m->hasTrace) {
+    static const Vector3 ext{0.2f, 0.9f, 0.2f};
+    bool ss = false;
+    float frac = 0.f;
+    TraceAABB(m->trace, pos, {0.f, -0.08f, 0.f}, ext, ss, frac);
+    if (ss) return true;
+    ss = false;
+    TraceAABB(m->trace, pos, {0.f, 0.5f, 0.f}, ext, ss, frac);
+    if (ss) return true;
+  }
+  return false;
+}
+
 bool world_get_valid_pos(int worldKey, Vector3& pos, bool large) {
   if (!validCoord(pos)) return false;
   WorldMap* m = world_get(worldKey);
@@ -323,30 +386,33 @@ bool world_get_valid_pos(int worldKey, Vector3& pos, bool large) {
 
   float up = large ? 50.0f : 1.0f;
   float down = large ? 50.5f : 1.5f;
-  float hTerrain = m->hasTerrain ? TerrainGetHeightAt(m->terrain, pos.x, pos.z) : pos.y;
+  float hTerrain = m->hasTerrain ? TerrainGetHeightAt(m->terrain, pos.x, pos.z) : 0.f;
+  bool haveH = m->hasTerrain && validHeight(hTerrain);
   bool snappedAbove = false;
-  if (m->hasTrace && (!m->hasTerrain || pos.y > hTerrain + 0.5f)) {
+  if (m->hasTrace && (!haveH || pos.y > hTerrain + 0.5f)) {
     float floorY = pos.y;
     bool startSolid = false;
     if (traceFloor(m, pos, 1.0f, 3.0f, floorY, startSolid)) {
       if (startSolid) return false;
-      if (!m->hasTerrain || floorY >= hTerrain) {
+      if (!haveH || floorY >= hTerrain) {
         pos.y = floorY;
         snappedAbove = true;
       }
     }
   }
   if (!snappedAbove) {
-    if (m->hasTerrain) pos.y = hTerrain;
+    if (haveH) pos.y = hTerrain + 0.05f;
     if (m->hasTrace) {
       float floorY = pos.y;
       bool startSolid = false;
       if (traceFloor(m, pos, up, down, floorY, startSolid)) {
         if (startSolid) return false;
-        if (!m->hasTerrain || floorY >= pos.y) pos.y = floorY;
+        if (!haveH || floorY >= pos.y) pos.y = floorY;
       }
     }
   }
+  if (haveH && pos.y < hTerrain + 0.001f) pos.y = hTerrain + 0.05f;
+  if (world_is_start_solid(worldKey, pos)) return false;
   if (m->hasNav) return DetourIsWalkable(m->detour, pos);
   return true;
 }
@@ -356,23 +422,26 @@ void world_snap_ground(int worldKey, Vector3& pos) {
   WorldMap* m = world_get(worldKey);
   if (!m) return;
 
-  float hTerrain = m->hasTerrain ? TerrainGetHeightAt(m->terrain, pos.x, pos.z) : -1e9f;
+  float hTerrain = m->hasTerrain ? TerrainGetHeightAt(m->terrain, pos.x, pos.z) : 0.f;
+  bool haveH = m->hasTerrain && validHeight(hTerrain);
   if (m->hasTrace) {
     float floorY = pos.y;
     bool startSolid = false;
-    if (traceFloor(m, pos, 1.0f, 1.5f, floorY, startSolid)) {
-      if (!startSolid && (!m->hasTerrain || floorY >= hTerrain - 0.05f)) {
-        pos.y = m->hasTerrain && hTerrain > floorY ? hTerrain : floorY;
-        return;
-      }
-      if (startSolid && traceFloor(m, pos, 2.0f, 2.5f, floorY, startSolid) && !startSolid) {
-        pos.y = m->hasTerrain && hTerrain > floorY ? hTerrain : floorY;
-        return;
-      }
+    if (traceFloor(m, pos, 1.0f, 1.5f, floorY, startSolid) && !startSolid &&
+        (!haveH || floorY >= hTerrain - 0.05f)) {
+      pos.y = (haveH && hTerrain > floorY) ? (hTerrain + 0.05f) : floorY;
+      return;
+    }
+    floorY = pos.y;
+    startSolid = false;
+    if (traceFloor(m, pos, 2.0f, 3.5f, floorY, startSolid) && !startSolid &&
+        (!haveH || floorY >= hTerrain - 0.05f)) {
+      pos.y = (haveH && hTerrain > floorY) ? (hTerrain + 0.05f) : floorY;
+      return;
     }
   }
-  if (m->hasTerrain && pos.y < hTerrain) {
-    pos.y = hTerrain;
+  if (haveH && pos.y < hTerrain + 0.001f) {
+    pos.y = hTerrain + 0.05f;
   }
 }
 
@@ -401,7 +470,8 @@ bool world_get_move_pos(int worldKey, const Vector3& startPos, const Vector3& ta
 
   static const Vector3 ext{0.2f, 0.9f, 0.2f};
   Vector3 cur = startPos;
-  Vector3 lastGood = startPos;
+  std::vector<Vector3> good;
+  good.reserve((size_t)steps);
   int i = 0;
   for (; i < steps; ++i) {
     Vector3 delta{dir.x * step, dir.y * step, dir.z * step};
@@ -409,17 +479,19 @@ bool world_get_move_pos(int worldKey, const Vector3& startPos, const Vector3& ta
     if (m->hasTerrain) {
       float hNext = TerrainGetHeightAt(m->terrain, next.x, next.z);
       float hCur = TerrainGetHeightAt(m->terrain, cur.x, cur.z);
-      float dx = next.x - cur.x;
-      float dy = hNext - hCur;
-      float dz = next.z - cur.z;
-      float hlen2 = dx * dx + dz * dz;
-      float tlen = std::sqrt(hlen2 + dy * dy);
-      bool onTerrain = !m->hasTrace || cur.y <= hCur + 0.5f;
-      if (onTerrain && dy > 0.f && tlen > 1e-6f && hlen2 > 0.f && (std::sqrt(hlen2) / tlen) < 0.707f) break;
-      if (next.y < hNext) {
-        if (hNext > next.y + 0.6f * step) break;
-        delta.y += hNext - next.y;
-        next.y = hNext;
+      if (validHeight(hNext) && validHeight(hCur)) {
+        float dx = next.x - cur.x;
+        float dy = hNext - hCur;
+        float dz = next.z - cur.z;
+        float hlen2 = dx * dx + dz * dz;
+        float tlen = std::sqrt(hlen2 + dy * dy);
+        bool onTerrain = !m->hasTrace || cur.y <= hCur + 0.5f;
+        if (onTerrain && dy > 0.f && tlen > 1e-6f && hlen2 > 0.f && (std::sqrt(hlen2) / tlen) < 0.707f) break;
+        if (next.y < hNext) {
+          if (hNext > next.y + 0.6f * step) break;
+          delta.y += hNext - next.y;
+          next.y = hNext;
+        }
       }
     }
     if (m->hasTrace) {
@@ -439,14 +511,32 @@ bool world_get_move_pos(int worldKey, const Vector3& startPos, const Vector3& ta
         }
       }
     }
-    lastGood = cur;
+    good.push_back(cur);
     cur = next;
   }
-  if (i <= 1) return false;
+  if (i <= 1 || good.empty()) return false;
 
-  out = lastGood;
-
-  // Final ground snap so Unity's SetPos(toPos) never embeds the player in terrain or convex floors.
-  world_snap_ground(worldKey, out);
-  return true;
+  // Match gs PlayerImpl::GetKnockBackPos (0x4864b1..0x486504): validate the
+  // landing spot against StartSolid and DetourMan walkability, stepping back
+  // along good positions if the furthest step lands inside geometry.
+  for (size_t k = good.size(); k-- > 0;) {
+    Vector3 cand = good[k];
+    float h = m->hasTerrain ? TerrainGetHeightAt(m->terrain, cand.x, cand.z) : 0.f;
+    bool haveH = m->hasTerrain && validHeight(h);
+    if (!haveH || cand.y > h + 0.2f) {
+      Vector3 v = cand;
+      if (!world_get_valid_pos(worldKey, v, true)) {
+        v = cand;
+        world_snap_ground(worldKey, v);
+      }
+      cand = v;
+    } else {
+      world_snap_ground(worldKey, cand);
+    }
+    if (!world_is_start_solid(worldKey, cand) && (!m->hasNav || DetourIsWalkable(m->detour, cand))) {
+      out = cand;
+      return true;
+    }
+  }
+  return false;
 }
