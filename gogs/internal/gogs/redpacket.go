@@ -158,7 +158,7 @@ func (s *Server) sendRedPacket(p *Player, typ uint32, amount, num int32, props b
 var growProtos = map[uint32]string{
 	uproto.TypeUseGiftCard: "gift card", uproto.TypeBindSpreadCode: "code of a friend", uproto.TypePlayerBindPartner: "partner",
 	uproto.TypePlayerBindPartnerRe: "partner refused", uproto.TypeLeagueChat: "guild chat", uproto.TypeGGetCampInfo: "what the camps have",
-	uproto.TypeSystemSendMail: "system mail",
+	uproto.TypeSystemSendMail: "system mail", uproto.TypeChatBroadCast: "a message for everybody",
 }
 
 func (s *Server) growToCtrlProto(b []byte) {

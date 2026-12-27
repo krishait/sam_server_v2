@@ -169,6 +169,13 @@ func TestArenaCross(t *testing.T) {
 	}
 	waitFor(t, "the counted win", func() bool { return arenaRec(cross.detailOf(p[0]).ArenaData)[2] == 1 })
 
+	// the client would lie on the ground at home without it
+	for end := time.Now().Add(40 * time.Second); bots[1].got("player_revival") == 0 && time.Now().Before(end); {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if n := bots[1].got("player_revival"); n != 1 {
+		t.Errorf("the dead one stood up %d times", n)
+	}
 	for _, x := range bots { // sent home by the arena
 		x.follow(gateHome, 2)
 	}

@@ -822,7 +822,9 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 		if s.couples != nil {
 			go s.couples.HandleSendCoupleModify(p, payload)
 		}
-	case uproto.TypeWorldChat, uproto.TypeChatBroadCast,
+	case uproto.TypeChatBroadCast:
+		s.handleLineChatBroadCast(payload) // mail_chat.go
+	case uproto.TypeWorldChat,
 		uproto.TypeBroadcastProtocol, uproto.TypeMultiSendProtocol,
 		uproto.TypeChatMultiCast, uproto.TypeChatSingleCast,
 		uproto.TypeSyncLeagueName:
@@ -1156,17 +1158,8 @@ func (s *Server) handleCentralCommonFrame(src string, p *PeerConn, typeID uint32
 	case uproto.TypePlayerEnterCampRe:
 		s.camp.HandlePlayerEnterCampRe(payload)
 	case uproto.TypeChatBroadCast:
-		if s.cfg.CentralCS && s.centralHub != nil {
-			cid := s.centralHub.ClusterIDForPeer(p)
-			s.centralHub.mu.RLock()
-			for ocid, info := range s.centralHub.byCluster {
-				if ocid != cid && info.Peer != nil {
-					_ = info.Peer.SendFrame(typeID, payload)
-				}
-			}
-			s.centralHub.mu.RUnlock()
-		}
-		s.gates.BroadcastFrame(typeID, payload)
+		s.relayChatToClusters(p, payload) // mail_chat.go
+		s.handleCrossChatBroadCast(payload)
 	default:
 		s.recordUnknown(src, typeID, len(payload))
 	}

@@ -2,6 +2,7 @@ package gogs
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"sort"
 	"sync"
@@ -879,7 +880,7 @@ func (s *Server) dispatchDamageAward(awardID int32, dmg map[int64]int64) {
 		if tier == nil {
 			continue
 		}
-		m := sysMail{role: e.role, tid: mailTid}
+		m := sysMail{role: e.role, tid: mailTid, title: fmt.Sprintf("%d,%d", e.dmg, rank)} // {0} damage, {1} place
 		for _, pair := range tier.items {
 			tid, cnt := pair[0], pair[1]
 			if cnt <= 0 {

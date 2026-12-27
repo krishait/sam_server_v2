@@ -65,13 +65,14 @@ type spawnArea struct {
 // spawnMine is a mine area of a world.
 type spawnMine struct {
 	a    *gamedata.MineArea
+	wall *gamedata.DynObj // walls.go: a dynamic object instead of mines (a is nil)
 	ctrl *spawnCtrl
 	on   bool
 }
 
 // loadSpawners fills a new world: everything that is on at the start.
 // Caller holds n.mu.
-func (n *npcSystem) loadSpawners(w *npcWorld, g *gamedata.ObjGen) {
+func (n *npcSystem) loadSpawners(w *npcWorld, g *gamedata.ObjGen, walls []gamedata.DynObj) {
 	w.ctrls = map[int32]*spawnCtrl{}
 	w.alone, w.spots = map[int32]*gamedata.NPCArea{}, map[int32]*gamedata.NPCArea{}
 	byID := map[int32]*spawnCtrl{}
@@ -94,6 +95,17 @@ func (n *npcSystem) loadSpawners(w *npcWorld, g *gamedata.ObjGen) {
 			m.ctrl.mines = append(m.ctrl.mines, m)
 		} else {
 			m.on = true
+		}
+		w.mines = append(w.mines, m)
+	}
+	for i := range walls { // walls.go
+		m := &spawnMine{wall: &walls[i], on: walls[i].CtrlID == 0}
+		if !m.on {
+			if m.ctrl = byID[m.wall.CtrlID]; m.ctrl == nil {
+				w.skipped["walls: no controller"]++
+				continue
+			}
+			m.ctrl.mines = append(m.ctrl.mines, m)
 		}
 		w.mines = append(w.mines, m)
 	}

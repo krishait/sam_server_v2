@@ -165,6 +165,7 @@ struct TaskInterface {
   int GetRegionReputation(ReputationType, int, ReputationIncrementalType);
   void DeliverRegionReputation(ReputationType, int, int, bool, int64_t);
   void SetRegionReputation(ReputationType, int, int, bool, int64_t);
+  unsigned GetAdventureLevel() const;
   unsigned GetFightValue();
   int GetFaction() const;
   bool HasBuff(unsigned);
@@ -846,6 +847,13 @@ int TaskInterface::GetRegionReputation(ReputationType t, int id, ReputationIncre
     return 0;
   }
   return c->repuOK && id >= 0 && id <= 63 ? PR_get(c->repu, id) : 0;
+}
+// gs PlayerImpl::GetAdventureLevel: the rank of the hero is reputation 62. The
+// treasure map (quest 386) draws its next point among those of this rank and
+// below; with no point to draw from it is always the first one.
+unsigned TaskInterface::GetAdventureLevel() const {
+  TaskCtx* c = CTX;
+  return c->repuOK ? PR_get(c->repu, 62) : 0;
 }
 void TaskInterface::DeliverRegionReputation(ReputationType t, int id, int v, bool notify, int64_t target) {
   TaskCtx* c = CTX;

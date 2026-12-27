@@ -1150,12 +1150,10 @@ func (g *GateServer) handleClientPublicChat(sess *ClientSession, payload []byte)
 			return
 		}
 		fallthrough
-	case 2, 3, 4, 6, 9:
+	default: // the line knows what each channel is for and who may use it
 		if lineID != 0 {
 			g.line.DispatchProto(lineID, uproto.TypePublicChat, &m)
 		}
-	default:
-		_ = g.ctrl.SendProto(uproto.TypePublicChat, &m)
 	}
 }
 

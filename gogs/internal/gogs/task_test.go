@@ -73,6 +73,7 @@ func TestTaskActions(t *testing.T) {
 	}
 	wantInts(t, "player_drop_item", m, map[string]int64{"where": 0, "index": 3, "count": 3, "tid": 500, "drop_type": 2, "drop_param": 7})
 	var v roleData
+	s.cfg.SaveTasks = false
 	s.taskSave(p, &v)
 	if v.DataMask&0x02 != 0 {
 		t.Fatal("saved without save_tasks")

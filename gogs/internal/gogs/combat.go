@@ -66,6 +66,7 @@ type combatActor struct {
 	dir        uint8
 	seal       uint64            // buff.go: silent / root / idle seals
 	mode       uint64            // sneak.go: object state of sneak / float
+	cart       int32             // cart.go: what follows him (FOLLOWING_CONFIG id)
 	shape      int32             // shape.go: skill shape (0 normal)
 	shapeType  int32             // shape.go: BODY_TRANSFORM_CONFIG transform_type
 	combatAt   time.Time         // team.go: last hit given or taken (gs combat timer)
@@ -777,6 +778,10 @@ func (c *combatSys) onEvent(e skillEvent) {
 		}
 		if !r.bad {
 			s.robotWay(role, way)
+		}
+	case 0xA4: // cart.go: a cart that follows; mount.go: off the mount by a fight
+		if id, kind, v := r.i64(), r.u8(), r.i32(); !r.bad {
+			s.onFollow(id, kind, v)
 		}
 	case 0xA0: // mine.go: the buffs a mine asks for
 		if role, mine, ok := r.i64(), r.i64(), r.u8() != 0; !r.bad {

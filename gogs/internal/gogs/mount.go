@@ -376,7 +376,7 @@ func (s *Server) sendMounting(p *Player, id, lvl int32) {
 }
 
 // mountOff gets the player off its mount (gs BuffMan::RemoveBuff of the
-// MountBuff, id 3), as a transformation from skills does.
+// MountBuff, id 3), as a transformation from skills and a fight do.
 func (s *Server) mountOff(p *Player) {
 	m := s.mountOf(p)
 	s.mounts.mu.Lock()
@@ -387,7 +387,7 @@ func (s *Server) mountOff(p *Player) {
 		if s.bindOf(p.RoleID).typ == bindOwner {
 			s.bindLeave(p)
 		}
-		s.count("mount.off_by_shape")
+		s.count("mount.off")
 		s.sendMounting(p, 0, 0)
 	}
 }

@@ -166,6 +166,8 @@ func TestHomeThenCross(t *testing.T) {
 	seedCrossTestPlayer(t, home.st, []byte("crs"), role, "Cross", 2)
 	loginTestPlayer(t, home, []byte("crs"), role, uint32(role), nil, nil)
 	homeRegister(t, home, role, 301)
+	// another event he waits for: gone after the first one took him
+	home.ctrl.platform.battle.add(role, battleRegKey{PlatformTypeBattle, 7250})
 	time.Sleep(300 * time.Millisecond)
 	if n := cross.ctrl.platform.QueueCount(); n != 0 {
 		t.Fatalf("%d in the central queue too early", n)
@@ -180,5 +182,28 @@ func TestHomeThenCross(t *testing.T) {
 	var cs uproto.PlayerChangeCS
 	if fr := waitCrossProto(t, home.line, uproto.TypePlayerChangeCS); decodeProto(fr.payload, &cs) != nil || cs.Roleid != role || cs.Flag != 1 {
 		t.Fatalf("change cs %+v", cs)
+	}
+	if !home.ctrl.platform.battle.has(role, PlatformTypeBattle, 7250) {
+		t.Fatal("out of the other queue before he went")
+	}
+	cross.ctrl.platform.mu.Lock()
+	cross.ctrl.platform.creg.init()
+	k := crossRegKey{PlatformType: PlatformTypeBattle, TID: 7250, PoolID: 1}
+	mem := uproto.PlatformMemberInfo{Roleid: role}
+	cross.ctrl.platform.creg.queues[k] = append(cross.ctrl.platform.creg.queues[k], &crossRegTeam{cluster: 2, key: k, members: []uproto.PlatformMemberInfo{mem}})
+	cross.ctrl.platform.creg.roles[role] = k
+	cross.ctrl.platform.mu.Unlock()
+	_ = home.line.pc.SendProto(uproto.TypePlayerChangeCSRe, &uproto.PlayerChangeCSRe{Roleid: role, Flag: 1, PlatformType: cs.PlatformType})
+	for i := 0; ; i++ {
+		cross.ctrl.platform.mu.Lock()
+		n := len(cross.ctrl.platform.creg.queues[k])
+		cross.ctrl.platform.mu.Unlock()
+		if n == 0 && !home.ctrl.platform.battle.has(role, PlatformTypeBattle, 7250) {
+			break
+		}
+		if i > 300 {
+			t.Fatal("still waits for the other event")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

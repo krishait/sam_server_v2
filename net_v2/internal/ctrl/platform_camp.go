@@ -1540,6 +1540,15 @@ func (m *PlatformManager) HandleRegisterInfo(p *PeerConn, body []byte) {
 	})
 }
 
+// clearEnroll is ClearPlayerAllInstanceEnroll: who goes into an instance, or to
+// the central server for one, leaves every other queue. The client empties its
+// own list at that moment and the player could not register again.
+func (m *PlatformManager) clearEnroll(roleID int64) {
+	if !m.srv.cfg.CentralCS {
+		m.OnPlayerLogout(roleID, nil)
+	}
+}
+
 func (m *PlatformManager) OnPlayerLogout(roleID int64, _ []byte) {
 	m.battleOnLogout(roleID) // platform_battle.go
 	m.srv.bloodRemoveRole(roleID) // blood_platform.go

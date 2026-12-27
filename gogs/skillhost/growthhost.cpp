@@ -469,7 +469,7 @@ bool initGs() {
   hook("_ZN3Log3LogEiPKcz", (void*)onLog);
   // nothing leaves this process: GMSV (net, ctrl) and the database calls of GDB
   auto passed = [](const std::string& n) {  // these go to ctrl through onProtocol
-    for (const char* f : {"SendUseGiftCardRequest", "SendBindSpreaderRequest", "SendBindPartner", "SendBindError"})
+    for (const char* f : {"SendUseGiftCardRequest", "SendBindSpreaderRequest", "SendBindPartner", "SendBindError", "BroadChatMsg"})
       if (n.find(f) != std::string::npos) return true;
     return false;
   };
@@ -708,7 +708,7 @@ struct Gamer {
 //   u8 1 and {i32 activity, i32 mask, i64 money, i32 bind cash, u16 n, n x {i32
 //   item, i32 count, i32 bag}} when the database has to give a top-up award
 
-enum { kDead = 1, kCombat = 2, kAwards = 4, kEntryPackets = 8, kWantProps = 16, kLive = 32, kKeep = 64, kFirst = 128, kTops = 256, kMapOwners = 512 };
+enum { kDead = 1, kCombat = 2, kAwards = 4, kEntryPackets = 8, kWantProps = 16, kLive = 32, kKeep = 64, kFirst = 128, kTops = 256, kMapOwners = 512, kName = 1024 };
 const int kToPortrait = 12;       // Packet::to
 const int kToServantSkills = 14;  // Packet::to: u16 count, count x {u16 id, u8 lvl} (gogs growth_role.go)
 const int kChallengeAward = 241;  // S2C pvpladder_challenge_award
@@ -1124,6 +1124,8 @@ void run(uint32_t seq, In in, OutBuf& o) {
       g_mapOwners[mapTid] = in.get<int64_t>();
     }
   }
+  size_t nameLen = flags & kName ? in.get<uint8_t>() : 0;
+  const unsigned char* name = in.raw(nameLen);
   uint32_t n = in.get<uint32_t>();
   const unsigned char* role = in.raw(n);
   uint16_t steps = in.get<uint16_t>();
@@ -1147,6 +1149,8 @@ void run(uint32_t seq, In in, OutBuf& o) {
     if (!(flags & kFirst)) at<int>(g->imp, kLastUpdateOff) = (int)time(nullptr) + 60;
     g->enter();
   }
+  // the messages for everybody name the player
+  if (nameLen) sym<void (*)(void*, const void*, size_t)>("_ZN10PlayerImpl13SetPlayerNameEPKvm")(g->imp, name, nameLen);
   g_collect = false;
   auto before = g->save();
   g_collect = true;

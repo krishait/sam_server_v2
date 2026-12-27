@@ -10,7 +10,8 @@ package gogs
 //     seconds, u32 number, f32 height offset} (gamedata.Mine names them TID,
 //     Num, Refresh, Unk, F: here res type, tid, refresh, number, offset).
 //     MineSpawner::CreateMine puts number mines of a type at random places of
-//     the area box (on the terrain + the offset) if the area's controller is
+//     the area box (BoxPosGen: at the height of the area, not under the
+//     terrain, + the offset, also for a point) if the area's controller is
 //     on (the same rules as NPC areas, npc.go).
 //   - A mine is a matter (MERGE_ID<Matter>): matter_info {id, tid, pos, dir,
 //     rad, scale 1, position type 1, state 0}.
@@ -337,6 +338,10 @@ func (s *Server) fillMines(world int32, a *spawnMine) int {
 	}
 	st.filled[a] = true
 	st.mu.Unlock()
+	if a.wall != nil {
+		s.addWall(world, a)
+		return 0
+	}
 	n := 0
 	for _, m := range a.a.Mines {
 		tid := uint32(m.Num) // gamedata.Mine.Num is the template id
@@ -455,11 +460,10 @@ func (s *Server) spawnMine(world int32, a *spawnMine, tid, pack uint32, offset f
 	}
 	ex, ez := f(7), f(8)
 	x, y, z := rnd(f(1), ex), f(2), rnd(f(3), ez)
-	if ex > 0 || ez > 0 {
-		if h, ok := s.npcs.groundY(world, x, z); ok {
-			y = h + offset
-		}
+	if h, ok := s.npcs.groundY(world, x, z); ok {
+		y = max(y, h)
 	}
+	y += offset
 	s.addMine(&matter{world: world, x: x, y: y, z: z, dir: dirByte([3]float32{f(4), f(5), f(6)}),
 		mine: &mineObj{tid: tid, pack: pack, area: a, offset: offset, refresh: refresh, t: t, born: time.Now()}})
 }
@@ -529,7 +533,11 @@ func (s *Server) addMine(m *matter) {
 	s.leagueMineNew(m) // leaguemine.go
 	pkt := newPkt(s2cMatterEnter)
 	matterInfo(pkt, m)
-	for _, p := range s.playersNear(m.world, m.x, m.z) {
+	near := s.playersNear(m.world, m.x, m.z)
+	if m.mine.seenFar() { // walls.go
+		near = s.world.playersIn(m.world)
+	}
+	for _, p := range near {
 		st.mu.Lock()
 		m.seen[p.RoleID] = true
 		if st.seen[p.RoleID] == nil {
@@ -586,7 +594,7 @@ func (s *Server) gather(p *Player, mid int64, task, task2 uint32) {
 	st := s.rewardSt()
 	st.mu.Lock()
 	m := st.matters[mid]
-	if m == nil || m.mine == nil || m.gone {
+	if m == nil || m.mine == nil || m.gone || m.mine.wall() != nil {
 		st.mu.Unlock()
 		s.count("mine.no_mine")
 		return

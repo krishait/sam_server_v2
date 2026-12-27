@@ -1113,6 +1113,7 @@ func (inst *instWorld) readyClose() {
 
 // instKickout is InstancePlayerImpl::KickoutInstance.
 func (s *Server) instKickout(p *Player, inst *instWorld, reason int32) {
+	s.instRaise(p)
 	s.invSend(p, newPkt(s2cInstLeaveTime).i32(0).i32(reason))
 	if s.ctrl != nil {
 		m := &uproto.InstanceLeave{Roleid: p.RoleID, LineID: s.cfg.LineID, InstanceID: inst.id}
@@ -1120,6 +1121,22 @@ func (s *Server) instKickout(p *Player, inst *instWorld, reason int32) {
 		_ = s.ctrl.send(uproto.TypeInstanceLeave, m)
 	}
 	s.count("instance.leave")
+}
+
+// instRaise brings a dead player back to life before he leaves the copy. The
+// client keeps its own hero through the way out: he would come to the world
+// alive, but still lie there, and only player_revival makes him stand up.
+func (s *Server) instRaise(p *Player) {
+	if s.combat == nil || !s.isDead(p) {
+		return
+	}
+	ratio := s.combat.freeHP
+	if s.battleFatal(p.RoleID) || s.battleDecided(p.RoleID) {
+		ratio = 1
+	}
+	v := s.world.snap(p)
+	s.reviveAt(p, v.X, v.Y, v.Z, ratio, 1)
+	s.count("instance.raised")
 }
 
 // leaveInstance: C2S leave_instance (InstancePlayerImpl::PlayerLeaveInstance).
@@ -1166,6 +1183,7 @@ func (s *Server) instLeaveTo(p *Player, inst *instWorld, world int32, x, y, z fl
 		}
 	}
 	st.mu.Unlock()
+	s.instRaise(p)
 	log.Printf("gogs: role %d quest teleport leaving instance %d -> world %d (%.1f, %.1f, %.1f)", p.RoleID, inst.id, world, x, y, z)
 	s.count("task.transport")
 	if s.ctrl != nil {

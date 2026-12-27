@@ -338,6 +338,10 @@ func (s *Server) addMatter(m *matter) {
 
 // matterInfo is S2C::INFO::matter_info.
 func matterInfo(w *pktW, m *matter) {
+	if o := m.mine.wall(); o != nil { // walls.go
+		w.i64(m.id).u32(o.TID).f32bits(m.x).f32bits(m.y).f32bits(m.z).u8(m.dir).u8(0).f32bits(o.Scale).u8(uint8(b2i(!o.OnGround))).u16(matterStateWall)
+		return
+	}
 	if m.mine != nil { // mine.go: state 0, nothing after it
 		w.i64(m.id).u32(m.mine.tid).f32bits(m.x).f32bits(m.y).f32bits(m.z).u8(m.dir).u8(0).f32bits(1).u8(1).u16(0)
 		return
@@ -528,7 +532,7 @@ func (s *Server) refreshMatters(p *Player) {
 	seen := st.seen[p.RoleID]
 	for _, m := range st.matters {
 		dx, dz := m.x-v.X, m.z-v.Z
-		in := m.world == v.WorldTid && dx*dx+dz*dz <= r2
+		in := m.world == v.WorldTid && (dx*dx+dz*dz <= r2 || m.mine.seenFar())
 		switch {
 		case in && !seen[m.id]:
 			if seen == nil {

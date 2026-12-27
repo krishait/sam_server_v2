@@ -294,6 +294,29 @@ void ObjectInterface::SetDying(bool on) {
   o.i64(A->id.id).u8(5).u8(on ? 1 : 0);
   sendFrame(0x97, o);
 }
+// gs PlayerImpl::SetDart (buffs 377, 380, 381 of the Purgatory scouting and
+// 667, 873, 877): a cart follows the player, -1 = no more
+// (0xA4 {i64 id, u8 1, i32 FOLLOWING_CONFIG id}, cart.go).
+void ObjectInterface::SetDart(int id) {
+  if (!actor_ours(A) || A->npc) return;
+  Out o;
+  o.i64(A->id.id).u8(1).i32(id);
+  sendFrame(0xA4, o);
+}
+// gs MountBuff::TranslateSendAttack / BeAttacked: a player who attacks somebody
+// else or is attacked gets off his mount (MOUNT_CONFIG is_attacking_rideoff /
+// is_attacked_rideoff, 1 for every mount). Once a second is enough: nobody gets
+// on a mount in a fight. 0xA4 {i64 id, u8 2, i32 0}, mount.go.
+static void rideOff(ActiveImpl* a) {
+  if (!actor_ours(a) || a->npc || a->subobj || a->rideOffAt > g_now) return;
+  a->rideOffAt = g_now + 1000;
+  Out o;
+  o.i64(a->id.id).u8(2).i32(0);
+  sendFrame(0xA4, o);
+}
+static void rideOffAttack(ActiveImpl* a, const XID& target, const AttackMSG& m) {
+  if (target.id != a->id.id && !((m.bitflag >> 5) & 1)) rideOff(a);
+}
 // The war of the guilds (pvp.cpp; gs: players only)
 void ObjectInterface::SetLeagueWarFighting(bool on) {
   if (actor_ours(A) && !A->npc) pvp_war(A, false, on);
@@ -733,6 +756,7 @@ static void enchantTo(ActiveImpl* att, ActiveImpl* t, AttackMSG& m, int delay) {
 void ObjectInterface::Enchant(const XID& target, AttackMSG& m, int delay) {
   LOGV("skillhost: %lld Enchant -> %lld skill %u delay %d\n", (long long)A->id.id, (long long)target.id, m.skill_id, delay);
   buffs_translate_send(A, target, m);  // BuffMan::EF_TranslateSendAttack
+  rideOffAttack(A, target, m);
   enchantTo(A, find(target), m, delay);
 }
 
@@ -753,6 +777,7 @@ void ObjectInterface::TeamEnchant(AttackMSG& m, float range, bool excludeSelf, b
   ActiveImpl* att = A;
   if (att->npc || !att->team) return;
   buffs_translate_send(att, XID(), m);  // PlayerImpl::TranslateAttack(XID(-1))
+  rideOffAttack(att, XID(), m);
   float r2 = range * range;
   std::vector<ActiveImpl*> to;
   for (auto& kv : g_actors) {
@@ -811,6 +836,7 @@ static void applyRegion(const PendingRegion& r) {
 
 static void dispatchRegion(ActiveImpl* att, PendingRegion& r, AttackMSG& m, int delay) {
   buffs_translate_send(att, XID(), m);
+  rideOffAttack(att, XID(), m);
   r.attID = att->id.id;
   r.world = att->world;
   r.attPos = att->pos;
@@ -910,6 +936,7 @@ int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool 
   markCombat(t, realAtt);
   if (g_pkFlag && !t->npc) pvp_hit(playerOf(find(realAtt)), t, true);
   buffs_be_attacked(t, realAtt, m.ainfo, dmg, crit, m.attacker_mode, flags);  // BuffMan::EF_BeAttacked
+  rideOff(t);
   if (dmg > 0) {
     Out p;
     p.u16(45).i64(att.id).i64(t->id.id).i32(dmg).u16(m.skill_id).u8(m.skill_level).i32(flags).u8(m.attack_stage);

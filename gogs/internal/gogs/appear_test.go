@@ -210,3 +210,25 @@ func TestGetOthersEquipAndQueryPlayerInfo(t *testing.T) {
 		t.Fatalf("player_info_list[0].skinId = %d, want 2001", v)
 	}
 }
+
+// TestSpiritAppears: the active spirit and the soul weapon are in the object
+// info; without them the client takes the spirit off at every entry of a world.
+func TestSpiritAppears(t *testing.T) {
+	s := New(DefaultConfig())
+	p := &Player{RoleID: 1, WorldTid: 2, visible: map[int64]bool{}, info: &roleData{}}
+	s.world.add(p)
+	// ServantManager::Save: version, no servants, 1 lucky slot, no slot used, no shapes, the active one
+	p.info.Detail.ServantData = []byte{4, 0, 0, 1, 0, 0, 0x39, 0x30, 0, 0}
+	p.info.Detail.HorcruxData = []byte{1, 0, 0, 0, 7, 0, 0, 0, 0, 0}
+	st := s.otherState(p)
+	if v := st["state"].(uint64); v&stateServant == 0 || v&stateHorcrux == 0 {
+		t.Fatalf("state %x", v)
+	}
+	if st["servantId"] != uint32(12345) || st["horcruxId"] != uint32(7) {
+		t.Fatalf("spirit %v, soul weapon %v", st["servantId"], st["horcruxId"])
+	}
+	p.info.Detail.ServantData = []byte{4, 0, 0, 1, 0, 0, 0xff, 0xff, 0xff, 0xff}
+	if v := s.otherState(p)["state"].(uint64); v&stateServant != 0 {
+		t.Fatal("a spirit without one")
+	}
+}

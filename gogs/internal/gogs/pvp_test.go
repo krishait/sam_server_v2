@@ -114,11 +114,16 @@ func TestPvP(t *testing.T) {
 	k.mu.Lock()
 	k.log = nil
 	k.mu.Unlock()
+	riding := func(p *Player) bool { id, _ := s.riding(p); return id != 0 }
+	for _, p := range []*Player{a, b} {
+		s.mountOf(p).id = 28001
+	}
 	for i := 0; hit(a, b) == 0; i++ {
 		if i == 6 {
 			t.Fatal("no hit in the PK mode")
 		}
 	}
+	waitFor(t, "a fight takes both off their mounts", func() bool { return !riding(a) && !riding(b) })
 	waitFor(t, "invader mark", func() bool { return s.pkBits(a) == stateInvader|statePvpCombat })
 	if st := s.playerInfo(a)["infoState"].(map[string]any)["state"].(uint64); st&stateInvader == 0 {
 		t.Fatalf("state for others %#x", st)

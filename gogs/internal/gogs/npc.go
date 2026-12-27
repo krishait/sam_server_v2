@@ -31,8 +31,8 @@ import (
 // controllers off by cid. Positions (BaseSpawner::SetRegion): the area box
 // is pos +- ext/2; type 0 (TerrainPosGen) takes a random x/z in it and the
 // terrain height plus the generator's fOffsetTrn, type 1 (BoxPosGen) a
-// random point of the box. NPC ids: MERGE_ID<NPC>(MKOBJID(world, index,
-// serial)) = 0x01 << 56 | world << 40 | serial << 24 | index.
+// random point of the box, not under the terrain, plus fOffsetTrn. NPC ids:
+// MERGE_ID<NPC>(MKOBJID(world, index, serial)) = 0x01 << 56 | world << 40 | serial << 24 | index.
 //
 // What the client gets (S2C::INFO::npc_info): id, tid (NPC::tid), tid
 // (vis_tid, the same at spawn), position, seed (object crc), dir
@@ -432,7 +432,7 @@ func (n *npcSystem) world(tid int32) *npcWorld {
 	}
 	n.loadPaths(w, filepath.Join(dir, "bezier.bytes"))   // npc_path.go
 	n.loadRegions(w, filepath.Join(dir, "region.bytes")) // region.go
-	n.loadSpawners(w, g)                                 // spawner.go
+	n.loadSpawners(w, g, n.loadWalls(dir))               // spawner.go
 	delete(n.changed, tid)
 	var skipped []string
 	for k, v := range w.skipped {
@@ -469,7 +469,11 @@ func (n *npcSystem) genPos(w *npcWorld, a *gamedata.NPCArea, offset float32) (x,
 	}
 	x, y, z = rnd(a.Pos[0], a.Ext[0]), a.Pos[1], rnd(a.Pos[2], a.Ext[2])
 	if a.Type == 1 { // BoxPosGen
-		return x, rnd(a.Pos[1], a.Ext[1]), z, false
+		y = rnd(a.Pos[1], a.Ext[1])
+		if h, ok := w.terrain.HeightAt(x, z); ok {
+			y = max(y, h)
+		}
+		return x, y + offset, z, false
 	}
 	if a.Ext[0] <= 0 && a.Ext[2] <= 0 {
 		return // a point: the designer's height

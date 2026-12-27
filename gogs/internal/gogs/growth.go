@@ -36,6 +36,7 @@ const (
 	growFirst     = 128 // the player comes to the line: exp for the time away
 	growTops      = 256 // with what the top lists give (top_title.go)
 	growMapOwners = 512 // with league map owners for PlayerWipeoutInstance
+	growName      = 1024 // with the name, for the messages to everybody
 	growServantSkills = 14 // growPacket.to: {u16 n, n x {u16 id, u8 lvl}}
 	growReply     = 3 * time.Second
 	growStart   = 60 * time.Second // loading the game data
@@ -59,6 +60,7 @@ type growReq struct {
 	flags     uint32
 	tops      []byte // growTop
 	mapOwners []byte // encodeMapOwners
+	name      []byte // UTF-16LE
 	steps     []growStep
 	what  string // for the log
 }
@@ -272,7 +274,14 @@ func (r *growReq) encode() []byte {
 	if len(r.mapOwners) > 0 {
 		fl |= growMapOwners
 	}
+	name := r.name[:min(len(r.name), 255)]
+	if len(name) > 0 {
+		fl |= growName
+	}
 	w.i64(r.role.Id).i32(r.world).f32(r.x).f32(r.y).f32(r.z).u32(fl).raw(r.tops).raw(r.mapOwners)
+	if len(name) > 0 {
+		w.u8(uint8(len(name))).raw(name)
+	}
 	role := gnet.NewWriter(8192)
 	r.role.Encode(role)
 	w.u32(uint32(len(role.Bytes()))).raw(role.Bytes()).u16(uint16(len(r.steps)))

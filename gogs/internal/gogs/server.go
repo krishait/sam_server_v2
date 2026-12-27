@@ -67,13 +67,13 @@ type Config struct {
 	GrowthHost     string `yaml:"growth_host"`      // growth.go: the growthhost program (empty = the file beside gogs, "off" = none)
 	InstancesViaGS bool   `yaml:"instances_via_gs"` // instance.go: let the C++ gs lines host instances (default: gogs hosts them)
 	LogAddr        string `yaml:"log_addr"`         // cash.go: logd host:port for the cash records ("" = off)
-	SaveTasks      bool   `yaml:"save_tasks"`       // task.go: write the quest data back (PutRole mask 0x02); off: quests are forgotten at logout
+	SaveTasks      bool   `yaml:"save_tasks"`       // task.go: write the quest data back (PutRole mask 0x02), on unless the file says false; off: quests, also the ones done on the cross server, are forgotten at logout
 }
 
 // DefaultConfig is line 6 with the server 2 versions left to the config file.
 func DefaultConfig() Config {
 	return Config{LineID: 6, LineName: "Go6", PlayerLimit: 50, DefaultWorld: 1, ViewRadius: 60, RPCTimeout: 10 * time.Second,
-		LogAddr: "127.0.0.1:11000"}
+		LogAddr: "127.0.0.1:11000", SaveTasks: true}
 }
 
 // Server is one Go gs line.
@@ -137,6 +137,7 @@ type Server struct {
 	gsext      gsextState    // gsext.go
 	animus     animusState   // animus.go
 	duel       duelConf      // duel.go
+	chat       chatConf      // chat.go
 	social     socialConf    // social.go
 	redPacket  redPacketConf // redpacket.go
 	league     leagueState   // league.go
@@ -617,6 +618,9 @@ func (s *Server) onGateFrame(l *link, typeID uint32, payload []byte) {
 		}
 	case uproto.TypeKeepAlive:
 	default:
+		if s.onChatFrame(typeID, payload) { // chat.go
+			return
+		}
 		s.count(fmt.Sprintf("gate.%d", typeID))
 	}
 }

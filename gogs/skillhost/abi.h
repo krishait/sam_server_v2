@@ -211,6 +211,7 @@ class ObjectInterface {
   void SetFloat(bool on);
   void SetDying(bool on);
   void ModifyLeagueWarScore(int);
+  void SetDart(int);
   void SetLeagueWarFighting(bool);
   void SetLeagueWarScoring(bool);
 

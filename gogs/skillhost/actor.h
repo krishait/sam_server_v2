@@ -72,6 +72,7 @@ struct ActiveImpl {
   unsigned faction = 0, enemies = 0;  // its faction bits and GetFactionEnemy of them
   int64_t team = 0;           // player: team id (gogs op 0x17, gs player_team / Player+0x388)
   uint64_t combatUntil = 0;   // ms; gs combat timer: 10 heartbeats after a hit given or taken
+  uint64_t rideOffAt = 0;     // ms: when gogs may be told again to take the player off his mount
   int sentHP = -1, sentMP = -1;  // last values sent to gogs
   alignas(16) unsigned char prop[4832];  // gs active_prop (ActiveImpl + 0x148)
   UESKILL::SkillInterface skill;

@@ -563,6 +563,7 @@ func (m *CrossManager) HandlePlayerChangeCSRe(body []byte) {
 		return
 	}
 
+	m.srv.platform.clearEnroll(msg.Roleid)
 	if online, ok := m.srv.roles.RemoveOnline(msg.Roleid); ok {
 		m.srv.onRoleLeagueOffline(msg.Roleid)
 		if m.srv.teams != nil {

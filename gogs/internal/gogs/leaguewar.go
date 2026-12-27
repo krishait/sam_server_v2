@@ -630,6 +630,17 @@ func (n *npcSystem) warZoneBeat(r *regionState) {
 	z.beat++
 }
 
+// warOpen: a war he took part in has not ended yet; its result still shows his
+// points, also when he has left the place. Caller holds n.mu.
+func (n *npcSystem) warOpen(world int32, role int64) bool {
+	for _, r := range n.world(world).regions {
+		if r.on && r.war != nil && r.war.members[role] != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // warPlayerBeat: the counter starts with the login, so the quests come at any
 // moment of the war.
 func (n *npcSystem) warPlayerBeat(role int64, p npcAIPlayer, bonus float32, war, feast bool) {
@@ -641,7 +652,7 @@ func (n *npcSystem) warPlayerBeat(role int64, p npcAIPlayer, bonus float32, war,
 	}
 	wp.league = p.league
 	if wp.beat%warCleanBeat == 0 {
-		if !war && fights && (wp.war == nil || !wp.war.on) {
+		if !war && fights && (wp.war == nil || !wp.war.on) && !n.warOpen(p.world, role) {
 			n.warClean(role, wp)
 		}
 		if !feast {

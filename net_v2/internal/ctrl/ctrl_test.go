@@ -640,11 +640,11 @@ func TestFullStackClientGateCtrlDBGS(t *testing.T) {
 		t.Fatalf("bad GetMailList_Re: %+v err=%v", ml, err)
 	}
 
-	// 9. PublicChat(channel 5 -> ctrl) -> WorldChat broadcast.
-	if err := cli.sendEncryptedProto(uproto.TypePublicChat, &uproto.PublicChat{
-		Channel: 5,
-		Roleid:  testRoleID,
-		Msg:     uproto.EncodeUTF16LE("Hello Go Ctrl!"),
+	// 9. ChatBroadCast of a line (gogs chat.go) -> WorldChat with the name of the sender.
+	if err := gsCtrl.SendProto(uproto.TypeChatBroadCast, &uproto.ChatBroadCast{
+		Channel:   1,
+		SrcRoleid: testRoleID,
+		Msg:       uproto.EncodeUTF16LE("Hello Go Ctrl!"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -653,8 +653,18 @@ func TestFullStackClientGateCtrlDBGS(t *testing.T) {
 		t.Fatalf("expected WorldChat, got %d err=%v", tid, err)
 	}
 	var wc uproto.WorldChat
-	if err := decodeProto(p, &wc); err != nil || wc.Roleid != testRoleID {
+	if err := decodeProto(p, &wc); err != nil || wc.Roleid != testRoleID || len(wc.Name) == 0 || uproto.DecodeUTF16LE(wc.Msg) != "Hello Go Ctrl!" {
 		t.Fatalf("bad WorldChat: %+v err=%v", wc, err)
+	}
+
+	// a win in the lucky draw ("role" 3) goes to the clients as it is (ChatMessage).
+	if err := gsCtrl.SendProto(uproto.TypeChatBroadCast, &uproto.ChatBroadCast{Channel: 7, SrcRoleid: 3, Data: []byte{1, 2, 3, 4}}); err != nil {
+		t.Fatal(err)
+	}
+	tid, p, err = cli.recvEncrypted(3 * time.Second)
+	var cb uproto.ChatBroadCast
+	if err != nil || tid != uproto.TypeChatMessage || decodeProto(p, &cb) != nil || cb.SrcRoleid != 3 || cb.Channel != 7 || len(cb.Data) != 4 {
+		t.Fatalf("expected ChatMessage, got %d %+v err=%v", tid, cb, err)
 	}
 
 	// 10. Verify full map/line switch roundtrip: GS PlayerChangeLine_Re -> Ctrl PlayerLogin -> Gate StateReadyGame -> client EnterWorld -> GS EnterWorldEx.

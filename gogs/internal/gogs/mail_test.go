@@ -437,6 +437,12 @@ func TestDamageAwardConfigAndDispatch(t *testing.T) {
 	if sent[0].Mail.Header.Receiver != 10 || sent[0].Mail.Header.Sender != 6246 || len(sent[0].Mail.AttachObjs) == 0 {
 		t.Fatalf("rank 1 mail unexpected: %+v", sent[0].Mail)
 	}
+	// the parameters of the text: damage, place
+	for i, want := range []string{"500,1", "500,2"} {
+		if got := uproto.DecodeUTF16LE(sent[i].Mail.Header.Title); got != want {
+			t.Fatalf("mail %d says %q, want %q", i, got, want)
+		}
+	}
 	if sent[1].Mail.Header.Receiver != 20 || sent[1].Mail.Header.Sender != 6246 {
 		t.Fatalf("rank 2 mail unexpected: %+v", sent[1].Mail)
 	}

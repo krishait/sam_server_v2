@@ -614,6 +614,89 @@ func (s *Server) handlePublicChat(p *PeerConn, body []byte) {
 	})
 }
 
+// chatCrossChannel is the chat of all servers (UENetDef.ChatChannel.CROSS).
+const chatCrossChannel = 10
+
+// handleLineChatBroadCast is ChatBroadCast::Handle for a message of a line. The
+// words of a player go to the clients as WorldChat with the name, as they may
+// not know the role; what a player writes to all servers goes to the central
+// ctrl too, with u8 length + name in front of the data. NPCs and system
+// messages (role below 16) go on as they are.
+func (s *Server) handleLineChatBroadCast(body []byte) {
+	var msg uproto.ChatBroadCast
+	if decodeProto(body, &msg) != nil {
+		return
+	}
+	name := s.chatName(msg.SrcRoleid)
+	if len(name) == 0 {
+		s.gates.BroadcastFrame(uproto.TypeChatBroadCast, body)
+		return
+	}
+	s.castPlayerChat(&msg, name, msg.Data)
+	if msg.Channel != chatCrossChannel || len(name) > 255 {
+		return
+	}
+	msg.Data = append(append([]byte{uint8(len(name))}, name...), msg.Data...)
+	if s.cfg.CentralCS {
+		s.relayChatToClusters(nil, encodeMsgLocal(&msg))
+	} else if s.CanCross() {
+		_ = s.central.SendProto(uproto.TypeChatBroadCast, &msg)
+	}
+}
+
+// handleCrossChatBroadCast shows a message of another cluster.
+func (s *Server) handleCrossChatBroadCast(body []byte) {
+	var msg uproto.ChatBroadCast
+	if decodeProto(body, &msg) != nil {
+		return
+	}
+	if msg.Channel == chatCrossChannel && msg.SrcRoleid >= 16 && len(msg.Data) > 0 {
+		if n := int(msg.Data[0]); n > 0 && len(msg.Data) > n {
+			s.castPlayerChat(&msg, msg.Data[1:1+n], msg.Data[1+n:])
+			return
+		}
+	}
+	s.gates.BroadcastFrame(uproto.TypeChatBroadCast, body)
+}
+
+// relayChatToClusters gives a message to every cluster but the one it is from
+// (central ctrl only).
+func (s *Server) relayChatToClusters(from *PeerConn, body []byte) {
+	if !s.cfg.CentralCS || s.centralHub == nil {
+		return
+	}
+	var cid int32
+	if from != nil {
+		cid = s.centralHub.ClusterIDForPeer(from)
+	}
+	s.centralHub.mu.RLock()
+	defer s.centralHub.mu.RUnlock()
+	for ocid, info := range s.centralHub.byCluster {
+		if ocid != cid && info.Peer != nil {
+			_ = info.Peer.SendFrame(uproto.TypeChatBroadCast, body)
+		}
+	}
+}
+
+func (s *Server) castPlayerChat(msg *uproto.ChatBroadCast, name, data []byte) {
+	s.gates.BroadcastProto(uproto.TypeWorldChat, &uproto.WorldChat{Channel: msg.Channel, Emotion: msg.Emotion, SrcVip: msg.SrcVip,
+		Roleid: msg.SrcRoleid, Name: name, Msg: msg.Msg, Data: data})
+}
+
+// chatName is the name of a player, nil for the rest.
+func (s *Server) chatName(roleID int64) []byte {
+	if roleID < 16 {
+		return nil
+	}
+	if o, ok := s.roles.GetOnline(roleID); ok && len(o.Name) > 0 {
+		return o.Name
+	}
+	if c, ok := s.roles.GetCached(roleID); ok {
+		return c.Info.Name
+	}
+	return nil
+}
+
 func (s *Server) handleGetChargeAwardInfo(body []byte) {
 	_ = s.db.SendFrame(uproto.TypeGetChargeAwardInfo, body)
 }

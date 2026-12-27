@@ -306,6 +306,11 @@ func TestMineSkill(t *testing.T) {
 	gatherAt(s, p, mineOf(t, s, 54, 5401))
 	waitFor(t, "gathered", func() bool { return s.Stats()["mine.gathered"] == 1 })
 	waitFor(t, "buff", func() bool { return ask.level(t, s, 1001, 443) > 0 })
+	// the ore calls the prospecting machine that follows him (cart.go)
+	waitFor(t, "the machine", func() bool { return s.otherState(p)["followingId"] == uint32(5536) })
+	if s.otherState(p)["state"].(uint64)&stateCart == 0 {
+		t.Fatal("no state of the cart")
+	}
 	fire.mine.t.need, fire.mine.t.excl = 0, 443
 	gatherAt(s, p, fire)
 	waitFor(t, "forbidden buff", func() bool { return s.Stats()["mine.stop.buff"] == 2 })
@@ -361,5 +366,18 @@ func TestMineShareInTeam(t *testing.T) {
 	targets = s.mineShareTargets(gatherer, m)
 	if len(targets) != 1 || targets[0].RoleID != 1 {
 		t.Fatalf("non-shared mine returned %d targets", len(targets))
+	}
+}
+
+// TestMineHeight: the sphere of the random teleport (5115) of the Purgatory
+// has a fixed place on the ground and a height offset of 1 m (BoxPosGen adds
+// it for a point too); the ore lies on the ground.
+func TestMineHeight(t *testing.T) {
+	s := exclusiveServer(t, "")
+	s.ensureMines(9)
+	m := mineOf(t, s, 9, 5115)
+	h, ok := s.npcs.groundY(9, m.x, m.z)
+	if !ok || m.y < h+0.9 || m.y > h+1.1 {
+		t.Fatalf("y %.2f, ground %.2f %v", m.y, h, ok)
 	}
 }

@@ -32,7 +32,8 @@ package gogs
 //
 // Saving: the quest data goes to the DB (PutRole mask 0x02) only with
 // save_tasks: true, and only when skillhost loaded it (status 1) and it
-// changed. Without it quests run for the session and are forgotten.
+// changed. It is on by default; with false quests run for the session and
+// are forgotten.
 
 import (
 	"log"

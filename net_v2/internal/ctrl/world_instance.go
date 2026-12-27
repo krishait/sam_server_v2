@@ -851,6 +851,7 @@ func (s *Server) handleInstanceEnter(p *PeerConn, body []byte) {
 		return
 	}
 	log.Printf("ctrl[inst] enter role=%d tid=%d inst=%d -> line=%d", msg.Roleid, msg.TID, msg.InstanceID, targetLine)
+	s.platform.clearEnroll(msg.Roleid)
 	if msg.InstanceID >= gogsInstanceBase { // instance_resume.go
 		s.insts.noteResume(msg.Roleid, resumeInstance{inst: msg.InstanceID, tid: msg.TID, line: targetLine, team: msg.TeamID})
 	}

@@ -329,6 +329,9 @@ func (m *PlatformManager) battleOnLogout(roleID int64) {
 			continue
 		}
 		seen[k.PlatformType] = true
+		if k.PlatformType == PlatformTypeArena {
+			m.arenaOnLeave(roleID)
+		}
 		_ = m.srv.central.SendProto(uproto.TypePlatformPlayerLogout, &uproto.PlatformPlayerLogout{
 			ClusterID: m.srv.cfg.ClusterID, PlatformType: k.PlatformType, Roleid: roleID, Flag: 1,
 		})

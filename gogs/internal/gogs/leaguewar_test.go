@@ -561,6 +561,7 @@ func TestLeagueWarHideNPCsAndEndGap(t *testing.T) {
 	p2 := exclusivePlayer(s, 102, 60, 2, rx, 0, rz)
 	p2.info.LeagueId, p2.info.LeagueCaste = 702, 5
 	if s.combat == nil {
+		s.cfg.SkillHost = "127.0.0.1:1" // nobody there: only the actors are used
 		s.combat = newCombat(s)
 	}
 	s.combat.mu.Lock()
@@ -635,14 +636,8 @@ func TestLeagueWarHideNPCsAndEndGap(t *testing.T) {
 	if w.warActive || !n.hittable(hidden) {
 		t.Fatalf("after war: warActive=%v hitHidden=%v", w.warActive, n.hittable(hidden))
 	}
-	entered, _ = n.view(101, 2, rx, rz)
-	seenHidden = false
-	for _, o := range entered {
-		if o.ID == hidden.ID {
-			seenHidden = true
-		}
-	}
-	if !seenHidden {
+	n.view(101, 2, rx, rz)
+	if n.get(101, hidden.ID) == nil { // shown by the turn or by the view
 		t.Fatal("hidden NPC did not reappear after war ended")
 	}
 	if s.inWar(101) || s.inWar(102) {

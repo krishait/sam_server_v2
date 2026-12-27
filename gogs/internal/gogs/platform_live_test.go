@@ -2,6 +2,7 @@ package gogs
 
 import (
 	"context"
+	"encoding/binary"
 	"math"
 	"os"
 	"os/exec"
@@ -225,6 +226,12 @@ func TestPlatformCross(t *testing.T) {
 		waitFor(t, "the dungeons in ctrl", func() bool { return s.Stats()["instance.registered"] > 0 })
 	}
 
+	// played as "rescue of the animals": its quest of the day (1871: be there) is
+	// the counter "1/1" of the event
+	x := *cross.instTemplOf(8516)
+	x.id = platformTestTid
+	*cross.instTemplOf(platformTestTid) = x
+
 	regs, invites, moves := make(chan uproto.PlatformRegisterRe, 8), make(chan uproto.PlatformTeamInvite, 8), make(chan uproto.ChangeCSRe, 8)
 	onFrame := func(typ uint32, body []byte) {
 		r := gnet.NewReader(body)
@@ -302,6 +309,7 @@ func TestPlatformCross(t *testing.T) {
 		t.Fatalf("level %d, visits %d", p.Level, cross.instLimitOf(p).times[platformTestTid])
 	}
 	cross.addBindCash(p, 100, cashReason{typ: cashInstance, id: 1}, bindFromInstance)
+	waitFor(t, "the quest of the day", func() bool { return dailyDone(cross, role, 1781) })
 
 	if err := b.SendRaw([]byte{41, 0}); err != nil {
 		t.Fatal(err)
@@ -315,7 +323,28 @@ func TestPlatformCross(t *testing.T) {
 	if n, cash := line.instLimitOf(p).times[platformTestTid], line.bagOf(p).bindCash; n != 1 || cash != 100 {
 		t.Fatalf("back with %d visits and %d bind cash, want 1 and 100", n, cash)
 	}
+	waitFor(t, "the quest of the day at home", func() bool { return dailyDone(line, role, 1781) })
 	waitFor(t, "gone from the cross server", func() bool { return cross.world.Get(role) == nil })
+}
+
+// dailyDone looks for the finish counter of a group of quests in the quest data
+// of a role: {u32 group, given, finished, count 1, until}.
+func dailyDone(s *Server, role int64, group uint32) bool {
+	st := s.taskSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	tr := st.roles[role]
+	if tr == nil {
+		return false
+	}
+	u32 := func(i int) uint32 { return binary.LittleEndian.Uint32(tr.data[i:]) }
+	now := uint32(time.Now().Unix())
+	for i := 0; i+20 <= len(tr.data); i++ {
+		if u32(i) == group && u32(i+12) == 1 && u32(i+8) <= now && u32(i+8)+300 > now && u32(i+16) > now {
+			return true
+		}
+	}
+	return false
 }
 
 func platformWaitFor[T any](t *testing.T, what string, c chan T) T {

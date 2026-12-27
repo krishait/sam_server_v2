@@ -16,6 +16,8 @@ const (
 	stateLeague = uint64(0x100000)
 	stateTitle  = uint64(0x200000)
 	stateSpouse   = uint64(0x400000)
+	stateHorcrux  = uint64(0x20)
+	stateServant  = uint64(0x4000000000)
 	stateWing     = uint64(0x1000000)
 	stateVipTitle = uint64(0x2000000000000000)
 
@@ -55,6 +57,7 @@ func (s *Server) addAppearState(p *Player, st map[string]any) map[string]any {
 	v = addShapeState(st, v, s.shapeOf(p.RoleID))
 	v |= s.teamBits(p.RoleID) // team.go
 	v = s.addFlightState(st, v, p.RoleID)
+	v = s.addCartState(st, v, p.RoleID) // cart.go
 	v = s.addBindState(st, v, p.RoleID) // bind.go
 	v |= s.pkBits(p)                    // pvp.go
 	v |= s.battleState(p.RoleID)
@@ -83,9 +86,37 @@ func (s *Server) addAppearState(p *Player, st map[string]any) map[string]any {
 			v |= stateWing
 			st["wingId"] = int32(d.WingId)
 		}
+		if id := horcruxOf(d); id > 0 {
+			v |= stateHorcrux
+			st["horcruxId"] = uint32(id)
+		}
+		if id := servantShapeOf(d); id > 0 {
+			v |= stateServant
+			st["servantId"] = uint32(id)
+		}
 	}
 	st["state"] = v
 	return s.addMountState(p, st)
+}
+
+// servantShapeOf is the active spirit (ServantManager +0xf0, its skill button
+// too): ServantManager::Save writes it last. The client takes the spirit off
+// at every entry of a world when this state is missing.
+func servantShapeOf(d *uproto.RoleDetail) int32 {
+	b := d.ServantData
+	if len(b) < 5 || b[0] > 4 {
+		return 0
+	}
+	return int32(binary.LittleEndian.Uint32(b[len(b)-4:]))
+}
+
+// horcruxOf is the current soul weapon: PlayerHorcrux::Save {i32 1, i32 current, ...}.
+func horcruxOf(d *uproto.RoleDetail) int32 {
+	b := d.HorcruxData
+	if len(b) < 8 || binary.LittleEndian.Uint32(b) != 1 {
+		return 0
+	}
+	return int32(binary.LittleEndian.Uint32(b[4:]))
 }
 
 func parseQueryIDs(data []byte) []int64 {
