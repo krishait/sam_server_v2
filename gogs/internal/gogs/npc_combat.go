@@ -236,6 +236,9 @@ func (s *Server) sendNPCRegs(ids []int64, worlds map[int32]bool, msgs []*skillW,
 			c.link.send(0x25, w)
 		}
 	}
+	for _, w := range s.npcs.tuneMsgs(ids) { // bosstune.go
+		c.link.send(0x33, w)
+	}
 	s.count("combat.npc_registered")
 }
 

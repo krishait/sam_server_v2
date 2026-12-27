@@ -1,0 +1,35 @@
+# Сила босів. Діє на звичайних картах, підземелля цей файл не змінює.
+# Після зміни перезапусти gogs. Чого не вказано, те береться з data_base.bytes.
+# Помилковий рядок gogs пропускає і пише про це в журнал.
+#
+# map         карта (0 або без неї: усі карти)
+# id          номер монстра
+# name        лише підказка для тебе
+# hp          здоров'я, найбільше 2147483647
+# damage      шкода
+# defense     захист
+# regen       відновлення здоров'я за секунду поза боєм
+# max_hit     найбільше, що забирає один удар по босу, у відсотках його здоров'я
+#             (менше число: довший бій)
+# player_min  найменше, що забирає удар боса, у відсотках здоров'я гравця
+# player_max  найбільше, що забирає удар боса, у відсотках здоров'я гравця
+
+bosses:
+  # Острів Туманів
+  - {map: 26, id: 13782, name: "Чорний дракон", hp: 500000000, max_hit: 0.02, player_min: 8, player_max: 30}
+  - {map: 26, id: 13783, name: "Воїн у червоному", hp: 500000000, max_hit: 0.02, player_min: 4, player_max: 25}
+
+  # Світові боси
+  - {map: 2, id: 23112, name: "Світовий бос", max_hit: 0.02, player_min: 6, player_max: 30}
+  - {map: 10, id: 23113, name: "Світовий бос", max_hit: 0.02, player_min: 6, player_max: 30}
+  - {map: 8, id: 23114, name: "Світовий бос", max_hit: 0.02, player_min: 6, player_max: 30}
+  - {map: 3, id: 23115, name: "Світовий бос", max_hit: 0.02, player_min: 6, player_max: 30}
+  - {map: 12, id: 23116, name: "Світовий бос", max_hit: 0.02, player_min: 6, player_max: 30}
+  - {map: 11, id: 23117, name: "Світовий бос", max_hit: 0.02, player_min: 6, player_max: 30}
+  - {map: 13, id: 23118, name: "Світовий бос", max_hit: 0.02, player_min: 6, player_max: 30}
+  - {map: 20, id: 23119, name: "Світовий бос", max_hit: 0.02, player_min: 6, player_max: 30}
+  - {map: 13, id: 23872, name: "Світовий бос", max_hit: 0.02, player_min: 3, player_max: 30}
+  - {map: 13, id: 23908, name: "Світовий бос", max_hit: 0.02, player_min: 3, player_max: 30}
+  - {map: 13, id: 23909, name: "Світовий бос", max_hit: 0.02, player_min: 3, player_max: 30}
+  - {map: 13, id: 23910, name: "Світовий бос", max_hit: 0.02, player_min: 3, player_max: 30}
+  - {map: 13, id: 23911, name: "Світовий бос", max_hit: 0.02, player_min: 3, player_max: 30}

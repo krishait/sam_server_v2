@@ -126,6 +126,9 @@ func (t *instTempl) mobLevel(levels []int32, weights []byte) int32 {
 // Caller holds n.mu.
 func (n *npcSystem) instMob(w *npcWorld, tid uint32, t npcTmpl, raw []byte) (npcTmpl, []byte) {
 	iw := w.inst
+	if e := n.tuneOf(w, tid); e != nil && t.ok {
+		return e.apply(t, raw) // bosstune.go
+	}
 	if iw == nil || !t.ok || n.elems == nil {
 		return t, raw
 	}

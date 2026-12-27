@@ -256,3 +256,16 @@ Matches `gs` `NPCImpl::OnDeath` → `DispatchExp` and `DropReward` → `DropMana
 Simplifications: no parties (each player gets EXP by individual damage without party bonuses), no EXP multipliers (items, server stage, 2x EXP), no fatigue/anti-addiction, no mail fallback for lost rare items, no staggered drop spawning; money on the ground also expires after `30` s (infinite in `gs`). Without the item system in `skillhost` (`-noitems` or `gs` data missing), kills award neither EXP nor drops.
 
 Tests: `TestRewardExpPackets`, `TestRewardMatters`, `TestMatterInfo` (packets decoded against client schema), `TestRewardSkillhost` (like `TestCombatSkillhost`): a level 30 warrior kills level 22..29 monsters in world 2 with drop tables; EXP arrives (e.g. `+36` for a level 22 monster), money and an item (~7% drop chance per kill in tables) are auto-picked into the bag. Level 1..10 starter-zone monsters have no drop tables at all, only money.
+
+## Strength of single bosses: `boss_tune.yaml` (27 December)
+
+Not in the original gs. `boss_tune.yaml` sits in the data folder (`gs_data_root`, next to `data_base.bytes`) and changes monsters on normal maps without editing `data_base.bytes` and without a client update. Copies of dungeons are not touched. It is read when gogs starts, so a change needs a restart. Wrong entries are left out; if the file cannot be read at all, nothing is applied. Both are written to the log.
+
+- `map`, `id`: the map (0 or none: all) and the monster of `MONSTER_CONFIG`; `name` is only for the reader.
+- `hp`, `damage`, `defense`, `regen`: values in place of those of `MONSTER_CONFIG`.
+- `max_hit`: the largest part of the boss's HP (percent) one hit or buff tick takes. HP is an int32 in the client and libskill, so HP alone cannot make a fight with a strong player longer. A hit above the limit takes 85 to 100 % of it. The number on the screen, the guard bar, life steal and the damage ranking all see the limited value.
+- `player_min`, `player_max`: how many percent of the full HP of a player a hit of the boss takes, least and most. Buff ticks only have the upper limit. A miss stays a miss.
+
+Length of a fight: `100 / (0.925 x max_hit)` hits. With `max_hit: 0.02` about 5400, that is roughly 10 minutes for five players with 1.8 hits a second.
+
+Code: `internal/gogs/bosstune.go`, in skillhost `capHit` and `hitOnPlayer` (`host.cpp`, op 0x33). Update `gogs` and `skillhost` together. Tests: `TestBossTuneFile`, `TestBossTuneFight`.

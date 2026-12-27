@@ -151,6 +151,10 @@ struct ActiveImpl {
     int sent = 0, sentMax = 0, sentState = 0;
   } fury;
 
+  // monster, gogs bosstune.go, 0: no limit
+  int maxHit = 0;                      // the most HP one hit takes from it
+  float playerMin = 0, playerMax = 0;  // percent of the full HP of a player its hit takes
+
   // buffs.cpp: gs BuffMan (ActiveImpl + 0x1438), BuffNotifier (+0x40),
   // active_seal (+0x1428) and the property updates ObjectInterface asked for
   BuffMan* buffs = nullptr;

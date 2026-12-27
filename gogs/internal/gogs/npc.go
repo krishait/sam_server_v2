@@ -201,6 +201,7 @@ type npcSystem struct {
 	disabled  map[int32]bool // controller cids switched off for this line
 	tmpls     map[uint32]npcTmpl
 	mobLevels []byte // npc_level.go: COMMON_MONSTER_CONFIG
+	tunes     map[tuneKey]*bossTune // bosstune.go
 	worlds    map[int32]*npcWorld
 	insts     map[int32]*npcInstWorld // instance.go: instance key -> its map
 	sides     sync.Map                // battle.go: role -> faction of its side
@@ -305,6 +306,10 @@ func loadNPCSystem(cfg Config) (*npcSystem, error) {
 		}
 	}
 	log.Printf("gogs: NPC data: %d worlds in %s, data_base %s, %d controllers off", len(n.paths), root, filepath.Join(dataPath, base), len(n.disabled))
+	n.tunes = loadBossTune(filepath.Join(dataPath, bossTuneFile), func(tid uint32) bool {
+		_, err := n.elems.GetByName("MONSTER_CONFIG", tid)
+		return err == nil
+	})
 	n.ext = newNPCExt(loadAIPolicies(filepath.Join(dataPath, "script")))
 	n.ext.lib = newScriptLib(dataPath, cfg.LineID)                            // mobscript.go
 	n.ext.sceneVars = loadSceneVars(filepath.Join(dataPath, "scenevar.conf")) // commander.go

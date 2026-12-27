@@ -955,11 +955,30 @@ static void die(ActiveImpl* t, const XID& killer) {
   if (t->npc) onKilled(t);
 }
 
+// gogs bosstune.go, not in gs: a hit above the limit of a monster takes 85 to
+// 100 percent of the limit, so that the numbers over its head still differ.
+static int capHit(const ActiveImpl* t, int dmg) {
+  if (t->maxHit <= 0 || dmg <= t->maxHit) return dmg;
+  return std::max(1, t->maxHit - rand() % (t->maxHit / 100 * 15 + 1));
+}
+// The hits of such a monster on a player, by the full HP of the player: strong
+// and weak ones feel it alike. A tick of a buff only has the upper limit.
+static int hitOnPlayer(const XID& att, ActiveImpl* t, int dmg, bool tick) {
+  if (t->npc || dmg <= 0) return dmg;
+  const ActiveImpl* a = find(att);
+  if (!a || !a->npc) return dmg;
+  double hp = t->maxHP();
+  if (a->playerMin > 0 && !tick) dmg = std::max(dmg, (int)(hp * a->playerMin / 100));
+  if (a->playerMax > 0) dmg = std::min(dmg, std::max(1, (int)(hp * a->playerMax / 100)));
+  return dmg;
+}
+
 // ActiveImpl::BeAttacked (gs 0x51dc3a): be_attacked packet, damage, death
 int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool crit, int flags, const Vector3&, const Vector3&) {
   ActiveImpl* t = A;
   if (t->dead) return 0;
   XID realAtt = (att.type == XID_SUBOBJECT) ? m.ainfo.attacker : att;
+  dmg = hitOnPlayer(realAtt, t, capHit(t, dmg), false);  // before the packet, the buffs, the guard bar and the ranking
   markCombat(t, realAtt);
   if (invulnerable(t) || (dmg <= 0 && (flags & 2))) {  // bubbles: 8 immune, 2 dodged
     int bubble = invulnerable(t) ? 8 : 2;
@@ -991,6 +1010,7 @@ void ObjectInterface::BeHurt(const XID& att, const attacker_info_t& ainfo, int d
   ActiveImpl* t = A;
   if (t->dead || dmg <= 0 || invulnerable(t)) return;
   XID realAtt = (att.type == XID_SUBOBJECT) ? ainfo.attacker : att;
+  dmg = hitOnPlayer(realAtt, t, capHit(t, dmg), true);
   markCombat(t, realAtt);
   fury_hurt(t, realAtt, ainfo, dmg);
   Out p;
@@ -2522,6 +2542,15 @@ static void handle(uint8_t op, In& in) {
     case 0x32: {  // fury.h: {i32 the full rage, i32 what a second takes away}
       int max = in.get<int32_t>(), perSec = in.get<int32_t>();
       if (!in.bad) rage_config(max, perSec);
+      break;
+    }
+    case 0x33: {  // gogs bosstune.go: {i64 monster, i32 the most HP one hit takes from it, f32 least and f32 most
+                  // percent of the full HP of a player one of its hits takes}, 0: no limit
+      int64_t id = in.get<int64_t>();
+      int most = in.get<int32_t>();
+      float least = in.get<float>(), top = in.get<float>();
+      ActiveImpl* a = findID(id);
+      if (!in.bad && a && a->npc) a->maxHit = std::max(0, most), a->playerMin = least, a->playerMax = top;
       break;
     }
     case 0x21: {  // duel.h: {i64 role, i64 target, u8 what, i32 param, i32 level required, i32 seconds}
