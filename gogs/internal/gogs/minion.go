@@ -118,7 +118,10 @@ func (n *npcSystem) createMinions(w *npcWorld, src minionSrc, pack int32, at *[3
 		}
 		onTerrain := false
 		if x != src.x || z != src.z {
-			if h, ok := w.terrain.HeightAt(x, z); ok && (at == nil || rng > 0) && math.Abs(float64(h-y)) < 5 {
+			// World::GetValidPos takes no height from the caller, only the ground
+			// there (policy139.lua gives none: 0, four metres under the floor). A
+			// place well above the terrain is a floor that gogs does not know.
+			if h, ok := w.terrain.HeightAt(x, z); ok && (math.Abs(float64(h-y)) < 5 || at != nil && y < h) {
 				y, onTerrain = h, true
 			}
 		}

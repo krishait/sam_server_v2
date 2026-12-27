@@ -115,3 +115,31 @@ func TestTransportRealData(t *testing.T) {
 		}
 	}
 }
+
+// TestTransportOnGround: the point of the "Мерзлота" (map 12) is a flat circle
+// on a slope; the player lands on the ground, wherever on the circle, and not
+// up to half a metre in it. So does who comes from another line.
+func TestTransportOnGround(t *testing.T) {
+	s := exclusiveServer(t, os.Getenv("GOGS_SKILLHOST"))
+	p := exclusivePlayer(s, 1208, 80, 4, -14, 14.4, -40)
+	low := 0
+	for i := 0; i < 24; i++ {
+		to := int32(12)
+		if i%2 != 0 {
+			to = 4
+		}
+		s.handleTransport(p, gsproto.Obj{{K: "target_world_tid", V: to}, {K: "transpoint_id", V: int32(0)}})
+		waitFor(t, "the other map", func() bool { return s.world.snap(p).WorldTid == to })
+		v := s.world.snap(p)
+		h, ok := s.npcs.groundY(to, v.X, v.Z)
+		if !ok || v.Y < h || v.Y > h+0.6 {
+			t.Fatalf("map %d: at %.2f %.2f %.2f, the ground is %.2f", to, v.X, v.Y, v.Z, h)
+		}
+		if to == 12 && h > -2.8+transportLiftY {
+			low++
+		}
+	}
+	if low == 0 {
+		t.Fatal("the test did not meet the slope")
+	}
+}

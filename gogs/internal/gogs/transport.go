@@ -24,7 +24,10 @@ import (
 //  3. the world template (gs.conf World_* type) must be 1 (general world);
 //  4. LongJump: the gs finds the general world on its own line and does
 //     World::PlaneSwitch; the client gets object_notify_pos with the new
-//     world as inst_id and loads its scene.
+//     world as inst_id and loads its scene. The height of the point is not
+//     used: SwitchPlayerFrom and LongJump put the player on the floor there
+//     (World::PlayerGetValidPos). The points of the XML are flat circles, on a
+//     slope half of the circle is in the ground and the client gets stuck.
 //
 // Any failure answers transport_re 0x17, success transport_re 0. gogs hosts
 // every type 1 world of gs.conf, so it never asks ctrl for another line.
@@ -164,20 +167,30 @@ func (s *Server) handleTransport(p *Player, f gsproto.Obj) {
 		s.sendCmd(p, "transport_re", map[string]any{"ret": transportFail})
 		return
 	}
+	was := s.world.snap(p).WorldTid
+	s.validPos(int32(world), x, y, z, func(y float32) { // exclusive.go
+		if s.world.Get(p.RoleID) != p || s.world.snap(p).WorldTid != was {
+			return // he left meanwhile
+		}
+		s.transported(p, int32(world), int32(id), x, y, z)
+	})
+}
+
+func (s *Server) transported(p *Player, world, id int32, x, y, z float32) {
 	old := s.world.snap(p)
-	d := s.world.move(p, int32(world), x, y, z, old.Dir)
+	d := s.world.move(p, world, x, y, z, old.Dir)
 	log.Printf("gogs: role %d transport world %d -> %d point %d (%.1f, %.1f, %.1f)", p.RoleID, old.WorldTid, world, id, x, y, z)
 	s.count("transport.ok")
 	s.sendCmd(p, "transport_re", map[string]any{"ret": 0})
 	s.sendCmd(p, "object_notify_pos", map[string]any{"x": x, "y": y, "z": z, "dir": old.Dir,
-		"inst_id": int32(world), "reason": notifyTeleport})
+		"inst_id": world, "reason": notifyTeleport})
 	s.applyDiff(p, d, nil)
-	if old.WorldTid != int32(world) {
+	if old.WorldTid != world {
 		s.npcs.forget(p.RoleID) // the client dropped every object with the old scene
 	}
 	s.refreshNPCs(p)
 	s.combatMoved(p)
-	if old.WorldTid != int32(world) {
+	if old.WorldTid != world {
 		s.regionBeat()
 		s.npcFlush()
 	}

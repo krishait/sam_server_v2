@@ -454,10 +454,9 @@ func (s *Server) handleLogin(m *uproto.PlayerLogin) {
 	if from != "instance" && s.inMaze(p.WorldTid) { // chaosmaze.go
 		from = s.cmazeLogin(p, d, m.LoginType)
 	}
-	if p.Y == 0 { // npc.go: no height given, stand on the terrain
-		if y, ok := s.npcs.groundY(p.WorldTid, p.X, p.Z); ok {
-			p.Y, from = y, from+", terrain height"
-		}
+	// do_player_login (World::PlayerGetValidPos): on the ground, never in it.
+	if y, ok := s.npcs.groundY(p.WorldTid, p.X, p.Z); ok && (p.Y == 0 || p.Y < y) {
+		p.Y, from = y+transportLiftY, from+", terrain height"
 	}
 	if p.Level == 0 {
 		p.Level = 1

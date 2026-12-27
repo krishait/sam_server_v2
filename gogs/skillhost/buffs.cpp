@@ -103,7 +103,7 @@ static Ret vc(Buff* b, int off, A... a) {
 }
 enum {
   V_DELETE = 0x10, V_GETTYPEMASK = 0x38, V_GETPILENUM = 0x48, V_DECPILENUM = 0x50,
-  V_SAVE = 0x18, V_LOAD = 0x20, V_ATTACH = 0xd0, V_DETACH = 0xe0, V_MODIFY = 0xe8, V_GETTIMEOUT = 0xf8, V_ONTIMER = 0x108,
+  V_SAVE = 0x18, V_LOAD = 0x20, V_ATTACH = 0xd0, V_DETACH = 0xe0, V_MODIFY = 0xe8, V_GETSCENE = 0x30, V_GETTIMEOUT = 0xf8, V_ONTIMER = 0x108,
 };
 // pools (BuffMan + 0x28 + 32 * i): event i goes to the buffs with mask bit i
 enum {
@@ -348,6 +348,16 @@ class BuffMan {
     Env e(*this);
     for (It it = map.begin(); it != map.end();) {
       if (R(it->second)->mask & mask) removeEntry(it, 0);
+      else ++it;
+    }
+  }
+  // buffs that belong to one map (the burning of the forest, the disguises of
+  // the wars) end on any other
+  void ClearScene(int tid) {
+    Env e(*this);
+    for (It it = map.begin(); it != map.end();) {
+      int scene = vc<int>(it->second, V_GETSCENE);
+      if (scene && scene != tid) removeEntry(it, 0);
       else ++it;
     }
   }
@@ -653,6 +663,11 @@ void buffs_before_death(ActiveImpl* a) {
 }
 void buffs_clear_spec(ActiveImpl* a, int mask) {
   if (ours(a) && a->buffs) a->buffs->ClearSpec(mask);
+}
+void buffs_enter_map(ActiveImpl* a, int mapTid, bool left) {
+  if (!ours(a) || !a->buffs) return;
+  if (left) a->buffs->ClearSpec(0x80000);
+  a->buffs->ClearScene(mapTid);
 }
 void buffs_translate_send(ActiveImpl* a, const XID& target, AttackMSG& m) {
   if (!ours(a)) return;

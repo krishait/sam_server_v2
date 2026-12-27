@@ -2,6 +2,7 @@ package ctrl
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,5 +61,21 @@ func TestBriefInfoAndVisitorMessage(t *testing.T) {
 	}
 	if vm.UclientSid != 9501 || len(vm.MessageVector) != 1 || vm.MessageVector[0].Roleid != guest {
 		t.Fatalf("visitor board = %+v", vm)
+	}
+
+	// the owner writes on his own sign; for the client 1 is success, 0 a failure
+	for data, want := range map[string]int8{"welcome": 1, strings.Repeat("a", 101): 0} {
+		_ = ds.gate.pc.SendProto(uproto.TypeHomeAnnouncementUpdate, &uproto.HomeAnnouncementUpdate{Roleid: owner, Data: uproto.EncodeUTF16LE(data)})
+		fr = waitProtoMatching(t, ds.gate, uproto.TypeHomeAnnouncementUpdateRe, nil)
+		var ar uproto.HomeAnnouncementUpdateRe
+		if err := decodeProto(fr.payload, &ar); err != nil || ar.UclientSid != 9500 || ar.Retcode != want {
+			t.Fatalf("sign with %d letters: %+v %v, want %d", len(data), ar, err, want)
+		}
+	}
+	hm.mu.Lock()
+	sign := hm.houses[houseKey{55, 3}].Announcement
+	hm.mu.Unlock()
+	if uproto.DecodeUTF16LE(sign) != "welcome" {
+		t.Fatalf("sign %q", sign)
 	}
 }

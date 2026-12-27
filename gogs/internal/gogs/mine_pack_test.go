@@ -73,7 +73,7 @@ func TestPurgatoryMines(t *testing.T) {
 		m := l[0]
 		t.Logf("pack %d: %d %+v refresh %v", pack, m.mine.tid, m.mine.t, m.mine.refresh)
 		p := exclusivePlayer(s, 1000+int64(pack), 60, 9, m.x, m.y, m.z)
-		m.mine.refresh = time.Second // mineRefreshMin holds
+		m.mine.refresh = time.Second
 		gatherAt(s, p, m)
 	}
 	waitFor(t, "gathered", func() bool { return s.Stats()["mine.gathered"] == 3 })

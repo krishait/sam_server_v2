@@ -1431,7 +1431,11 @@ func (s *Server) homeAnnouncementUpdate(body []byte) {
 		m.unlockHouse(k)
 	}
 	if o, ok := s.roles.GetOnline(msg.Roleid); ok {
-		s.gates.SendProtoToGate(o.GateSID, uproto.TypeHomeAnnouncementUpdateRe, &uproto.HomeAnnouncementUpdateRe{UclientSid: int32(o.UclientSid), Retcode: int8(ret)})
+		re := &uproto.HomeAnnouncementUpdateRe{UclientSid: int32(o.UclientSid)}
+		if ret == 0 { // DBHomeAnnouncementUpdate::DoResponse: 1 is success here, 0 a failure
+			re.Retcode = 1
+		}
+		s.gates.SendProtoToGate(o.GateSID, uproto.TypeHomeAnnouncementUpdateRe, re)
 	}
 }
 

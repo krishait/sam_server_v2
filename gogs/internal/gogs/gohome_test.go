@@ -21,6 +21,7 @@ func TestGoHome(t *testing.T) {
 	}
 	num := func(o gsproto.Obj, k string) int64 { v, _ := o.Int(k); return v }
 	go1()
+	waitFor(t, "the way", func() bool { return s.world.snap(p).WorldTid != 2 }) // the height comes from skillhost
 	if v := s.world.snap(p); v.WorldTid != goHomeWorld || v.X != 10 || v.Z != 20 {
 		t.Fatalf("at %d %v %v", v.WorldTid, v.X, v.Z)
 	}

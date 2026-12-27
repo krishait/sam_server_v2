@@ -79,5 +79,10 @@ func (s *Server) goHome(p *Player) {
 	s.bindLeave(p)
 	log.Printf("gogs: role %d goes back to town, world %d (%.1f, %.1f, %.1f)", p.RoleID, to.world, to.x, to.y, to.z)
 	s.count("gohome.ok")
-	s.jumpTo(p, to.world, to.x, to.y, to.z, to.dir)
+	was := s.world.snap(p).WorldTid
+	s.validPos(to.world, to.x, to.y, to.z, func(y float32) { // exclusive.go
+		if s.world.Get(p.RoleID) == p && s.world.snap(p).WorldTid == was {
+			s.jumpTo(p, to.world, to.x, y, to.z, to.dir)
+		}
+	})
 }

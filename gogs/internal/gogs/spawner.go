@@ -65,7 +65,8 @@ type spawnArea struct {
 // spawnMine is a mine area of a world.
 type spawnMine struct {
 	a    *gamedata.MineArea
-	wall *gamedata.DynObj // walls.go: a dynamic object instead of mines (a is nil)
+	more []*gamedata.MineArea // the other places of its mines (Attach)
+	wall *gamedata.DynObj     // walls.go: a dynamic object instead of mines (a is nil)
 	ctrl *spawnCtrl
 	on   bool
 }
@@ -85,8 +86,22 @@ func (n *npcSystem) loadSpawners(w *npcWorld, g *gamedata.ObjGen, walls []gameda
 			w.ctrls[c.CID] = sc
 		}
 	}
+	places := map[int32]*gamedata.MineArea{} // ObjGenMan::GetMineAttachArea
+	for i := range g.MineAreas {
+		if a := &g.MineAreas[i]; a.Place {
+			places[a.ID] = a
+		}
+	}
 	for i := range g.MineAreas { // mine.go: the same controller rules as NPC areas
 		m := &spawnMine{a: &g.MineAreas[i]}
+		if m.a.Place {
+			continue
+		}
+		for _, id := range m.a.Attach {
+			if a := places[id]; a != nil {
+				m.more = append(m.more, a)
+			}
+		}
 		if id := m.a.CtrlID; id != 0 {
 			if m.ctrl = byID[id]; m.ctrl == nil {
 				w.skipped["mine area: no controller"]++

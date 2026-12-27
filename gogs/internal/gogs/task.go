@@ -812,6 +812,16 @@ func (s *Server) taskTransport(p *Player, world int32, x, y, z float32, dir uint
 			return
 		}
 	}
+	was := old.WorldTid
+	s.validPos(world, x, y, z, func(y float32) { // exclusive.go: PlayerImpl::LongJump
+		if s.world.Get(p.RoleID) == p && s.world.snap(p).WorldTid == was {
+			s.taskTransported(p, world, x, y, z, dir)
+		}
+	})
+}
+
+func (s *Server) taskTransported(p *Player, world int32, x, y, z float32, dir uint8) {
+	old := s.world.snap(p)
 	d := s.world.move(p, world, x, y, z, dir)
 	log.Printf("gogs: role %d quest teleport world %d -> %d (%.1f, %.1f, %.1f)", p.RoleID, old.WorldTid, world, x, y, z)
 	s.sendCmd(p, "object_notify_pos", map[string]any{"x": x, "y": y, "z": z, "dir": dir,

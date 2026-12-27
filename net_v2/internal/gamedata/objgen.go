@@ -62,6 +62,10 @@ type MineArea struct {
 	Raw        [16]int32
 	AutoRevive int32
 	CtrlID     int32
+	MaxNum     int32 // SetGenLimit: how many it makes in all, 0 = no limit
+	ID         int32
+	Attach     []int32 // ids of the other areas its mines may stand in
+	Place      bool    // only a place for others (attach count < 0): makes nothing itself
 	Mines      []Mine
 }
 
@@ -175,9 +179,11 @@ func ParseObjGen(b []byte) (*ObjGen, error) {
 		}
 		m.AutoRevive = int32(binary.LittleEndian.Uint32(b[start+0x28:]))
 		m.CtrlID = int32(binary.LittleEndian.Uint32(b[start+0x30:]))
-		attach := int32(binary.LittleEndian.Uint32(b[start+0x3c:]))
+		m.MaxNum, m.ID = m.Raw[13], m.Raw[14]
+		attach := m.Raw[15]
+		m.Place = attach < 0
 		for j := int32(0); j < attach && r.err == nil; j++ {
-			_ = r.i32()
+			m.Attach = append(m.Attach, r.i32())
 		}
 		for j := int32(0); j < m.Raw[0] && r.err == nil; j++ {
 			m.Mines = append(m.Mines, Mine{TID: r.i32(), Num: r.i32(), Refresh: r.u32(), Unk: r.u32(), F: r.f32()})

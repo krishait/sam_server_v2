@@ -1674,7 +1674,10 @@ static void opAddPlayer(In& in) {
   a->mp() = mp > 0 ? mp : a->maxMP();
   updateProps(a);
   learn_mark_saved(a);                   // the skills as gogs has them (0x96 when they change)
-  if (bdLen) buffs_load(a, bd, bdLen);  // user_enter_world: BuffMan::Load after the skills
+  if (bdLen) {
+    buffs_load(a, bd, bdLen);  // user_enter_world: BuffMan::Load after the skills
+    buffs_enter_map(a, world_map_tid(a->world), false);
+  }
   a->buffSaveDirty = true;               // gogs gets the buff set (0x93) on the next flush
   LOGI("skillhost: player %lld prof %d level %d hp %d/%d dmg %d-%d skills %u bytes\n", (long long)id, prof, level, a->hp(),
        a->maxHP(), a->cur()[236 / 4], a->cur()[240 / 4], len);
@@ -2296,7 +2299,10 @@ static void handle(uint8_t op, In& in) {
         a->world = world;
         a->pos = pos;
         setDir(a, dir);
-        if (came && !a->npc) pvp_enter(a);
+        if (came && !a->npc) {
+          buffs_enter_map(a, world_map_tid(world), true);
+          pvp_enter(a);
+        }
       }
       break;
     }

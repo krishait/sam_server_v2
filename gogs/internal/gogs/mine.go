@@ -6,13 +6,14 @@ package gogs
 //   - World::InitObjGen -> ObjGenMan::Load: a mine area of objgen.bytes is a
 //     64-byte header (i32 mine types, f32 pos x y z, f32 dir x y z, f32 ext x,
 //     ext z, ?, i32 auto revive, ?, i32 controller, i32 max num, i32 id, i32
-//     attach areas) and per mine type {i32 res type, i32 tid, u32 refresh
+//     attach areas, i32 their ids; -1: the area is only a place for the mines
+//     of others) and per mine type {i32 res type, i32 tid, u32 refresh
 //     seconds, u32 number, f32 height offset} (gamedata.Mine names them TID,
 //     Num, Refresh, Unk, F: here res type, tid, refresh, number, offset).
 //     MineSpawner::CreateMine puts number mines of a type at random places of
-//     the area box (BoxPosGen: at the height of the area, not under the
-//     terrain, + the offset, also for a point) if the area's controller is
-//     on (the same rules as NPC areas, npc.go).
+//     the area box or of an attached one (BoxPosGen: at the height of the
+//     area, not under the terrain, + the offset, also for a point) if the
+//     area's controller is on (the same rules as NPC areas, npc.go).
 //   - A mine is a matter (MERGE_ID<Matter>): matter_info {id, tid, pos, dir,
 //     rad, scale 1, position type 1, state 0}.
 //   - C2S gather (32) {i64 mine, u32 task, u32 task2}: MineMatterImpl::
@@ -77,7 +78,8 @@ const (
 	errMineTask     = 51
 	errMineCooling  = 10
 	errMineFar      = 2
-	mineRefreshMin  = 5 * time.Second
+	mineRefreshMin  = time.Second
+	mineRefreshDef  = 15 * time.Second // SpawnerManager::LoadMine: neither the area nor the mine says it
 	errMineEmpty    = 53
 	errMineSide     = 52
 	s2cMineStatus   = 94
@@ -201,7 +203,8 @@ type mineObj struct {
 type mineState struct {
 	mu      sync.Mutex
 	spawned map[int32]bool
-	filled  map[*spawnMine]bool // spawner.go: areas with their mines out
+	filled  map[*spawnMine]bool  // spawner.go: areas with their mines out
+	made    map[*spawnMine]int32 // how many since then (MineArea.MaxNum)
 	tmpls   map[uint32]mineTmpl
 	gathers map[int64]*gathering
 	chaos   map[int64]map[uint32]int32 // chaosElement: taken by a player
@@ -211,7 +214,7 @@ type mineState struct {
 
 func (s *Server) mineSt() *mineState {
 	s.mineOnce.Do(func() {
-		s.mines = &mineState{spawned: map[int32]bool{}, filled: map[*spawnMine]bool{}, tmpls: map[uint32]mineTmpl{},
+		s.mines = &mineState{spawned: map[int32]bool{}, filled: map[*spawnMine]bool{}, made: map[*spawnMine]int32{}, tmpls: map[uint32]mineTmpl{},
 			gathers: map[int64]*gathering{}, chaos: map[int64]map[uint32]int32{}}
 	})
 	return s.mines
@@ -314,6 +317,7 @@ func (s *Server) mineWorldGone(world int32) {
 	delete(st.spawned, world)
 	for a := range areas {
 		delete(st.filled, a)
+		delete(st.made, a)
 	}
 	st.mu.Unlock()
 	for _, m := range list {
@@ -337,6 +341,7 @@ func (s *Server) fillMines(world int32, a *spawnMine) int {
 		return 0
 	}
 	st.filled[a] = true
+	delete(st.made, a)
 	st.mu.Unlock()
 	if a.wall != nil {
 		s.addWall(world, a)
@@ -361,7 +366,9 @@ func (s *Server) fillMines(world int32, a *spawnMine) int {
 			continue
 		}
 		if refresh == 0 {
-			refresh = time.Duration(t.refresh) * time.Second
+			if refresh = time.Duration(t.refresh) * time.Second; refresh <= 0 {
+				refresh = mineRefreshDef
+			}
 		}
 		for k := uint32(0); k < max(m.Unk, 1); k++ { // Unk is the number
 			s.spawnMine(world, a, tid, 0, m.F, refresh, t)
@@ -414,7 +421,7 @@ func (s *Server) spawnPackMine(world int32, a *spawnMine, pack uint32, offset fl
 		if tid != 0 {
 			log.Printf("gogs: world %d: mine %d of pack %d unknown", world, tid, pack)
 			s.count("mine.unknown")
-		} else if a.a.AutoRevive != 0 {
+		} else if s.mineAgain(a) {
 			time.AfterFunc(max(refresh, mineRefreshMin), func() {
 				if s.mineAreaFilled(a) {
 					s.spawnPackMine(world, a, pack, offset, refresh)
@@ -424,7 +431,7 @@ func (s *Server) spawnPackMine(world int32, a *spawnMine, pack uint32, offset fl
 		return false
 	}
 	if refresh == 0 {
-		refresh = time.Duration(t.refresh) * time.Second
+		refresh = mineRefreshDef
 	}
 	s.spawnMine(world, a, tid, pack, offset, refresh, t)
 	return true
@@ -435,6 +442,18 @@ func (s *Server) mineAreaFilled(a *spawnMine) bool {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	return st.filled[a]
+}
+
+// mineAgain: the area makes a new mine for one that is gone (MineSpawner::
+// Reclaim: respawn on and not yet MaxNum made).
+func (s *Server) mineAgain(a *spawnMine) bool {
+	if a.a.AutoRevive == 0 {
+		return false
+	}
+	st := s.mineSt()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return a.a.MaxNum <= 0 || st.made[a] < a.a.MaxNum
 }
 
 // respawnMine brings a gathered mine back while its area is on.
@@ -451,7 +470,15 @@ func (s *Server) respawnMine(m *matter) {
 
 // spawnMine is MineSpawner::CreateMine: a random place of the area box.
 func (s *Server) spawnMine(world int32, a *spawnMine, tid, pack uint32, offset float32, refresh time.Duration, t mineTmpl) {
-	f := func(k int) float32 { return math.Float32frombits(uint32(a.a.Raw[k])) }
+	at := a.a
+	if i := rand.Intn(len(a.more) + 1); i > 0 { // BaseSpawnerTmpl::GenPos
+		at = a.more[i-1]
+	}
+	st := s.mineSt()
+	st.mu.Lock()
+	st.made[a]++
+	st.mu.Unlock()
+	f := func(k int) float32 { return math.Float32frombits(uint32(at.Raw[k])) }
 	rnd := func(c, e float32) float32 {
 		if e <= 0 {
 			return c
@@ -881,7 +908,7 @@ func (s *Server) mineUsed(m *matter, more bool) {
 		return
 	}
 	s.mineGone(m)
-	if mo.area != nil && mo.area.a.AutoRevive != 0 {
+	if mo.area != nil && s.mineAgain(mo.area) {
 		time.AfterFunc(max(mo.refresh, mineRefreshMin), func() { s.respawnMine(m) })
 	}
 }
