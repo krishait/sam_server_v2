@@ -61,6 +61,10 @@ function OnScriptTimer(aiObj, timerid, remain_count, arg)---当计时器到时�
 
 end
 function OnDeath(aiObj,idAttacker)
+	-- gogs: killed before its time was up: the fight is won all the same
+	if aiObj:GetSelfTID() == 12237 then
+		aiObj:SetSceneData(1,2)
+	end
 ---aiObj:Say("我死啦！",0)
 ---当AI对象死亡时会被调用
 end

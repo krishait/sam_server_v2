@@ -26,23 +26,13 @@ type liveRun struct {
 	lastAct time.Time
 }
 
-// TestInstanceQuestWaves: dungeons whose next wave or boss waits for a quest
-// (PutStageValue, SetMonsterController) or a script skill get to their win
-// monster. GOGS_INST_LIVE=ids plays others and only reports.
-func TestInstanceQuestWaves(t *testing.T) {
+// liveInstServer has a link to ctrl, the real skillhost and moving monsters.
+func liveInstServer(t *testing.T) *Server {
+	t.Helper()
 	bin, gs := os.Getenv("GOGS_SKILLHOST"), os.Getenv("GOGS_GS_BIN")
 	conf, data := os.Getenv("GOGS_GS_CONF"), os.Getenv("GOGS_GS_DATA")
 	if bin == "" || gs == "" || conf == "" || data == "" {
 		t.Skip("GOGS_SKILLHOST / GOGS_GS_BIN / GOGS_GS_CONF / GOGS_GS_DATA not set")
-	}
-	ids, limit := []int32{63, 992, 10847}, 90*time.Second
-	report := false
-	if v := os.Getenv("GOGS_INST_LIVE"); v != "" {
-		report, ids, limit = true, nil, 100*time.Second
-		for _, w := range strings.Split(v, ",") {
-			n, _ := strconv.Atoi(w)
-			ids = append(ids, int32(n))
-		}
 	}
 	addr := freeAddr(t)
 	args := []string{"-listen", addr, "-gs", gs}
@@ -54,12 +44,12 @@ func TestInstanceQuestWaves(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	t.Cleanup(func() { _ = ln.Close() })
 	cfg := DefaultConfig()
 	cfg.CtrlAddr = ln.Addr().String()
 	cfg.GSConf, cfg.GSDataRoot, cfg.GSExtConf, cfg.SkillHost = conf, data, os.Getenv("GOGS_GS_EXT"), addr
@@ -68,16 +58,33 @@ func TestInstanceQuestWaves(t *testing.T) {
 		t.Fatal("combat off")
 	}
 	s.ctrl.start()
-	defer s.ctrl.close()
+	t.Cleanup(s.ctrl.close)
 	fc := acceptCtrl(t, ln)
-	defer fc.conn.Close()
+	t.Cleanup(func() { _ = fc.conn.Close() })
 	time.Sleep(3 * time.Second)
 	s.combat.start()
-	defer s.combat.close()
-	defer s.stopTaskBeat()
+	t.Cleanup(s.combat.close)
+	t.Cleanup(s.stopTaskBeat)
 	s.startNPCMoves()
-	defer s.stopNPCMoves()
+	t.Cleanup(s.stopNPCMoves)
 	waitFor(t, "skillhost link", s.combat.link.up)
+	return s
+}
+
+// TestInstanceQuestWaves: dungeons whose next wave or boss waits for a quest
+// (PutStageValue, SetMonsterController) or a script skill get to their win
+// monster. GOGS_INST_LIVE=ids plays others and only reports.
+func TestInstanceQuestWaves(t *testing.T) {
+	ids, limit := []int32{63, 992, 10847}, 90*time.Second
+	report := false
+	if v := os.Getenv("GOGS_INST_LIVE"); v != "" {
+		report, ids, limit = true, nil, 100*time.Second
+		for _, w := range strings.Split(v, ",") {
+			n, _ := strconv.Atoi(w)
+			ids = append(ids, int32(n))
+		}
+	}
+	s := liveInstServer(t)
 
 	var runs []*liveRun
 	for i, id := range ids {

@@ -1006,8 +1006,24 @@ int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool 
   return dmg;
 }
 void ObjectInterface::DoEnchant(const XID&, const AttackMSG&, int, bool, char, int, const Vector3&) {}
+// ActiveImpl::BeHurt only posts the hurt (message 0x26), it counts after the
+// skill or the buff that made it is through. libskill leaves 1 HP of what it
+// sees (SubHP), so two hurts of one skill kill only when the second one still
+// sees the HP before the first: skill 1523, by which a control monster ends
+// its instance, is two times 90 %.
+struct Hurt {
+  int64_t to;
+  XID att;
+  attacker_info_t ainfo;
+  int dmg;
+  bool flag;
+};
+static std::vector<Hurt> g_hurts;
 void ObjectInterface::BeHurt(const XID& att, const attacker_info_t& ainfo, int dmg, bool flag, char) {
-  ActiveImpl* t = A;
+  if (A->dead || dmg <= 0 || invulnerable(A)) return;
+  g_hurts.push_back({A->id.id, att, ainfo, dmg, flag});
+}
+static void applyHurt(ActiveImpl* t, const XID& att, const attacker_info_t& ainfo, int dmg, bool flag) {
   if (t->dead || dmg <= 0 || invulnerable(t)) return;
   XID realAtt = (att.type == XID_SUBOBJECT) ? ainfo.attacker : att;
   dmg = hitOnPlayer(realAtt, t, capHit(t, dmg), true);
@@ -1027,6 +1043,15 @@ void ObjectInterface::BeHurt(const XID& att, const attacker_info_t& ainfo, int d
     die(t, realAtt);
     g_pkFlag = was;
   }
+}
+// hurts_apply is the message queue's turn; a hurt made by a hurt waits for the next.
+static void hurts_apply() {
+  if (g_hurts.empty()) return;
+  std::vector<Hurt> now;
+  now.swap(g_hurts);
+  for (const Hurt& h : now)
+    if (ActiveImpl* t = findID(h.to)) applyHurt(t, h.att, h.ainfo, h.dmg, h.flag);
+  buffs_flush();
 }
 void ObjectInterface::SendPerformSkill(unsigned short skill, unsigned char lvl, unsigned char stage, unsigned short ptime,
                                        unsigned char byServer, unsigned char flag, unsigned short, const XID* targets,
@@ -2839,6 +2864,7 @@ int main(int argc, char** argv) {
       heartbeat();
       buffs_flush();
     }
+    hurts_apply();
     if (g_client >= 0 && !g_wbuf.empty()) {
       ssize_t w = send(g_client, g_wbuf.data(), g_wbuf.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
       if (w > 0) g_wbuf.erase(g_wbuf.begin(), g_wbuf.begin() + w);

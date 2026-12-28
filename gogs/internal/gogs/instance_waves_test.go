@@ -33,6 +33,7 @@ type waveRun struct {
 	casts  int
 	used   int
 	peak   int
+	quick  bool // kills with one blow
 }
 
 const waveRole = 5005
@@ -151,7 +152,11 @@ func (r *waveRun) step() {
 	die := false
 	if o != nil && r.goTo(o.X, o.Y, o.Z) {
 		n.addAggro(o, r.role, 100, r.now)
-		if o.sc != nil { // time for its script
+		if r.quick {
+			if r.now.Sub(r.start) > 5*time.Second { // the player loads the map, the scripts have begun
+				o.cb.hp = 0
+			}
+		} else if o.sc != nil { // time for its script
 			o.cb.hp -= o.MaxHP/40 + 1
 		} else {
 			o.cb.hp -= o.MaxHP/4 + 1
@@ -269,7 +274,8 @@ func TestInstanceWaves(t *testing.T) {
 }
 
 // TestInstanceSurvey plays every instance of the data (GOGS_INST_SURVEY=1) or
-// the listed ones (GOGS_INST_SURVEY=63,4140).
+// the listed ones (GOGS_INST_SURVEY=63,4140); GOGS_INST_QUICK=1: every
+// monster dies of one blow.
 func TestInstanceSurvey(t *testing.T) {
 	want := os.Getenv("GOGS_INST_SURVEY")
 	if want == "" {
@@ -303,6 +309,7 @@ func TestInstanceSurvey(t *testing.T) {
 			t.Logf("%d: no template", id)
 			continue
 		}
+		r.quick = os.Getenv("GOGS_INST_QUICK") != ""
 		first := len(r.w.npcs)
 		real := time.Now()
 		idle, last := 0, 0
