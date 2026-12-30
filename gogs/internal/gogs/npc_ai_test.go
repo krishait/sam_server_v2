@@ -6,11 +6,15 @@ import (
 	"math/rand"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"samnet/internal/gamedata"
 	"samnet/internal/gsproto"
 	"samnet/internal/uproto"
+
+	lua "github.com/yuin/gopher-lua"
 )
 
 // testMonsterRaw is a MONSTER_CONFIG record with what npc_ai.go reads.
@@ -609,4 +613,246 @@ func TestHolyMountainBossSpawn(t *testing.T) {
 	s.npcs.mu.Unlock()
 	t.Fatalf("9714: boss 10076 did not spawn in 60s: killed=%d scene=%v left=%v active_ctrls=%v stats=%v",
 		killed, scene, left, ctrls, s.Stats())
+}
+
+// TestTeamInstNeedRobotAndTargetNear verifies DYNAMIC_INSTANCE_CONFIG
+// robot_replacement (@0x290), GetTeamInstMemberCount, and the 40m fallback
+// to rageList()[0] in TargetNear / TargetFar.
+func TestTeamInstNeedRobotAndTargetNear(t *testing.T) {
+	if data := os.Getenv("GOGS_GS_DATA"); data != "" {
+		el, err := gamedata.LoadElements(filepath.Join(data, "data_base.bytes"))
+		if err != nil {
+			t.Fatalf("LoadElements: %v", err)
+		}
+		s := &Server{npcs: &npcSystem{elems: el}}
+		if tm := s.instTemplOf(6527); tm == nil || tm.typ != 1 || !tm.needRobot {
+			t.Fatalf("inst 6527: %+v, want typ=1 needRobot=true", tm)
+		}
+		if tm := s.instTemplOf(526); tm == nil || tm.typ != 0 || !tm.needRobot {
+			t.Fatalf("inst 526: %+v, want typ=0 needRobot=true", tm)
+		}
+	}
+
+	raw := testMonsterRaw(true, 100, 129, 129, 4, 3)
+	self := &NPC{ID: npcID(2, 1), TID: 9157, World: 2, Faction: 512, X: 0, Z: 0}
+	self.cb = npcCombat{raw: raw, reg: true}
+	near := &NPC{ID: npcID(2, 2), TID: 100, World: 2, Faction: 256, X: 10, Z: 0}
+	near.cb = npcCombat{raw: raw, reg: true}
+	mid := &NPC{ID: npcID(2, 3), TID: 101, World: 2, Faction: 256, X: 30, Z: 0}
+	mid.cb = npcCombat{raw: raw, reg: true}
+	far := &NPC{ID: npcID(2, 4), TID: 102, World: 2, Faction: 256, X: 80, Z: 0}
+	far.cb = npcCombat{raw: raw, reg: true}
+
+	n := testAIWorld(self)
+	w := n.worlds[2]
+	w.inst = &npcInstWorld{members: 1, needRobot: true, level: 78}
+	for _, m := range []*NPC{near, mid, far} {
+		w.npcs[m.ID] = m
+	}
+
+	L := lua.NewState()
+	defer L.Close()
+	sc := &mobScript{L: L, n: n, w: w, o: self, now: time.Now()}
+	sc.env()
+
+	call := func(name string, nret int) []lua.LValue {
+		if err := L.CallByParam(lua.P{Fn: L.GetGlobal("_AIOBJ_" + name), NRet: nret, Protect: true}, lua.LNil); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		out := make([]lua.LValue, nret)
+		for i := nret - 1; i >= 0; i-- {
+			out[i] = L.Get(-1)
+			L.Pop(1)
+		}
+		return out
+	}
+
+	res := call("GetTeamInstMemberCount", 3)
+	if res[0] != lua.LNumber(1) || res[1] != lua.LTrue || res[2] != lua.LNumber(78) {
+		t.Fatalf("GetTeamInstMemberCount(needRobot=true) = %v", res)
+	}
+	w.inst.needRobot = false
+	res = call("GetTeamInstMemberCount", 3)
+	if res[0] != lua.LNumber(1) || res[1] != lua.LFalse || res[2] != lua.LNumber(78) {
+		t.Fatalf("GetTeamInstMemberCount(needRobot=false) = %v", res)
+	}
+
+	self.ai = &npcAI{aggro: map[int64]int32{
+		far.ID:  50,
+		mid.ID:  10,
+		near.ID: 20,
+	}}
+	if got := call("TargetNear", 1)[0]; got != luaID(near.ID) {
+		t.Fatalf("TargetNear within 40m = %v, want %v", got, luaID(near.ID))
+	}
+	if got := call("TargetFar", 1)[0]; got != luaID(mid.ID) {
+		t.Fatalf("TargetFar within 40m = %v, want %v", got, luaID(mid.ID))
+	}
+
+	// Only a target beyond 40m: both TargetNear and TargetFar must fall back to rageList()[0].
+	far2 := &NPC{ID: npcID(2, 5), TID: 103, World: 2, Faction: 256, X: 95, Z: 0}
+	far2.cb = npcCombat{raw: raw, reg: true}
+	w.npcs[far2.ID] = far2
+	self.ai.aggro = map[int64]int32{far.ID: 10, far2.ID: 30}
+	if got := call("TargetNear", 1)[0]; got != luaID(far2.ID) {
+		t.Fatalf("TargetNear >40m fallback = %v, want %v", got, luaID(far2.ID))
+	}
+	if got := call("TargetFar", 1)[0]; got != luaID(far2.ID) {
+		t.Fatalf("TargetFar >40m fallback = %v, want %v", got, luaID(far2.ID))
+	}
+}
+
+// TestTeamDungeonRobotHelpers verifies group dungeon helper bots (policy44.lua
+// -> policy46.lua) spawn in instance 6527 (map 170 / c70), register/learn
+// skills in real skillhost, move toward enemies, and deal damage or kill them.
+func TestTeamDungeonRobotHelpers(t *testing.T) {
+	s := liveInstServer(t)
+	tm := s.instTemplOf(6527)
+	if tm == nil {
+		t.Fatal("instance 6527 template not found")
+	}
+	if !tm.needRobot || tm.typ != 1 {
+		t.Fatalf("instance 6527: typ=%d needRobot=%v, want typ=1 needRobot=true", tm.typ, tm.needRobot)
+	}
+	const lvl = 78
+	p := &Player{RoleID: 7065, Prof: 1, Level: lvl, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
+	p.info.Detail = uproto.RoleDetail{Prof: 1, Level: lvl, WorldTid: 2, CampIndex: 255}
+	p.info.Bag = uproto.RoleBag{NormalCapacity: 48, EquipCapacity: 48, ServantCapacity: 48}
+	p.info.CreateTime = int32(time.Now().Unix())
+
+	s.world.add(p)
+	s.hostInstance(p, tm, 0, []*Player{p})
+	s.world.remove(p.RoleID)
+	var inst *instWorld
+	st := s.instSt()
+	st.mu.Lock()
+	for _, in := range st.byID {
+		if _, ok := in.pending[p.RoleID]; ok {
+			inst = in
+		}
+	}
+	st.mu.Unlock()
+	if inst == nil || !s.instLogin(p, inst.id, instLoginType, 0) {
+		t.Fatal("instance 6527 not created")
+	}
+	s.world.add(p)
+	s.world.markReady(p)
+	s.combatEnter(p)
+	s.instEnter(p)
+	s.refreshNPCs(p)
+
+	s.npcs.mu.Lock()
+	w := s.npcs.worlds[inst.key]
+	if w == nil || w.inst == nil || !w.inst.needRobot || w.inst.members != 1 {
+		s.npcs.mu.Unlock()
+		t.Fatalf("npcWorld for 6527 invalid: w=%v inst=%+v", w != nil, w.inst)
+	}
+	s.npcs.mu.Unlock()
+
+	type botStart struct {
+		x, z float32
+		tid  uint32
+	}
+	starts := map[int64]botStart{}
+	enemyHP0 := map[int64]int32{}
+	var botIDs []int64
+	start := time.Now()
+	maxMoved := float32(0)
+	anyCombat, anyTaught, anyDamaged := false, false, false
+	damagedCount, killedCount := 0, 0
+	var botTIDs []uint32
+
+	for sec := 0; sec < 55; sec++ {
+		s.refreshNPCs(p)
+		s.npcs.mu.Lock()
+		for id, o := range w.npcs {
+			if o.TID >= 9108 && o.TID <= 9207 {
+				if _, ok := starts[id]; !ok {
+					if o.Faction != 512 || !o.noHit {
+						s.npcs.mu.Unlock()
+						t.Fatalf("shadow bot %d (tid %d): faction=%d noHit=%v, want 512/true", id, o.TID, o.Faction, o.noHit)
+					}
+					starts[id] = botStart{x: o.X, z: o.Z, tid: o.TID}
+					botIDs = append(botIDs, id)
+					botTIDs = append(botTIDs, o.TID)
+				}
+				bs := starts[id]
+				if d := dist2D(bs.x, bs.z, o.X, o.Z); d > maxMoved {
+					maxMoved = d
+				}
+				if o.ai != nil {
+					anyCombat = true
+				}
+				if o.sc != nil && o.sc.taught {
+					anyTaught = true
+				}
+			} else if o.Faction == 256 && !o.noHit {
+				if _, ok := enemyHP0[id]; !ok {
+					enemyHP0[id] = o.MaxHP
+				}
+			}
+		}
+		if len(botIDs) == 4 && anyCombat && anyTaught && maxMoved > 5 {
+			dc, kc := 0, 0
+			for id, hp0 := range enemyHP0 {
+				o := w.npcs[id]
+				if o == nil || o.cb.dead {
+					kc++
+					dc++
+				} else if o.cb.hp < hp0 {
+					dc++
+				}
+			}
+			damagedCount, killedCount = dc, kc
+			if dc > 0 {
+				anyDamaged = true
+			}
+		}
+		s.npcs.mu.Unlock()
+		if len(botIDs) == 4 && anyCombat && anyTaught && maxMoved > 5 && anyDamaged {
+			t.Logf("6527: %d shadow bots %v spawned, moved up to %.1fm, taught=%v combat=%v damaged=%d killed=%d after %v",
+				len(botIDs), botTIDs, maxMoved, anyTaught, anyCombat, damagedCount, killedCount, time.Since(start).Round(time.Millisecond))
+			return
+		}
+		time.Sleep(time.Second)
+	}
+
+	s.npcs.mu.Lock()
+	enemyAlive, enemyTotal := 0, len(enemyHP0)
+	for id, hp0 := range enemyHP0 {
+		o := w.npcs[id]
+		if o == nil || o.cb.dead {
+			killedCount++
+			damagedCount++
+		} else {
+			enemyAlive++
+			if o.cb.hp < hp0 {
+				damagedCount++
+			}
+		}
+	}
+	var botStates []map[string]any
+	for _, id := range botIDs {
+		o := w.npcs[id]
+		if o == nil {
+			continue
+		}
+		bs := starts[id]
+		stMap := map[string]any{
+			"tid":    o.TID,
+			"dist":   dist2D(bs.x, bs.z, o.X, o.Z),
+			"reg":    o.cb.reg,
+			"dead":   o.cb.dead,
+			"combat": o.ai != nil,
+		}
+		if o.sc != nil {
+			stMap["taught"] = o.sc.taught
+			stMap["learn"] = len(o.sc.learn)
+			stMap["dance"] = o.sc.dance != nil
+		}
+		botStates = append(botStates, stMap)
+	}
+	s.npcs.mu.Unlock()
+	t.Fatalf("6527: bots=%d %v maxMoved=%.1f combat=%v taught=%v damaged=%d killed=%d enemies=%d/%d states=%v stats=%v",
+		len(botIDs), botTIDs, maxMoved, anyCombat, anyTaught, damagedCount, killedCount, enemyAlive, enemyTotal, botStates, s.Stats())
 }

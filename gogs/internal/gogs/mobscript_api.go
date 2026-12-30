@@ -233,7 +233,7 @@ func (sc *mobScript) env() {
 		if sc.w.inst == nil {
 			return push(L, num(0), lua.LFalse, num(0))
 		}
-		return push(L, num(float64(sc.w.inst.members)), lua.LFalse, num(float64(sc.w.inst.level)))
+		return push(L, num(float64(sc.w.inst.members)), lua.LBool(sc.w.inst.needRobot), num(float64(sc.w.inst.level)))
 	})
 	set("GetOnlineNumber", func(L *lua.LState) int { return push(L, num(float64(len(n.ext.people)))) })
 	set("GetLevelTop", func(L *lua.LState) int { return push(L, num(n.levelTop(int(argInt(L, 2))))) })
@@ -395,7 +395,8 @@ func (sc *mobScript) env() {
 		return func(L *lua.LState) int {
 			var best int64
 			var bd float32
-			for _, id := range sc.o.rageList() {
+			list := sc.o.rageList()
+			for _, id := range list {
 				a, ok := n.actorInfo(id)
 				if !ok || a.dead || a.world != sc.o.World {
 					continue
@@ -404,6 +405,9 @@ func (sc *mobScript) env() {
 				if d <= scriptFar && (best == 0 || (d > bd) == far) {
 					best, bd = id, d
 				}
+			}
+			if best == 0 && len(list) > 0 {
+				best = list[0]
 			}
 			return push(L, luaID(best))
 		}
@@ -612,11 +616,13 @@ func (sc *mobScript) skillTask(target int64, skill, level int32) (npcSkillTask, 
 // scriptMob is ObjectInterface::CreateMobs of a script: at a place of this
 // map, or around the monster.
 func (n *npcSystem) scriptMob(w *npcWorld, o *NPC, pack, mapID int32, pos [3]float32, rng float32) {
+	src := srcOf(o)
+	src.noLimit = true
 	if mapID > 0 && mapID == w.mapTid() {
-		n.createMinions(w, srcOf(o), pack, &pos, rng)
+		n.createMinions(w, src, pack, &pos, rng)
 		return
 	}
-	n.createMinions(w, srcOf(o), pack, nil, 0)
+	n.createMinions(w, src, pack, nil, 0)
 }
 
 // disappear is NPCImpl::LifeExhaust: gone without a death.

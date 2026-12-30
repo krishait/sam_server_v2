@@ -135,6 +135,7 @@ type instTempl struct {
 	packs                      map[uint32]uint32 // the tower: monster package -> monster of this floor
 	mode                       uint8             // ctrl: 0 = the members of a team go in without being asked
 	resume                     bool              // back into it after a lost connection (instance_resume.go)
+	needRobot                  bool              // robot_replacement @0x290: helper shadow bots in team dungeons
 	land                       int32             // the map it belongs to (leaguewar.go: its owner has a bonus)
 }
 
@@ -193,6 +194,7 @@ func (s *Server) instTemplOf(tid int32) *instTempl {
 	t.difficulty, t.levelMode, t.level, t.land = g(0xc), g(0x10), g(0x1c), g(0x18)
 	t.mode = uint8(g(0x68))
 	t.resume = len(r.Raw) >= 0x16c && g(0x168) != 0
+	t.needRobot = len(r.Raw) >= 0x294 && g(0x290) != 0
 	for i := 0; i < 2; i++ {
 		t.premise[i] = [2]int32{g(0x94 + 8*i), g(0x98 + 8*i)}
 		t.conds[i] = [2]int32{g(0xb0 + 8*i), g(0xb4 + 8*i)}
@@ -579,11 +581,15 @@ func (s *Server) instMake(t *instTempl, team int64, n int, level int32, mob uint
 	st.byID[inst.id], st.byKey[key] = inst, inst
 	st.mu.Unlock()
 
+	members := int32(n)
+	if t.typ == 1 {
+		members = int32(min(max(n, 1), 5))
+	}
 	sys := s.npcs
 	sys.mu.Lock()
 	sys.insts[key] = &npcInstWorld{mapTid: t.mapTid, packs: t.packs, ctrl: t.ctrl, bornTid: t.bornTid, rebornTid: t.rebornTid,
 		ratio: t.mobRatio(n), level: level, difficulty: t.difficulty, mazeMob: mob,
-		commander: t.commander, members: int32(n), battle: inst.battle != nil}
+		commander: t.commander, members: members, needRobot: t.typ == 1 && t.needRobot, battle: inst.battle != nil}
 	if inst.battle != nil {
 		sys.insts[key].chaos = inst.battle.chaos != nil
 		sys.insts[key].blood = inst.battle.blood != nil

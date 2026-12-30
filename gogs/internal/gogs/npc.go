@@ -161,6 +161,7 @@ type npcInstWorld struct {
 	packs     map[uint32]uint32 // a floor of the endless illusion: monster package -> its monster (InstanceWorldImpl::GetMonsterTID)
 	commander int32             // commander.go: the NPC whose script hears what happens
 	members   int32             // of the team it was made for (GetTeamInstMemberCount)
+	needRobot bool              // DYNAMIC_INSTANCE_CONFIG robot_replacement (GetTeamInstMemberCount)
 
 	ladder bool // ladder.go: the place of the opponent
 	battle bool // battle.go: rebornTid marks the place of the other side

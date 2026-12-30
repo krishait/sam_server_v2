@@ -38,6 +38,7 @@ type minionSrc struct {
 	caller  int64 // questunit.go, leaguemine.go: the player who called it
 	team    int64 // his team and guild
 	league  int64
+	noLimit bool // ObjectInterface::CreateMobs does not call SummonManager::TestSummonUnit
 }
 
 func srcOf(o *NPC) minionSrc {
@@ -92,7 +93,7 @@ func (n *npcSystem) createMinions(w *npcWorld, src minionSrc, pack int32, at *[3
 		if (boss || src.caller != 0 && cfg.levelMode != 0) && w.inst == nil {
 			t, raw = n.bossLevel(tid, t, src.level) // leaguemine.go
 		}
-		if src.id != 0 && maxCat > 0 { // SummonManager::TestSummonUnit
+		if src.id != 0 && maxCat > 0 && !src.noLimit { // SummonManager::TestSummonUnit (CreateMinors only)
 			var oldest *NPC
 			cnt := 0
 			for _, m := range w.npcs {
@@ -237,6 +238,7 @@ func (n *npcSystem) deathDeeds(w *npcWorld, o *NPC) {
 		}
 	}
 	src := srcOf(o)
+	src.noLimit = true
 	for i := 0; i < 4; i++ {
 		if id := int32(le32(raw, 432+4*i)); id > 0 {
 			n.createMinions(w, src, id, nil, 0)
