@@ -1028,3 +1028,103 @@ func TestCentralFlag2FailKicksAndCleansUp(t *testing.T) {
 	}
 	t.Fatal("cross DB base row should be deleted after flag=2 failTransfer")
 }
+
+func TestPlatformDeQueueNotifyDirectionFlags(t *testing.T) {
+	// 1. Cross -> Home must send Flag=2 (platformDeQueueCrossToHome).
+	cross := startDualClusterStack(t, 100, true, "")
+	cross.ctrl.centralInstMgr().setTestTeamTemplates(
+		map[int32]teamInstTemplate{
+			5374: {TID: 5374, MaxMembers: 5, NotFullEnter: true},
+		},
+		teamWaitConfig{MinMember: 1, MaxMember: 4, MaxWait: 50 * time.Millisecond},
+	)
+	homePeer := connectCentralClusterPeer(t, cross, 1)
+
+	const roleID int64 = 4001
+	_ = homePeer.pc.SendProto(uproto.TypePlatformMoveToCross, &uproto.PlatformMoveToCross{
+		ClusterID:    1,
+		PlatformType: PlatformTypeTeam,
+		TID:          5374,
+		LeaderID:     roleID,
+		MemberList: []uproto.PlatformMemberInfo{{
+			Accountid:  []byte("aid_dq1"),
+			Roleid:     roleID,
+			ClusterID:  1,
+			UclientSid: 101,
+		}},
+	})
+	invFr := waitCrossProto(t, homePeer, uproto.TypePlatformTeamInvite)
+	var inv uproto.PlatformTeamInvite
+	if err := decodeProto(invFr.payload, &inv); err != nil {
+		t.Fatal(err)
+	}
+	_ = homePeer.pc.SendProto(uproto.TypePlatformTeamInviteRe, &uproto.PlatformTeamInviteRe{
+		Retcode:      1,
+		Roleid:       roleID,
+		PlatformType: PlatformTypeTeam,
+		TID:          5374,
+		WaitTeamID:   inv.WaitTeamID,
+	})
+	dqFr := waitCrossProto(t, homePeer, uproto.TypePlatformDeQueueNotify)
+	var dq uproto.PlatformDeQueueNotify
+	if decodeProto(dqFr.payload, &dq) != nil || dq.Flag != platformDeQueueCrossToHome || dq.Roleid != roleID || dq.TID != 5374 {
+		t.Fatalf("expected Cross->Home PlatformDeQueueNotify Flag=2 role=%d tid=5374, got %+v", roleID, dq)
+	}
+
+	// 2. Home -> Cross must send Flag=1 (platformDeQueueHomeToCross).
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	centralCh := make(chan crossTestFrame, 32)
+	go func() {
+		conn, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			return
+		}
+		pc := newPeerConn("fake-central", 1, conn)
+		t.Cleanup(func() { pc.Close() })
+		_ = pc.SendProto(uproto.TypeLoadExchange, &uproto.LoadExchange{
+			ClusterID:         100,
+			GateVersion:       17859,
+			DataDataVersion:   229089,
+			DataStructVersion: 1,
+			TaskDataVersion:   231332,
+			TaskStructVersion: 101,
+		})
+		readPeerFrames(pc, func(typeID uint32, payload []byte) {
+			centralCh <- crossTestFrame{typeID: typeID, payload: append([]byte(nil), payload...)}
+		})
+	}()
+
+	home := startDualClusterStack(t, 2, false, ln.Addr().String())
+	deadline := time.Now().Add(4 * time.Second)
+	for !home.ctrl.CanCross() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !home.ctrl.CanCross() {
+		t.Fatal("home ctrl did not become CanCross")
+	}
+	_ = home.gate.pc.SendProto(uproto.TypePlatformCancel, &uproto.PlatformCancel{
+		Roleid:       roleID,
+		PlatformType: PlatformTypeTeam,
+		TID:          5374,
+		UclientSid:   102,
+	})
+	timer := time.After(4 * time.Second)
+	for {
+		select {
+		case fr := <-centralCh:
+			if fr.typeID == uproto.TypePlatformDeQueueNotify {
+				var hdq uproto.PlatformDeQueueNotify
+				if decodeProto(fr.payload, &hdq) != nil || hdq.Flag != platformDeQueueHomeToCross || hdq.Roleid != roleID || hdq.TID != 5374 {
+					t.Fatalf("expected Home->Cross PlatformDeQueueNotify Flag=1 role=%d tid=5374, got %+v", roleID, hdq)
+				}
+				return
+			}
+		case <-timer:
+			t.Fatal("timed out waiting for Home->Cross PlatformDeQueueNotify")
+		}
+	}
+}

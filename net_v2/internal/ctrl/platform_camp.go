@@ -945,6 +945,11 @@ func (m *PlatformManager) tryMatch(qk queueKey) {
 	}
 }
 
+const (
+	platformDeQueueHomeToCross uint8 = 1 // Home -> CentralCS (C++ TeamPlatform::HandleDeQueueNotify)
+	platformDeQueueCrossToHome uint8 = 2 // CentralCS -> Home (C++ TeamPlatform::HandleDeQueueNotify)
+)
+
 func (m *PlatformManager) sendDeQueueNotify(mem uproto.PlatformMemberInfo, platformType, tid int32) {
 	if mem.ClusterID != 0 && mem.ClusterID != m.srv.cfg.ClusterID && m.srv.cfg.CentralCS && m.srv.centralHub != nil {
 		m.srv.centralHub.SendToCluster(mem.ClusterID, uproto.TypePlatformDeQueueNotify, &uproto.PlatformDeQueueNotify{
@@ -952,6 +957,7 @@ func (m *PlatformManager) sendDeQueueNotify(mem uproto.PlatformMemberInfo, platf
 			PlatformType: platformType,
 			TID:          tid,
 			Roleid:       mem.Roleid,
+			Flag:         platformDeQueueCrossToHome,
 		})
 	}
 }
@@ -1373,7 +1379,7 @@ func (m *PlatformManager) HandleCancel(p *PeerConn, body []byte) {
 				PlatformType: msg.PlatformType,
 				TID:          msg.TID,
 				Roleid:       id,
-				Flag:         0,
+				Flag:         platformDeQueueHomeToCross,
 			})
 		}
 	}
@@ -1448,7 +1454,7 @@ func (m *PlatformManager) DebugTeamCancel(roleID int64, tid int32, reason int32)
 				PlatformType: PlatformTypeTeam,
 				TID:          tid,
 				Roleid:       id,
-				Flag:         0,
+				Flag:         platformDeQueueHomeToCross,
 			})
 		}
 	}
@@ -1512,7 +1518,7 @@ func (m *PlatformManager) HandleCancelByGS(body []byte) {
 				PlatformType: qk.PlatformType,
 				TID:          qk.TID,
 				Roleid:       msg.Roleid,
-				Flag:         0,
+				Flag:         platformDeQueueHomeToCross,
 			})
 		}
 	}

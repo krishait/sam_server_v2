@@ -441,7 +441,8 @@ func (m *PlatformManager) crossRegNotifyGone(t *crossRegTeam, key crossRegKey, c
 				Roleid: mem.Roleid, PlatformType: key.PlatformType, TID: key.TID, PoolID: key.PoolID, UclientSid: mem.UclientSid})
 		} else {
 			m.srv.centralHub.SendToCluster(cid, uproto.TypePlatformDeQueueNotify, &uproto.PlatformDeQueueNotify{
-				ClusterID: cid, PlatformType: key.PlatformType, TID: key.TID, Roleid: mem.Roleid})
+				ClusterID: cid, PlatformType: key.PlatformType, TID: key.TID, Roleid: mem.Roleid,
+				Flag: platformDeQueueCrossToHome})
 		}
 	}
 }

@@ -265,6 +265,7 @@ func (m *PlatformManager) homeLeft(mem uproto.PlatformMemberInfo, qk queueKey, r
 			PlatformType: qk.PlatformType,
 			TID:          qk.TID,
 			Roleid:       mem.Roleid,
+			Flag:         platformDeQueueHomeToCross,
 		})
 	}
 }
