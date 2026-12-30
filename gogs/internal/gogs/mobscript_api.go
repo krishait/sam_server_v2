@@ -492,8 +492,18 @@ func (sc *mobScript) env() {
 	set("GetWeddingPlayerName", func(L *lua.LState) int { // cruise.go
 		return push(L, lua.LString(n.ext.wedding[0]), lua.LString(n.ext.wedding[1]))
 	})
-	set("IsPurgatoryWarDay", ret(lua.LFalse))
-	set("IsCampWarDay", ret(lua.LFalse))
+	openTime := func() int64 {
+		if n.ext != nil && n.ext.serverOpenTime != nil {
+			return n.ext.serverOpenTime()
+		}
+		return 0
+	}
+	set("IsPurgatoryWarDay", func(L *lua.LState) int {
+		return push(L, lua.LBool(isPurgatoryWarDay(n.now(), openTime())))
+	})
+	set("IsCampWarDay", func(L *lua.LState) int {
+		return push(L, lua.LBool(isCampWarDay(n.now(), openTime())))
+	})
 	set("HomeInfo", func(L *lua.LState) int { // home.go
 		statu, v, ok := int32(-1), int32(-1), false
 		if n.ext.homeInfo != nil {
@@ -508,10 +518,66 @@ func (sc *mobScript) env() {
 	set("GetTableTop", ret(luaID(0), num(0)))
 	set("GetLeagueMaster", ret(luaID(0)))
 	set("GetDropOwnerList", func(L *lua.LState) int { return push(L, L.NewTable()) })
-	for _, k := range []string{"DropItem", "ChangeTarget", "SetPortraitInfo",
+	set("ChangeTarget", func(L *lua.LState) int {
+		if id := argID(L, 2); id > 0 && sc.dance != nil {
+			sc.dance.target = id
+		}
+		return 0
+	})
+	set("SetPortraitInfo", func(L *lua.LState) int {
+		id := argID(L, 2)
+		if id <= 0 || isNPCID(id) {
+			return 0
+		}
+		changed := sc.o.portraitRole != id
+		sc.o.portraitRole = id
+		sc.o.portraitScale = float32(argNum(L, 3))
+		if changed {
+			n.sendInfo(sc.o)
+		}
+		return 0
+	})
+	for _, k := range []string{"DropItem",
 		"TriggerQTE", "AddForceMoveTask", "GiveUpTask", "ModifyLeagueReputation"} {
 		set(k, nop)
 	}
+}
+
+// warWeekBegin is CheckTimeHelper::GetWeekBegin: Monday 05:00 local time.
+func warWeekBegin(t int64) int64 {
+	tm := time.Unix(t, 0).In(time.Local)
+	var back int
+	switch tm.Weekday() {
+	case time.Monday:
+		if tm.Hour() <= 4 {
+			back = 7
+		}
+	case time.Sunday:
+		back = 6
+	default:
+		back = int(tm.Weekday()) - 1
+	}
+	day5 := time.Date(tm.Year(), tm.Month(), tm.Day(), 5, 0, 0, 0, time.Local).Unix()
+	return day5 - int64(back)*86400
+}
+
+// isPurgatoryWarDay is script_IsPurgatoryWar: Sunday of every odd week since server open.
+func isPurgatoryWarDay(now time.Time, openTime int64) bool {
+	if now.In(time.Local).Weekday() != time.Sunday {
+		return false
+	}
+	diff := warWeekBegin(now.Unix()) - warWeekBegin(openTime)
+	days := (diff % (14 * 86400)) / 86400
+	return days == 7 || days == 6
+}
+
+// isCampWarDay is script_IsCampWarDay: Sunday of every even week since server open.
+func isCampWarDay(now time.Time, openTime int64) bool {
+	if now.In(time.Local).Weekday() != time.Sunday {
+		return false
+	}
+	diff := warWeekBegin(now.Unix()) - warWeekBegin(openTime)
+	return diff%(14*86400) == 0
 }
 
 // utf16le is how the chat carries text.

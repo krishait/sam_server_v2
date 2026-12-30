@@ -69,8 +69,10 @@ type NPC struct {
 	ai *npcAI     // npc_ai.go: the fight, nil when idle
 	sm *npcSummon // summon.go: summoned by a player, nil for the others
 
-	shadow *shadowOf   // ladder.go: the copy of a player
-	power  *fightStats // blood.go: its values instead of those of the template or the player
+	shadow        *shadowOf   // ladder.go: the copy of a player
+	portraitRole  int64       // SetPortraitInfo: player shown in boss portrait
+	portraitScale float32     // SetPortraitInfo: scale parameter
+	power         *fightStats // blood.go: its values instead of those of the template or the player
 
 	owner   int64      // exclusive.go: only this player sees it and fights it (0: all)
 	sa      *spawnArea // spawner.go: the area that made it (nil: a script, a death, a skill)
@@ -606,6 +608,8 @@ func npcInfo(o *NPC) map[string]any {
 	}
 	if sh := o.shadow; sh != nil { // ladder.go
 		m["portrait_roleId"], m["b"], m["name"] = sh.role, uint8(len(sh.name)), sh.name
+	} else if o.portraitRole != 0 {
+		m["portrait_roleId"] = o.portraitRole
 	}
 	if o.sm != nil { // summon.go
 		m["idSummonedMaster"], m["idSummonedTeam"], m["idSummonedLeague"] = o.sm.master, int64(0), int64(0)

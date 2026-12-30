@@ -46,7 +46,8 @@ const (
 
 	summonLeagueBoss = 3
 
-	cdMapOwner = 10000 // common data 0: 10000 + map tid = the guild that owns it, hex text
+	cdMapOwner       = 10000  // common data 0: 10000 + map tid = the guild that owns it, hex text
+	cdServerOpenTime = 300000 // 0x493e0: Game::ServerOpenTime()
 )
 
 // leagueMineErr is the error of a result of ctrl (0: none is shown).
@@ -56,10 +57,11 @@ var leagueMineErr = [8]int32{1: 53, 2: errMineNoLeague, 3: 134, 4: 132, 5: 135, 
 var leagueMaps = [9][3]int32{{2, 2, 3}, {3, 2, 3}, {10, 10, 12}, {12, 10, 12}, {8, 8, 11}, {11, 8, 11}, {6, 6, 6}, {9, 52, 9}, {52, 52, 9}}
 
 type leagueMines struct {
-	mu     sync.Mutex
-	owners map[int32]int64 // map -> guild
-	levels map[int32]uint8 // XMLConfigMan::GetLevelRequired
-	once   sync.Once
+	mu       sync.Mutex
+	owners   map[int32]int64 // map -> guild
+	levels   map[int32]uint8 // XMLConfigMan::GetLevelRequired
+	openTime int64           // cdServerOpenTime (300000)
+	once     sync.Once
 }
 
 // onCommonData is CommonDataSync {u32 n, n x {i32 key, i32 op 2 (set), u32 size,
@@ -95,8 +97,19 @@ func (s *Server) onCommonData(m *uproto.CommonDataSync) {
 		if key == cdServerStage && size == 4 {
 			stage = int32(le32(d, 13))
 		}
+		if key == cdServerOpenTime && size == 4 {
+			lm.openTime = int64(int32(le32(d, 13)))
+		}
 		d = d[13+size:]
 	}
+}
+
+// serverOpenTime is Game::ServerOpenTime (common data 0 key 300000).
+func (s *Server) serverOpenTime() int64 {
+	lm := &s.leagueMine
+	lm.mu.Lock()
+	defer lm.mu.Unlock()
+	return lm.openTime
 }
 
 // mapOwner is Game::GetMapOwnerLeague.

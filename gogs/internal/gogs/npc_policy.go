@@ -199,11 +199,15 @@ type aiTimer struct {
 
 // npcPolicy is ai_trigger::policy of one monster.
 type npcPolicy struct {
-	id     int32
-	trigs  []*aiTrigState
-	timers []aiTimer
-	next   time.Time
+	id         int32
+	trigs      []*aiTrigState
+	timers     []aiTimer
+	next       time.Time
+	searchList []int64 // op 47/48: SearchNearBy -> AddSearchListToAggroList
+	searchType int32
 }
+
+const searchNearbyMax = 20 // AIPolicy::SearchNearBy cap (0x14)
 
 // npcExt is what npc_ai.go and npc_policy.go keep for the line. Guarded by
 // npcSystem.mu (aggroEv is atomic).
@@ -227,6 +231,8 @@ type npcExt struct {
 	homeInfo func(world, house int32) (statu, value int32, ok bool)
 	// topLevel is GetLevelTop from the top list of the server (top_title.go).
 	topLevel func(num int) (float64, bool)
+	// serverOpenTime is Game::ServerOpenTime (common data 0 key 300000).
+	serverOpenTime func() int64
 }
 
 type npcCastReq struct {
@@ -544,14 +550,109 @@ func (n *npcSystem) polOp(c *aiCtx, st *npcPolicy, ts *aiTrigState, op aiOp) boo
 		n.scriptMob(c.w, o, int32(op.p[0]), int32(op.p[1]), [3]float32{float32(op.p[2]), float32(op.p[3]), float32(op.p[4])}, float32(op.p[5]))
 	case 18: // create_mine {pack}
 		n.createMines(c.w, srcOf(o), int32(op.p[0]))
+	case 20: // switch_path {path, loop, run}
+		n.setPath(c.w, o, int32(op.p[0]), int(op.p[1]), op.p[2] != 0)
 	case 21: // disappear
 		n.disappear(c.w, o)
 		return false
 	case 26: // send_event: scripts of the monsters around (nobody listens)
+	case 32: // change_faction {bit 0..31}
+		if f := int(op.p[0]); f >= 0 && f <= 31 {
+			n.changeFaction(c.w, o, f+1)
+		}
+	case 39: // drop_item {droptable_id} via skillhost op 0x14
+		tid := uint32(op.p[0])
+		if tid == 0 {
+			break
+		}
+		var owner int64
+		if id := n.polTarget(c, op.tgt); id > 0 && !isNPCID(id) {
+			owner = id
+		}
+		if owner == 0 {
+			for _, id := range o.rageList() {
+				if id > 0 && !isNPCID(id) {
+					owner = id
+					break
+				}
+			}
+		}
+		if owner == 0 {
+			players := c.players
+			if players == nil {
+				players = x.people
+			}
+			var bestDist float32
+			for id, pl := range players {
+				if id <= 0 || isNPCID(id) || pl.dead || pl.world != o.World {
+					continue
+				}
+				d := dist2D(o.X, o.Z, pl.x, pl.z)
+				if owner == 0 || d < bestDist {
+					owner, bestDist = id, d
+				}
+			}
+		}
+		if owner != 0 {
+			npcID, world, px, py, pz := o.ID, o.World, o.X, o.Y, o.Z
+			n.act(func(s *Server) {
+				if s.combat == nil || !s.combat.link.up() {
+					return
+				}
+				w := &skillW{}
+				w.i64(npcID).i64(owner).i32(world).f32(px).f32(py).f32(pz).u8(1).u32(tid).u8(0)
+				s.combat.link.send(0x14, w)
+			})
+		}
 	case 41: // simple transform {template}
 		n.simpleShape(o, int32(op.p[0]))
 	case 44: // change_strong_factor {factor, ms}
 		n.changeStrong(o, float32(op.p[0]), int32(op.p[1]))
+	case 47: // search_nearby {type, radius}
+		st.searchList = st.searchList[:0]
+		typ, rng := int32(op.p[0]), float32(op.p[1])
+		if rng > 0 && !o.cb.dead && c.w != nil {
+			if typ == 0 {
+				players := c.players
+				if players == nil {
+					players = x.people
+				}
+				for id, pl := range players {
+					if len(st.searchList) >= searchNearbyMax {
+						break
+					}
+					if id > 0 && !isNPCID(id) && !pl.dead && !pl.sneak && pl.world == o.World && n.fights(o, id) && dist2D(o.X, o.Z, pl.x, pl.z) <= rng {
+						st.searchList = append(st.searchList, id)
+					}
+				}
+				for _, t := range c.w.npcs {
+					if len(st.searchList) >= searchNearbyMax {
+						break
+					}
+					if t.ID != o.ID && t.sm == nil && !t.cb.dead && n.foes(o, t) && dist2D(o.X, o.Z, t.X, t.Z) <= rng {
+						st.searchList = append(st.searchList, t.ID)
+					}
+				}
+			} else {
+				for _, t := range c.w.npcs {
+					if len(st.searchList) >= searchNearbyMax {
+						break
+					}
+					if t.ID != o.ID && !t.cb.dead && !n.foes(o, t) && dist2D(o.X, o.Z, t.X, t.Z) <= rng {
+						st.searchList = append(st.searchList, t.ID)
+					}
+				}
+			}
+			if len(st.searchList) > 0 {
+				st.searchType = typ
+			}
+		}
+	case 48: // searchlist_to_aggrolist
+		if st.searchType == 0 {
+			for _, id := range st.searchList {
+				n.addAggro(o, id, 1, c.now)
+			}
+		}
 	case 49: // say {text id, type, distance}
 		n.say(c.w, o, fmt.Sprintf("@%d", int32(op.p[0])), int32(op.p[1]), float32(op.p[2]))
 	case 25: // ask_help {faction mask, range}

@@ -176,6 +176,7 @@ func New(cfg Config) *Server {
 		if s.npcs.ext != nil {
 			s.npcs.ext.homeInfo = s.homeLua
 			s.npcs.ext.topLevel = s.topLevel
+			s.npcs.ext.serverOpenTime = s.serverOpenTime
 		}
 	}
 	s.tops.stop, s.tops.wake = make(chan struct{}), make(chan struct{}, 1)

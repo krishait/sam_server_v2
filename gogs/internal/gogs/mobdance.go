@@ -15,19 +15,25 @@ type mobDance struct {
 // danceBeat is NPCMoveWhileSkilling::Run (GetTargetposByLogic). Caller holds n.mu.
 func (n *npcSystem) danceBeat(w *npcWorld, o *NPC, m *mobDance, players map[int64]npcAIPlayer, p npcAIParams) []npcMoveMsg {
 	id := m.target
-	if _, ok := players[id]; !ok {
+	var tx, tz float32
+	if pl, ok := players[id]; ok && pl.world == o.World {
+		tx, tz = pl.x, pl.z
+	} else if a, ok := n.actorInfo(id); ok && !a.dead && a.world == o.World {
+		tx, tz = a.x, a.z
+	} else {
 		id = o.ai.target
-	}
-	pl, ok := players[id]
-	if !ok || pl.world != o.World {
-		return nil
+		pl, ok := players[id]
+		if !ok || pl.world != o.World {
+			return nil
+		}
+		tx, tz = pl.x, pl.z
 	}
 	around := func() (x, z float32) {
 		r := float64(m.min + n.rnd.Float32()*(m.max-m.min))
 		a := float64(n.rnd.Intn(360)) * math.Pi / 180
-		return pl.x + float32(r*math.Cos(a)), pl.z + float32(r*math.Sin(a))
+		return tx + float32(r*math.Cos(a)), tz + float32(r*math.Sin(a))
 	}
-	d := dist2D(o.X, o.Z, pl.x, pl.z)
+	d := dist2D(o.X, o.Z, tx, tz)
 	helpless := false
 	if v, ok := n.actorInfo(id); ok {
 		helpless = v.seal&(sealSilent|sealIdle) != 0
@@ -38,11 +44,11 @@ func (n *npcSystem) danceBeat(w *npcWorld, o *NPC, m *mobDance, players map[int6
 		x, z = around()
 	case d > m.max: // to the middle of the range
 		k := (d - (m.max+m.min)/2) / d
-		x, z = o.X+(pl.x-o.X)*k, o.Z+(pl.z-o.Z)*k
+		x, z = o.X+(tx-o.X)*k, o.Z+(tz-o.Z)*k
 	case d < 0.01:
 		x, z = around()
 	case d < m.min:
-		x, z = o.X+(o.X-pl.x)*m.min/d, o.Z+(o.Z-pl.z)*m.min/d
+		x, z = o.X+(o.X-tx)*m.min/d, o.Z+(o.Z-tz)*m.min/d
 	case n.rnd.Float64() <= m.inside:
 		x, z = around()
 	default:
