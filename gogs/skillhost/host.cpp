@@ -1029,9 +1029,20 @@ static void applyHurt(ActiveImpl* t, const XID& att, const attacker_info_t& ainf
   dmg = hitOnPlayer(realAtt, t, capHit(t, dmg), true);
   markCombat(t, realAtt);
   fury_hurt(t, realAtt, ainfo, dmg);
-  Out p;
-  p.u16(46).i64(att.id).i32(dmg).u8(0);  // object_be_hurt
-  sendS2C(S2C_AROUND, t->id, p);
+  // PlayerDispatcher::be_hurt / NPCDispatcher::be_hurt (S2C 46 object_be_hurt):
+  //   flag=1 -> S2C_SELF to attacking player with victim id ("you hurt target")
+  //   flag=0 -> S2C_SELF to victim player with attacker id ("you were hurt")
+  // Never S2C_AROUND: bystanders interpret flag=0 as damage on themselves.
+  if (ActiveImpl* ap = playerOf(find(realAtt)); ap && ap != t) {
+    Out pa;
+    pa.u16(46).i64(t->id.id).i32(dmg).u8(1);
+    sendS2C(S2C_SELF, ap->id, pa);
+  }
+  if (!t->npc) {
+    Out pv;
+    pv.u16(46).i64(att.id).i32(dmg).u8(0);
+    sendS2C(S2C_SELF, t->id, pv);
+  }
   t->hp() -= dmg;
   if (t->hp() < 0) t->hp() = 0;
   fury_flush(t, false);
