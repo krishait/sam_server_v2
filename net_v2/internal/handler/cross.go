@@ -183,87 +183,68 @@ func (h *Handler) savePlayerData(aid []byte, roleID int64, srcClusterID int32, d
 	}
 
 	switch flag {
-	case 1, 3: // CSToCentralCS (1) / DirectToCentralCS (3)
-		key := uproto.KeyI64(roleID)
-		ret := uproto.ErrSuccess
-		err := h.Store.WriteTx(func(tx *store.Tx) error {
-			if len(aid) > 0 {
-				accKey := uproto.KeyOctets(aid)
-				acc := data.Account
-				if aRaw, ok, _ := tx.Get("account", accKey); ok {
-					var existing uproto.Account
-					if decodeMsg(aRaw, &existing) == nil {
-						acc = existing
-					}
-				}
-				found := false
-				for _, id := range acc.Rolelist {
-					if id == roleID {
-						found = true
-						break
-					}
-				}
-				if !found {
-					acc.Rolelist = append(acc.Rolelist, roleID)
-				}
-				if len(acc.Accountname) == 0 && len(data.Account.Accountname) > 0 {
-					acc.Accountname = bytes.Clone(data.Account.Accountname)
-				}
-				acc.LoginTime = h.Now()
-				if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
+	case 1: // CSToCentralCS
+		if len(data.Base.Name) == 0 && data.Detail.Level == 0 {
+			return uproto.ErrDBVerifyFailed
+		}
+		return h.saveCrossEntry(aid, roleID, srcClusterID, data, dataTimestamp)
+
+	case 3: // DirectToCentralCS: home may send empty AccountPlayerData expecting the role to already live on CentralCS.
+		if len(data.Base.Name) == 0 && data.Detail.Level == 0 {
+			key := uproto.KeyI64(roleID)
+			ret := uproto.ErrSuccess
+			err := h.Store.WriteTx(func(tx *store.Tx) error {
+				bRaw, ok, err := tx.Get("base", key)
+				if err != nil {
 					return err
 				}
-				_ = tx.UpsertAccountIndex(accountIndexFromProto(string(aid), &acc))
+				if !ok {
+					ret = uproto.ErrDBNotFound
+					return nil
+				}
+				var rb uproto.RoleBase
+				if decodeMsg(bRaw, &rb) != nil {
+					ret = uproto.ErrDBDecode
+					return nil
+				}
+				if len(rb.Name) == 0 ||
+					(len(aid) > 0 && !bytes.Equal(rb.Accountid, aid)) ||
+					(srcClusterID > 0 && rb.SrcClusterId != srcClusterID) ||
+					(rb.Status&uproto.BaseStatusFrozen) != 0 {
+					ret = uproto.ErrDBVerifyFailed
+					return nil
+				}
+				dRaw, ok, err := tx.Get("detail", key)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					ret = uproto.ErrDBVerifyFailed
+					return nil
+				}
+				var rd uproto.RoleDetail
+				if decodeMsg(dRaw, &rd) != nil || rd.Level == 0 {
+					ret = uproto.ErrDBVerifyFailed
+					return nil
+				}
+				rb.LastLoginTime = h.Now()
+				if err := tx.Put("base", key, encodeMsg(&rb)); err != nil {
+					return err
+				}
+				_ = tx.UpsertRoleIndex(roleIndexRow(&rb, &rd))
+				return nil
+			})
+			if err != nil {
+				return uproto.ErrDBUnknown
 			}
-
-			rb := data.Base
-			rb.Const0 = 1
-			rb.Id = roleID
-			if len(rb.Accountid) == 0 {
-				rb.Accountid = bytes.Clone(aid)
-			}
-			rb.Status &^= uproto.BaseStatusFrozen
-			if rb.Status == 0 {
-				rb.Status = uproto.BaseStatusDefault
-			}
-			if srcClusterID > 0 {
-				rb.SrcClusterId = srcClusterID
-			}
-			if dataTimestamp > 0 {
-				rb.DataTimestamp = dataTimestamp
-			}
-			rb.LastLoginTime = h.Now()
-			if err := tx.Put("base", key, encodeMsg(&rb)); err != nil {
-				return err
-			}
-			if len(rb.Name) > 0 {
-				_ = tx.Put("rolename", uproto.KeyOctets(rb.Name), key)
-			}
-
-			rd := data.Detail
-			rd.Const0 = 1
-			rd.Id = roleID
-			if err := tx.Put("detail", key, encodeMsg(&rd)); err != nil {
-				return err
-			}
-			if err := tx.Put("bag", key, encodeMsg(&data.Bag)); err != nil {
-				return err
-			}
-			if err := tx.Put("task", key, encodeMsg(&data.Task)); err != nil {
-				return err
-			}
-			if err := tx.Put("friends", key, encodeMsg(&data.Friends)); err != nil {
-				return err
-			}
-			_ = tx.UpsertRoleIndex(roleIndexRow(&rb, &rd))
-			return nil
-		})
-		if err != nil {
-			return uproto.ErrDBUnknown
+			return ret
 		}
-		return ret
+		return h.saveCrossEntry(aid, roleID, srcClusterID, data, dataTimestamp)
 
 	case 2: // CentralCSToCS: unfreeze & merge returned character state into home DB
+		if data.Detail.Level == 0 {
+			return uproto.ErrDBVerifyFailed
+		}
 		key := uproto.KeyI64(roleID)
 		ret := uproto.ErrSuccess
 		err := h.Store.WriteTx(func(tx *store.Tx) error {
@@ -347,6 +328,87 @@ func (h *Handler) savePlayerData(aid []byte, roleID int64, srcClusterID int32, d
 	default:
 		return 147
 	}
+}
+
+func (h *Handler) saveCrossEntry(aid []byte, roleID int64, srcClusterID int32, data *uproto.AccountPlayerData, dataTimestamp int32) int32 {
+	key := uproto.KeyI64(roleID)
+	ret := uproto.ErrSuccess
+	err := h.Store.WriteTx(func(tx *store.Tx) error {
+		if len(aid) > 0 {
+			accKey := uproto.KeyOctets(aid)
+			acc := data.Account
+			if aRaw, ok, _ := tx.Get("account", accKey); ok {
+				var existing uproto.Account
+				if decodeMsg(aRaw, &existing) == nil {
+					acc = existing
+				}
+			}
+			found := false
+			for _, id := range acc.Rolelist {
+				if id == roleID {
+					found = true
+					break
+				}
+			}
+			if !found {
+				acc.Rolelist = append(acc.Rolelist, roleID)
+			}
+			if len(acc.Accountname) == 0 && len(data.Account.Accountname) > 0 {
+				acc.Accountname = bytes.Clone(data.Account.Accountname)
+			}
+			acc.LoginTime = h.Now()
+			if err := tx.Put("account", accKey, encodeMsg(&acc)); err != nil {
+				return err
+			}
+			_ = tx.UpsertAccountIndex(accountIndexFromProto(string(aid), &acc))
+		}
+
+		rb := data.Base
+		rb.Const0 = 1
+		rb.Id = roleID
+		if len(rb.Accountid) == 0 {
+			rb.Accountid = bytes.Clone(aid)
+		}
+		rb.Status &^= uproto.BaseStatusFrozen
+		if rb.Status == 0 {
+			rb.Status = uproto.BaseStatusDefault
+		}
+		if srcClusterID > 0 {
+			rb.SrcClusterId = srcClusterID
+		}
+		if dataTimestamp > 0 {
+			rb.DataTimestamp = dataTimestamp
+		}
+		rb.LastLoginTime = h.Now()
+		if err := tx.Put("base", key, encodeMsg(&rb)); err != nil {
+			return err
+		}
+		if len(rb.Name) > 0 {
+			_ = tx.Put("rolename", uproto.KeyOctets(rb.Name), key)
+		}
+
+		rd := data.Detail
+		rd.Const0 = 1
+		rd.Id = roleID
+		if err := tx.Put("detail", key, encodeMsg(&rd)); err != nil {
+			return err
+		}
+		if err := tx.Put("bag", key, encodeMsg(&data.Bag)); err != nil {
+			return err
+		}
+		if err := tx.Put("task", key, encodeMsg(&data.Task)); err != nil {
+			return err
+		}
+		if err := tx.Put("friends", key, encodeMsg(&data.Friends)); err != nil {
+			return err
+		}
+		_ = tx.UpsertRoleIndex(roleIndexRow(&rb, &rd))
+		return nil
+	})
+	if err != nil {
+		return uproto.ErrDBUnknown
+	}
+	return ret
 }
 
 func roleIndexRow(rb *uproto.RoleBase, rd *uproto.RoleDetail) store.RoleIndexRow {

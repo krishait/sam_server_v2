@@ -338,3 +338,106 @@ func TestCrossReturnPreservesHomeGameConfig(t *testing.T) {
 		return nil
 	})
 }
+
+func TestSavePlayerDataFlag3DirectToCentralCS(t *testing.T) {
+	crossH, crossSt := openCrossTestHandler(t)
+	aid := []byte("uid_flag3")
+	roleID := int64(20578304)
+
+	// 1. flag=3 with empty AccountPlayerData when role does not exist -> ErrDBNotFound, no row created.
+	raw, err := crossH.HandleRPC(nil, uproto.TypeDBSavePlayerData, 1, encodeMsg(&uproto.DBSavePlayerDataReq{
+		Accountid:    aid,
+		Roleid:       roleID,
+		SrcClusterId: 1,
+		Flag:         3,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res uproto.DBSavePlayerDataRes
+	if err := decodeMsg(raw, &res); err != nil || res.Retcode != uproto.ErrDBNotFound {
+		t.Fatalf("flag=3 missing role: got ret=%d err=%v, want ErrDBNotFound(%d)", res.Retcode, err, uproto.ErrDBNotFound)
+	}
+	_ = crossSt.ReadTx(func(tx *store.Tx) error {
+		if _, ok, _ := tx.Get("base", uproto.KeyI64(roleID)); ok {
+			t.Fatal("flag=3 missing role must not create an empty t_base row")
+		}
+		return nil
+	})
+
+	// 2. flag=1 with empty AccountPlayerData -> ErrDBVerifyFailed.
+	raw, err = crossH.HandleRPC(nil, uproto.TypeDBSavePlayerData, 2, encodeMsg(&uproto.DBSavePlayerDataReq{
+		Accountid:    aid,
+		Roleid:       roleID,
+		SrcClusterId: 1,
+		Flag:         1,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := decodeMsg(raw, &res); err != nil || res.Retcode != uproto.ErrDBVerifyFailed {
+		t.Fatalf("flag=1 empty data: got ret=%d err=%v, want ErrDBVerifyFailed(%d)", res.Retcode, err, uproto.ErrDBVerifyFailed)
+	}
+
+	// 3. Save a valid role via flag=1, then send empty flag=3 -> ErrSuccess and role preserved intact.
+	validData := uproto.AccountPlayerData{
+		Account: uproto.Account{Accountname: []byte("acc_flag3"), Rolelist: []int64{roleID}, Status: 1},
+		Base: uproto.RoleBase{
+			Const0:       1,
+			Id:           roleID,
+			Name:         uproto.EncodeUTF16LE("Hero"),
+			Accountid:    aid,
+			Status:       uproto.BaseStatusDefault,
+			SrcClusterId: 1,
+			LeagueId:     131074,
+		},
+		Detail: uproto.RoleDetail{Const0: 1, Id: roleID, Level: 80},
+	}
+	raw, err = crossH.HandleRPC(nil, uproto.TypeDBSavePlayerData, 3, encodeMsg(&uproto.DBSavePlayerDataReq{
+		Accountid:    aid,
+		Roleid:       roleID,
+		SrcClusterId: 1,
+		Data:         validData,
+		Flag:         1,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := decodeMsg(raw, &res); err != nil || res.Retcode != uproto.ErrSuccess {
+		t.Fatalf("flag=1 valid save failed: ret=%d err=%v", res.Retcode, err)
+	}
+
+	raw, err = crossH.HandleRPC(nil, uproto.TypeDBSavePlayerData, 4, encodeMsg(&uproto.DBSavePlayerDataReq{
+		Accountid:    aid,
+		Roleid:       roleID,
+		SrcClusterId: 1,
+		Flag:         3,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := decodeMsg(raw, &res); err != nil || res.Retcode != uproto.ErrSuccess {
+		t.Fatalf("flag=3 empty on existing role failed: ret=%d err=%v", res.Retcode, err)
+	}
+	_ = crossSt.ReadTx(func(tx *store.Tx) error {
+		bRaw, ok, _ := tx.Get("base", uproto.KeyI64(roleID))
+		if !ok {
+			t.Fatal("t_base missing after flag=3")
+		}
+		var rb uproto.RoleBase
+		_ = decodeMsg(bRaw, &rb)
+		if got := uproto.DecodeUTF16LE(rb.Name); got != "Hero" || rb.LeagueId != 131074 {
+			t.Fatalf("flag=3 corrupted base: name=%q league=%d", got, rb.LeagueId)
+		}
+		dRaw, ok, _ := tx.Get("detail", uproto.KeyI64(roleID))
+		if !ok {
+			t.Fatal("t_detail missing after flag=3")
+		}
+		var rd uproto.RoleDetail
+		_ = decodeMsg(dRaw, &rd)
+		if rd.Level != 80 {
+			t.Fatalf("flag=3 corrupted detail: level=%d", rd.Level)
+		}
+		return nil
+	})
+}

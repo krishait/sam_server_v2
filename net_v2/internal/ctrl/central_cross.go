@@ -1084,7 +1084,8 @@ func (m *CrossManager) sendBackNoIdentity(roleID int64, aid []byte, srcClusterID
 	}, 10*time.Second)
 	if err == nil {
 		var fetchRes uproto.DBFetchPlayerDataNoIdenRes
-		if decodeProto(resBytes, &fetchRes) == nil && fetchRes.Retcode == uproto.ErrSuccess {
+		if decodeProto(resBytes, &fetchRes) == nil && fetchRes.Retcode == uproto.ErrSuccess &&
+			len(fetchRes.Data.Base.Name) > 0 && fetchRes.Data.Detail.Level > 0 {
 			_ = m.srv.sendToClusterOrCross(srcClusterID, uproto.TypeSendDataNoIdentity, &uproto.SendDataNoIdentity{
 				Accountid:     aid,
 				Roleid:        roleID,
