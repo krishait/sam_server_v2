@@ -560,3 +560,73 @@ func TestDualModeCrossPlatformTransferAndCamp(t *testing.T) {
 		t.Fatalf("unexpected cross unknown_ids: %v", u)
 	}
 }
+
+func TestCentralHubBroadcastsLoadExchangeOnLineRegister(t *testing.T) {
+	cCfg := DefaultConfig()
+	cCfg.ClusterID = 100
+	cCfg.CtrlListen = "127.0.0.1:0"
+	cCfg.LineListen = "127.0.0.1:0"
+	cCfg.DBAddr = "127.0.0.1:1"
+	cCfg.QueryAddr = ""
+	cCfg.BillingAddr = ""
+	cCfg.HestiaAddr = ""
+	cCfg.CentralCS = true
+	cCfg.CentralCtrlListen = "127.0.0.1:0"
+	cCfg.GateVersion = 17859
+	cCfg.DataDataVersion = 229089
+	cCfg.DataStructVersion = 1
+	cCfg.TaskDataVersion = 231332
+	cCfg.TaskStructVersion = 101
+
+	srv := NewServer(cCfg, NewPermissiveAuthChecker())
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { srv.Close() })
+
+	// Cluster peer connects BEFORE any GS line registers.
+	peer := dialCrossTestPeer(t, srv.centralHub.Addr().String())
+	initFr := waitCrossProto(t, peer, uproto.TypeLoadExchange)
+	var initMsg uproto.LoadExchange
+	if err := decodeProto(initFr.payload, &initMsg); err != nil {
+		t.Fatal(err)
+	}
+	if len(initMsg.LineStatus) != 0 {
+		t.Fatalf("expected 0 lines on initial connect, got %d", len(initMsg.LineStatus))
+	}
+
+	// Register cluster peer so BroadcastClusters targets it.
+	// onCentralServerFrame must NOT echo LoadExchange back (C++ ctrl echoes LoadExchange, which causes a ping-pong loop).
+	_ = peer.pc.SendProto(uproto.TypeLoadExchange, &uproto.LoadExchange{
+		ClusterID:         1,
+		GateVersion:       17859,
+		DataDataVersion:   229089,
+		DataStructVersion: 1,
+		TaskDataVersion:   231332,
+		TaskStructVersion: 101,
+		ServerLimit:       3000,
+	})
+	time.Sleep(50 * time.Millisecond)
+
+	// Now register GS line 1 and verify CentralHub broadcasts LoadExchange with 1 line.
+	line := dialCrossTestPeer(t, srv.lines.Addr().String())
+	_ = line.pc.SendProto(uproto.TypeLineRegister, &uproto.LineRegister{
+		ID:                1,
+		PlayerLimit:       500,
+		DataDataVersion:   229089,
+		DataStructVersion: 1,
+		TaskDataVersion:   231332,
+		TaskStructVersion: 101,
+	})
+	_ = waitCrossProto(t, line, uproto.TypeLineRegister)
+
+	updFr := waitCrossProto(t, peer, uproto.TypeLoadExchange)
+	var updMsg uproto.LoadExchange
+	if err := decodeProto(updFr.payload, &updMsg); err != nil {
+		t.Fatal(err)
+	}
+	if len(updMsg.LineStatus) != 1 || updMsg.ServerLimit != 500 {
+		t.Fatalf("expected 1 line with limit 500 after LineRegister, got lines=%d limit=%d",
+			len(updMsg.LineStatus), updMsg.ServerLimit)
+	}
+}

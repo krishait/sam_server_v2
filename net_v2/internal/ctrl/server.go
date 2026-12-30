@@ -158,6 +158,7 @@ func (s *Server) Start() error {
 			s.Close()
 			return err
 		}
+		s.startCentralLoadLoop()
 	}
 	if err := s.gates.Start(); err != nil {
 		s.Close()
@@ -633,6 +634,9 @@ func (s *Server) onLineFrame(p *PeerConn, typeID uint32, payload []byte) {
 		_ = p.SendProto(uproto.TypePlayerOnlineNumNotify, &uproto.PlayerOnlineNumNotify{OnlineNumber: s.roles.OnlineCount()})
 		if s.central != nil && s.central.Connected() {
 			_ = s.central.SendProto(uproto.TypeLoadExchange, s.buildLoadExchange())
+		}
+		if s.centralHub != nil {
+			s.centralHub.BroadcastClusters(uproto.TypeLoadExchange, s.buildLoadExchange())
 		}
 		s.homeOnLineConnect(req.ID) // open home worlds, CommonCommand 13 (home_manager.go)
 	case uproto.TypeGPlatformRegisterJudgeRe:

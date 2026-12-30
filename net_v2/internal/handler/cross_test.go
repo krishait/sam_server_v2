@@ -183,6 +183,25 @@ func TestCrossDBRPCsLifecycle(t *testing.T) {
 	if err := decodeMsg(retFetchRaw, &retFetch); err != nil || retFetch.Retcode != uproto.ErrSuccess {
 		t.Fatalf("DBFetchPlayerDataNoIden failed: ret=%d err=%v", retFetch.Retcode, err)
 	}
+	if retFetch.Data.Base.DataTimestamp <= 1700000100 {
+		t.Fatalf("DBFetchPlayerDataNoIden Flag=2 must increment DataTimestamp (>1700000100), got %d", retFetch.Data.Base.DataTimestamp)
+	}
+
+	retFetch2Raw, err := crossH.HandleRPC(nil, uproto.TypeDBFetchPlayerData, 7, encodeMsg(&uproto.DBFetchPlayerDataReq{
+		Accountid: aid,
+		Roleid:    roleID,
+		Flag:      2,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retFetch2 uproto.DBFetchPlayerDataRes
+	if err := decodeMsg(retFetch2Raw, &retFetch2); err != nil || retFetch2.Retcode != uproto.ErrSuccess {
+		t.Fatalf("DBFetchPlayerData Flag=2 failed: ret=%d err=%v", retFetch2.Retcode, err)
+	}
+	if retFetch2.Data.Base.DataTimestamp <= retFetch.Data.Base.DataTimestamp {
+		t.Fatalf("DBFetchPlayerData Flag=2 must increment DataTimestamp (>%d), got %d", retFetch.Data.Base.DataTimestamp, retFetch2.Data.Base.DataTimestamp)
+	}
 
 	homeSaveRaw, err := homeH.HandleRPC(nil, uproto.TypeDBSavePlayerDataNoIden, 6, encodeMsg(&uproto.DBSavePlayerDataNoIdenReq{
 		Accountid:     aid,

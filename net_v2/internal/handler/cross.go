@@ -118,6 +118,17 @@ func (h *Handler) fetchPlayerData(aid []byte, roleID int64, flag uint8) uproto.D
 			}
 		}
 
+		// Bump DataTimestamp when returning a role from Cross to Home (Flag == 2).
+		// C++ db (DBSavePlayerData / DBSavePlayerDataNoIden) rejects returns with
+		// retcode 164 when new_version <= old_version.
+		if flag == 2 {
+			rb.DataTimestamp++
+			if err := tx.Put("base", key, encodeMsg(&rb)); err != nil {
+				res.Retcode = uproto.ErrDBUnknown
+				return err
+			}
+		}
+
 		exportBase := rb
 		exportBase.Status &^= uproto.BaseStatusFrozen
 		if exportBase.Status == 0 {

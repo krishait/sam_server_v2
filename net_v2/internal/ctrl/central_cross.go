@@ -301,7 +301,7 @@ func (s *Server) versionsCompatible(remote *uproto.LoadExchange) bool {
 }
 
 func (s *Server) startCentralLoadLoop() {
-	if s.central == nil {
+	if s.central == nil && s.centralHub == nil {
 		return
 	}
 	s.centralTickerStop = make(chan struct{})
@@ -315,8 +315,11 @@ func (s *Server) startCentralLoadLoop() {
 			case <-s.centralTickerStop:
 				return
 			case <-t.C:
-				if s.central.Connected() {
+				if s.central != nil && s.central.Connected() {
 					_ = s.central.SendProto(uproto.TypeLoadExchange, s.buildLoadExchange())
+				}
+				if s.centralHub != nil {
+					s.centralHub.BroadcastClusters(uproto.TypeLoadExchange, s.buildLoadExchange())
 				}
 			}
 		}
