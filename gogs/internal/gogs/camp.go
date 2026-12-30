@@ -636,7 +636,7 @@ func (n *npcSystem) guard(w *npcWorld, o *NPC, players map[int64]npcAIPlayer, no
 	}
 	o.guardAt = now.Add(time.Second - npcAIBeat/2)
 	p := npcAIParamsOf(raw)
-	if !p.attacks || p.sight <= 0 {
+	if p.sight <= 0 {
 		return
 	}
 	enemies := n.factionEnemies(o.Faction)

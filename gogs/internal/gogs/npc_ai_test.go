@@ -380,3 +380,233 @@ func TestFirePillars(t *testing.T) {
 		t.Error("the fire did nothing")
 	}
 }
+
+// TestNPCAttackPlayerOffAllowsEnemyNPC: attack_player == 0 only blocks player
+// aggro; enemy NPCs can still be engaged with the monster's normal attack.
+func TestNPCAttackPlayerOffAllowsEnemyNPC(t *testing.T) {
+	whiteRaw := testMonsterRaw(true, 20, 40, 40, 4, 3)
+	binary.LittleEndian.PutUint32(whiteRaw[232:], 1)
+	whiteRaw[1048] = 0 // attack_player off
+	blackRaw := testMonsterRaw(true, 20, 40, 40, 4, 3)
+	binary.LittleEndian.PutUint32(blackRaw[232:], 1)
+
+	var tail skillW
+	npcAddTail(&tail, whiteRaw, 1)
+	if got := int32(binary.LittleEndian.Uint32(tail.b[:4])); got != 3 {
+		t.Fatalf("npcAddTail normal_attack = %d, want 3", got)
+	}
+
+	white := &NPC{ID: npcID(2, 1), TID: 10085, World: 2, Faction: 512, X: 0, Z: 0}
+	white.cb = npcCombat{raw: whiteRaw, reg: true, atkRange: 2}
+	black := &NPC{ID: npcID(2, 2), TID: 10077, World: 2, Faction: 256, X: 5, Z: 0}
+	black.cb = npcCombat{raw: blackRaw, reg: true, atkRange: 2}
+
+	n := testAIWorld(white)
+	n.factions = make([]uint32, 32)
+	n.factions[0] = 0x15100 // players fight 256
+	n.factions[8] = 0x242f1 // 256 fights players & 512
+	n.factions[9] = 0xd100  // 512 fights 256
+	w := n.worlds[2]
+	w.npcs[black.ID] = black
+	w.cells[white.cell] = append(w.cells[white.cell], black)
+
+	now := time.Now()
+	n.mu.Lock()
+	if n.addAggro(white, 7, 10, now) || white.ai != nil {
+		n.mu.Unlock()
+		t.Fatal("attack_player 0 accepted player aggro")
+	}
+	n.scanMobs(w, white, 15, now)
+	n.mu.Unlock()
+	if white.ai == nil || white.ai.target != black.ID {
+		t.Fatalf("attack_player 0 did not engage enemy NPC: ai=%+v", white.ai)
+	}
+}
+
+// TestScriptCastSkillInCombat: script CastSkill(selfTID, ...) maps to o.ID and
+// stays in o.ai.task so busy (-1) retries; CastSkill(otherTID, ...) in combat
+// is forwarded to skillhost and clears cleanly on -3.
+func TestScriptCastSkillInCombat(t *testing.T) {
+	whiteRaw := testMonsterRaw(true, 20, 40, 40, 4, 3)
+	binary.LittleEndian.PutUint32(whiteRaw[232:], 1)
+	whiteRaw[1048] = 0
+	blackRaw := testMonsterRaw(true, 20, 40, 40, 4, 3)
+	binary.LittleEndian.PutUint32(blackRaw[232:], 1)
+
+	white := &NPC{ID: npcID(2, 1), TID: 10085, World: 2, Faction: 512, X: 0, Z: 0}
+	white.cb = npcCombat{raw: whiteRaw, reg: true, atkRange: 2}
+	black := &NPC{ID: npcID(2, 2), TID: 10077, World: 2, Faction: 256, X: 1, Z: 0}
+	black.cb = npcCombat{raw: blackRaw, reg: true, atkRange: 2}
+
+	n := testAIWorld(white)
+	n.factions = make([]uint32, 32)
+	n.factions[0] = 0x15100
+	n.factions[8] = 0x242f1
+	n.factions[9] = 0xd100
+	w := n.worlds[2]
+	w.npcs[black.ID] = black
+	w.cells[white.cell] = append(w.cells[white.cell], black)
+
+	now := time.Now()
+	sc := &mobScript{n: n, w: w, o: white, now: now}
+	n.mu.Lock()
+	if !n.addAggro(white, black.ID, 10, now) {
+		n.mu.Unlock()
+		t.Fatal("failed to start NPC-vs-NPC combat")
+	}
+	st, ok := sc.skillTask(int64(white.TID), 1465, 1)
+	if !ok || st.target != white.ID {
+		n.mu.Unlock()
+		t.Fatalf("skillTask(selfTID) = %+v, ok=%v; want target %d", st, ok, white.ID)
+	}
+	sc.addTask(&mobTask{kind: taskSkill, skill: st})
+	n.taskBeat(w, white, sc, now)
+	if white.ai.task == nil || white.ai.task.target != white.ID || len(n.ext.casts) != 0 {
+		n.mu.Unlock()
+		t.Fatalf("in-combat self CastSkill bypassed ai.task: task=%+v casts=%+v", white.ai.task, n.ext.casts)
+	}
+	n.mu.Unlock()
+
+	out := n.aiTick(map[int64]npcAIPlayer{}, now)
+	if len(out.casts) != 1 || out.casts[0] != (npcCastReq{npc: white.ID, target: white.ID, skill: 1465, level: 1}) {
+		t.Fatalf("first tick casts = %+v", out.casts)
+	}
+	n.onPolicyCast(white.ID, 1465, -1, 0) // busy
+	if white.ai.task == nil || white.ai.task.sent {
+		t.Fatalf("busy reply did not requeue task: %+v", white.ai.task)
+	}
+	out = n.aiTick(map[int64]npcAIPlayer{}, now.Add(500*time.Millisecond))
+	if len(out.casts) != 1 || out.casts[0].skill != 1465 {
+		t.Fatalf("retry tick casts = %+v", out.casts)
+	}
+	n.onPolicyCast(white.ID, 1465, 0, 0)
+	if white.ai.task != nil {
+		t.Fatalf("task not cleared after ok: %+v", white.ai.task)
+	}
+
+	// Non-aggro / other TID target while in combat is still sent to skillhost.
+	n.mu.Lock()
+	st2, ok := sc.skillTask(10151, 1466, 1)
+	if !ok {
+		n.mu.Unlock()
+		t.Fatal("skillTask(10151) failed")
+	}
+	st2.at = now.Add(time.Second)
+	white.ai.task = &st2
+	n.mu.Unlock()
+	out = n.aiTick(map[int64]npcAIPlayer{}, now.Add(time.Second))
+	if len(out.casts) != 1 || out.casts[0] != (npcCastReq{npc: white.ID, target: 10151, skill: 1466, level: 1}) {
+		t.Fatalf("other-TID tick casts = %+v", out.casts)
+	}
+	n.onPolicyCast(white.ID, 1466, -3, 0)
+	if white.ai.task != nil {
+		t.Fatalf("task not cleared after -3: %+v", white.ai.task)
+	}
+}
+
+// TestHolyMountainBossSpawn verifies instance 9714 (map 182 / c82, policy56.lua)
+// end-to-end against real skillhost: White Angels (10085) engage Black Angels
+// (10077) via ScanEnemy despite attack_player == 0, cast 1465 in Battle() to
+// gain SkillBuff835, and once 15 Black Angels die and Archangel 10115 sets
+// SceneData(3)=1, cast 1464 -> DecHpToDeath so SceneData(2) hits 6 and
+// controller 707 spawns Boss 10076.
+func TestHolyMountainBossSpawn(t *testing.T) {
+	s := liveInstServer(t)
+	tm := s.instTemplOf(9714)
+	if tm == nil {
+		t.Fatal("instance 9714 template not found")
+	}
+	const lvl = 150
+	p := &Player{RoleID: 7056, Prof: 1, Level: lvl, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
+	p.info.Detail = uproto.RoleDetail{Prof: 1, Level: lvl, WorldTid: 2, CampIndex: 255}
+	p.info.Bag = uproto.RoleBag{NormalCapacity: 48, EquipCapacity: 48, ServantCapacity: 48}
+	p.info.CreateTime = int32(time.Now().Unix())
+
+	s.world.add(p)
+	s.hostInstance(p, tm, 0, []*Player{p})
+	s.world.remove(p.RoleID)
+	var inst *instWorld
+	st := s.instSt()
+	st.mu.Lock()
+	for _, in := range st.byID {
+		if _, ok := in.pending[p.RoleID]; ok {
+			inst = in
+		}
+	}
+	st.mu.Unlock()
+	if inst == nil || !s.instLogin(p, inst.id, instLoginType, 0) {
+		t.Fatal("instance 9714 not created")
+	}
+	s.world.add(p)
+	s.world.markReady(p)
+	s.combatEnter(p)
+	s.instEnter(p)
+	s.refreshNPCs(p)
+
+	s.npcs.mu.Lock()
+	w := s.npcs.worlds[inst.key]
+	s.npcs.mu.Unlock()
+	if w == nil {
+		t.Fatal("npcWorld for instance 9714 not found")
+	}
+
+	start := time.Now()
+	time.Sleep(5 * time.Second)
+	killed := 0
+	for sec := 0; sec < 60; sec++ {
+		s.npcs.mu.Lock()
+		bossAlive := false
+		var blackID int64
+		for id, o := range w.npcs {
+			if o.cb.dead {
+				continue
+			}
+			if o.TID == 10076 {
+				bossAlive = true
+				break
+			}
+			if o.TID == 10077 && (blackID == 0 || id < blackID) {
+				blackID = id
+			}
+		}
+		if bossAlive {
+			scene := map[int32]int32{}
+			for k, v := range s.npcs.sceneOf(w.tid) {
+				scene[k] = v
+			}
+			s.npcs.mu.Unlock()
+			t.Logf("9714: boss 10076 spawned after %v (killed=%d, scene=%v)", time.Since(start).Round(time.Millisecond), killed, scene)
+			return
+		}
+		s.npcs.mu.Unlock()
+
+		if blackID != 0 {
+			s.npcDie(blackID, p.RoleID)
+			s.combat.remove(blackID)
+			killed++
+		}
+		s.refreshNPCs(p)
+		time.Sleep(time.Second)
+	}
+
+	s.npcs.mu.Lock()
+	scene := map[int32]int32{}
+	for k, v := range s.npcs.sceneOf(w.tid) {
+		scene[k] = v
+	}
+	left := map[uint32]int{}
+	for _, o := range w.npcs {
+		if !o.cb.dead {
+			left[o.TID]++
+		}
+	}
+	var ctrls []int32
+	for cid, sc := range w.ctrls {
+		if sc.active {
+			ctrls = append(ctrls, cid)
+		}
+	}
+	s.npcs.mu.Unlock()
+	t.Fatalf("9714: boss 10076 did not spawn in 60s: killed=%d scene=%v left=%v active_ctrls=%v stats=%v",
+		killed, scene, left, ctrls, s.Stats())
+}

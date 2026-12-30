@@ -601,7 +601,7 @@ func (sc *mobScript) skillTask(target int64, skill, level int32) (npcSkillTask, 
 	if skill <= 0 {
 		return npcSkillTask{}, false
 	}
-	if target <= 0 {
+	if target <= 0 || target == int64(sc.o.TID) {
 		target = sc.o.ID
 	}
 	return npcSkillTask{skill: skill, level: max(level, 1), target: target, at: sc.now}, true

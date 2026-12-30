@@ -181,11 +181,7 @@ func npcBody(raw []byte, strong float32) float32 {
 // times of the normal attack, gs NPCImpl::GetDiversePrayTime), body size.
 func npcAddTail(w *skillW, raw []byte, strong float32) {
 	p := npcAIParamsOf(raw)
-	atk := p.atk
-	if !p.attacks {
-		atk = 0
-	}
-	w.i32(atk).i32(p.passive).i32(p.passiveLvl)
+	w.i32(p.atk).i32(p.passive).i32(p.passiveLvl)
 	for i := 0; i < 4; i++ {
 		v := int32(0)
 		if len(raw) >= 724 {
@@ -227,7 +223,7 @@ func (n *npcSystem) addAggro(o *NPC, role int64, rage int32, now time.Time) bool
 		return false
 	}
 	p := npcAIParamsOf(o.cb.raw)
-	if !p.attacks || o.cb.dead {
+	if o.cb.dead || !p.attacks && !isNPCID(role) {
 		return false
 	}
 	if !isNPCID(role) && o.hiddenFrom(role) || !n.shares(o, role) { // exclusive.go, questunit.go
@@ -812,7 +808,7 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 		if t.at.IsZero() { // it waited for another one
 			t.at = now
 		}
-		if _, ok := ai.aggro[t.target]; (!ok && t.target != o.ID) || now.Sub(t.at) > npcTaskTimeout {
+		if now.Sub(t.at) > npcTaskTimeout {
 			o.skillDone(t)
 		} else if t.sent {
 			return nil // skillhost answers (0x8A)
@@ -837,7 +833,9 @@ func (n *npcSystem) fightBeat(w *npcWorld, o *NPC, players map[int64]npcAIPlayer
 			}
 			o.skillDone(t)
 		} else {
-			o.skillDone(t)
+			t.sent = true
+			out.casts = append(out.casts, npcCastReq{npc: o.ID, target: t.target, skill: t.skill, level: t.level})
+			return nil
 		}
 	}
 	pl := players[target]

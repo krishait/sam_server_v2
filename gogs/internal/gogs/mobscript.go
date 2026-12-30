@@ -403,7 +403,7 @@ func (n *npcSystem) taskBeat(w *npcWorld, o *NPC, sc *mobScript, now time.Time) 
 		t := sc.queue[0]
 		sc.queue = sc.queue[1:]
 		switch {
-		case t.kind == taskSkill && (o.ai == nil || t.skill.target == o.ID):
+		case t.kind == taskSkill && o.ai == nil:
 			n.ext.casts = append(n.ext.casts, npcCastReq{npc: o.ID, target: t.skill.target, skill: t.skill.skill, level: t.skill.level})
 		case t.kind == taskSkill:
 			k := t.skill
