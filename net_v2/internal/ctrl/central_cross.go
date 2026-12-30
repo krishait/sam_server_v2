@@ -616,6 +616,9 @@ func (m *CrossManager) HandlePlayerChangeCSRe(body []byte) {
 	var icKey, ocKey, accName []byte
 	if sess := m.srv.acct.Get(pt.AccountID); sess != nil {
 		ip = sess.LoginIP
+		if msg.Flag == 2 && sess.RemoteIP != 0 {
+			ip = sess.RemoteIP
+		}
 		chID = sess.ChannelID
 		isGM = int8(sess.IsGM)
 		if sess.LoginTime > 0 {
@@ -632,12 +635,11 @@ func (m *CrossManager) HandlePlayerChangeCSRe(body []byte) {
 	dstClusterID := pt.DstClusterID
 	srcClusterID := m.srv.cfg.ClusterID
 	if msg.Flag == 2 {
-		// Returning home: preserve home src cluster as target.
+		// Returning home: resolve home cluster as destination, but keep
+		// srcClusterID as this server's ClusterID (100) to match client
+		// KeyReestablish.SrcClusterID and C++ DBFetchPlayerData::DoResponse.
 		if dstClusterID <= 0 {
 			dstClusterID = fetchRes.Data.Base.SrcClusterId
-		}
-		if fetchRes.Data.Base.SrcClusterId > 0 {
-			srcClusterID = fetchRes.Data.Base.SrcClusterId
 		}
 	}
 
@@ -675,9 +677,26 @@ func (m *CrossManager) HandlePlayerChangeCSRe(body []byte) {
 func (m *CrossManager) failTransfer(pt *PendingCrossTransfer, retcode int32) {
 	m.mu.Lock()
 	delete(m.pendingTransfers, pt.RoleID)
+	if pt.Flag == 2 {
+		delete(m.activeRemoteCluster, pt.RoleID)
+	}
 	m.mu.Unlock()
 	if pt.Flag == 1 {
 		_, _ = m.srv.db.CallRPCSync(uproto.TypeDBActivatePlayerData, &uproto.DBActivatePlayerDataReq{Roleid: pt.RoleID}, 5*time.Second)
+	} else if pt.Flag == 2 && m.srv.cfg.CentralCS {
+		if pt.GateSID != 0 {
+			_ = m.srv.gates.SendProtoToGate(pt.GateSID, uproto.TypeKickoutAccount, &uproto.KickoutAccount{
+				Accountid:  pt.AccountID,
+				UclientSid: pt.UclientSid,
+				Cause:      retcode,
+			})
+		}
+		m.srv.acct.RemoveIfMatch(pt.AccountID, pt.GateSID, pt.UclientSid)
+		_, _ = m.srv.db.CallRPCSync(uproto.TypeDBDelPlayerData, &uproto.DBDelPlayerDataReq{
+			Accountid: pt.AccountID,
+			Roleid:    pt.RoleID,
+		}, 5*time.Second)
+		return
 	}
 	if pt.GateSID != 0 {
 		_ = m.srv.gates.SendProtoToGate(pt.GateSID, uproto.TypeChangeCSRe, &uproto.ChangeCSRe{
@@ -702,6 +721,23 @@ func (m *CrossManager) HandleSendDataAndIdentity(p *PeerConn, body []byte) {
 	if m.srv.cfg.CentralCS && m.srv.centralHub != nil {
 		if cid := m.srv.centralHub.ClusterIDForPeer(p); cid > 0 {
 			replyCluster = cid
+		}
+	}
+	if m.srv.cfg.CentralCS && msg.Flag == 3 {
+		if _, state := m.srv.lookupCentralLoginRoute(msg.Roleid); state != routeFound {
+			log.Printf("ctrl[cross] SendDataAndIdentity reject flag=3 role=%d src=%d: no active cross instance (state=%d) -> rc=159",
+				msg.Roleid, replyCluster, state)
+			if p != nil {
+				_ = p.SendProto(uproto.TypeSendDataAndIdentityRe, &uproto.SendDataAndIdentityRe{
+					Retcode:      159,
+					Accountid:    msg.Accountid,
+					Roleid:       msg.Roleid,
+					Flag:         msg.Flag,
+					PlatformType: msg.PlatformType,
+					DstClusterID: m.srv.cfg.ClusterID,
+				})
+			}
+			return
 		}
 	}
 
@@ -881,6 +917,7 @@ func (m *CrossManager) HandlePlayerIdentityMatch(p *PeerConn, xid uint32, body [
 		RoleID:       req.Roleid,
 		ChannelID:    ident.ChannelID,
 		LoginIP:      req.Ip,
+		RemoteIP:     ident.IP,
 		LoginTime:    ident.LoginTime,
 		SrcClusterID: ident.SrcClusterID,
 		CrossFlag:    ident.Flag,
@@ -1095,7 +1132,6 @@ func (m *CrossManager) sendBackNoIdentity(roleID int64, aid []byte, srcClusterID
 				Data:          fetchRes.Data,
 				DataTimestamp: fetchRes.Data.Base.DataTimestamp,
 			})
-			_ = m.srv.sendToClusterOrCross(srcClusterID, uproto.TypeRemoteLogout, &uproto.RemoteLogout{Accountid: aid})
 			return
 		}
 	}

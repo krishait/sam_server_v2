@@ -630,3 +630,401 @@ func TestCentralHubBroadcastsLoadExchangeOnLineRegister(t *testing.T) {
 			len(updMsg.LineStatus), updMsg.ServerLimit)
 	}
 }
+
+func connectCentralClusterPeer(t *testing.T, cross *dualStack, clusterID int32) *crossTestPeer {
+	t.Helper()
+	peer := dialCrossTestPeer(t, cross.ctrl.centralHub.Addr().String())
+	_ = waitCrossProto(t, peer, uproto.TypeLoadExchange)
+	_ = peer.pc.SendProto(uproto.TypeLoadExchange, &uproto.LoadExchange{
+		ClusterID:         clusterID,
+		GateVersion:       17859,
+		DataDataVersion:   229089,
+		DataStructVersion: 1,
+		TaskDataVersion:   231332,
+		TaskStructVersion: 101,
+		ServerLimit:       3000,
+	})
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		found := false
+		for _, id := range cross.ctrl.centralHub.ConnectedClusterIDs() {
+			if id == clusterID {
+				found = true
+				break
+			}
+		}
+		if found {
+			return peer
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("cluster %d did not register with CentralHub", clusterID)
+	return nil
+}
+
+func makeCrossTestPlayerData(aid []byte, roleID int64, name string, srcClusterID int32) uproto.AccountPlayerData {
+	return uproto.AccountPlayerData{
+		Account: uproto.Account{
+			Accountname: []byte("acc_" + name),
+			Rolelist:    []int64{roleID},
+			Status:      1,
+		},
+		Base: uproto.RoleBase{
+			Const0:        1,
+			Id:            roleID,
+			Name:          uproto.EncodeUTF16LE(name),
+			Accountid:     aid,
+			Gender:        1,
+			Status:        uproto.BaseStatusDefault,
+			SrcClusterId:  srcClusterID,
+			DataTimestamp: 100,
+		},
+		Detail: uproto.RoleDetail{
+			Const0:     1,
+			Id:         roleID,
+			Prof:       2,
+			Level:      80,
+			WorldTid:   101,
+			FightValue: 9999,
+		},
+		Bag:  uproto.RoleBag{Money: 4242},
+		Task: uproto.RoleTask{TaskData: []byte("task_cross")},
+	}
+}
+
+func setTestCrossRoute(cross *dualStack, roleID int64, srcClusterID int32) {
+	cm := cross.ctrl.centralInstMgr()
+	cm.mu.Lock()
+	cm.byRole[roleID] = centralRoleRoute{
+		PlatformType: 2,
+		TID:          736,
+		LineID:       1,
+		InstID:       9001,
+		SrcClusterID: srcClusterID,
+		LoginType:    loginTypeBattle,
+	}
+	cm.mu.Unlock()
+}
+
+func TestCrossReturnPreservesSrcClusterAndPeerIP(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	homePeer := connectCentralClusterPeer(t, cross, 1)
+
+	const (
+		roleID     int64 = 3001
+		peerIP     int32 = -2062170274 // C++ sockaddr_in.sin_addr.s_addr (LE)
+		gateBigEnd int32 = 1590105477  // Go gate ipv4ToInt32 (BE)
+	)
+	aid := []byte("aid_ip_test")
+	rnd := bytes.Repeat([]byte{0x42}, 32)
+	setTestCrossRoute(cross, roleID, 1)
+
+	_ = homePeer.pc.SendProto(uproto.TypeSendDataAndIdentity, &uproto.SendDataAndIdentity{
+		Accountid:     aid,
+		Roleid:        roleID,
+		Flag:          1,
+		PlatformType:  2,
+		SrcClusterID:  1,
+		IP:            peerIP,
+		IcryptKey:     bytes.Repeat([]byte{0x11}, 16),
+		OcryptKey:     bytes.Repeat([]byte{0x22}, 16),
+		Accountname:   []byte("user_ip"),
+		Random:        rnd,
+		Data:          makeCrossTestPlayerData(aid, roleID, "IpHero", 1),
+		DataTimestamp: 100,
+		LoginTime:     1700000000,
+		ChannelID:     1,
+	})
+	reFr := waitCrossProto(t, homePeer, uproto.TypeSendDataAndIdentityRe)
+	var re uproto.SendDataAndIdentityRe
+	if decodeProto(reFr.payload, &re) != nil || re.Retcode != 0 {
+		t.Fatalf("expected flag=1 SendDataAndIdentityRe rc=0, got %+v", re)
+	}
+
+	matchRaw, err := cross.gate.pc.CallRPCSync(uproto.TypePlayerIdentityMatch, &uproto.PlayerIdentityMatchReq{
+		Accountid:    aid,
+		Roleid:       roleID,
+		Ip:           gateBigEnd,
+		Flag:         1,
+		PlatformType: 2,
+		SrcClusterId: 1,
+		Random:       rnd,
+		UclientSid:   501,
+	}, 4*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mres uproto.PlayerIdentityMatchRes
+	if decodeProto(matchRaw, &mres) != nil || mres.Retcode != 0 {
+		t.Fatalf("PlayerIdentityMatch failed: %+v", mres)
+	}
+
+	_ = cross.gate.pc.SendProto(uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid: roleID, GateID: 1, UclientSid: 501, Flag: 1,
+	})
+	loginFr := waitCrossProto(t, cross.line, uproto.TypePlayerLogin)
+	var login uproto.PlayerLogin
+	_ = decodeProto(loginFr.payload, &login)
+	_ = cross.line.pc.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+		Result: 0, Roleid: roleID, SrcLineID: login.LineID, UclientSid: 501, GateID: 1, Level: 80, Prof: 2, Gender: 1,
+	})
+	_ = waitCrossProto(t, cross.gate, uproto.TypePlayerLoginRe)
+	_ = waitCrossProto(t, homePeer, uproto.TypeRemoteLoginQuery)
+
+	if !cross.ctrl.cross.InitiateChangeCS(roleID, 2, 0, 1) {
+		t.Fatal("InitiateChangeCS flag=2 failed")
+	}
+	_ = waitCrossProto(t, cross.line, uproto.TypePlayerChangeCS)
+	_ = cross.line.pc.SendProto(uproto.TypePlayerChangeCSRe, &uproto.PlayerChangeCSRe{
+		Retcode: 0, Roleid: roleID, Flag: 2, PlatformType: 0, UclientSid: 501,
+	})
+	outFr := waitCrossProto(t, homePeer, uproto.TypeSendDataAndIdentity)
+	var out uproto.SendDataAndIdentity
+	if err := decodeProto(outFr.payload, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.SrcClusterID != 100 {
+		t.Fatalf("flag=2 SrcClusterID = %d, want 100", out.SrcClusterID)
+	}
+	if out.IP != peerIP {
+		t.Fatalf("flag=2 IP = %d, want peer wire-order IP %d (got Go BE %d?)", out.IP, peerIP, gateBigEnd)
+	}
+}
+
+func TestCentralFlag3RejectWithoutInstanceAndRemoteLoginQueryWithInstance(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	homePeer := connectCentralClusterPeer(t, cross, 1)
+
+	const roleID int64 = 3002
+	aid := []byte("aid_flag3")
+	rnd := bytes.Repeat([]byte{0x55}, 32)
+	seedCrossTestPlayer(t, cross.st, aid, roleID, "Flag3Hero", 1)
+
+	// 1. No active cross instance -> reject flag=3 with rc=159 and no pendingIdentity.
+	_ = homePeer.pc.SendProto(uproto.TypeSendDataAndIdentity, &uproto.SendDataAndIdentity{
+		Accountid:    aid,
+		Roleid:       roleID,
+		Flag:         3,
+		SrcClusterID: 1,
+		Random:       rnd,
+	})
+	reFr := waitCrossProto(t, homePeer, uproto.TypeSendDataAndIdentityRe)
+	var re uproto.SendDataAndIdentityRe
+	if decodeProto(reFr.payload, &re) != nil || re.Retcode != 159 || re.Flag != 3 {
+		t.Fatalf("expected flag=3 SendDataAndIdentityRe rc=159, got %+v", re)
+	}
+	cross.ctrl.cross.mu.Lock()
+	_, hasIdent := cross.ctrl.cross.pendingIdentities[string(aid)]
+	cross.ctrl.cross.mu.Unlock()
+	if hasIdent {
+		t.Fatal("pendingIdentity must not be created when flag=3 is rejected")
+	}
+
+	// 2. With active cross instance -> accept flag=3 and send RemoteLoginQuery on PlayerLoginRe.
+	setTestCrossRoute(cross, roleID, 1)
+	_ = homePeer.pc.SendProto(uproto.TypeSendDataAndIdentity, &uproto.SendDataAndIdentity{
+		Accountid:    aid,
+		Roleid:       roleID,
+		Flag:         3,
+		SrcClusterID: 1,
+		IcryptKey:    bytes.Repeat([]byte{0x12}, 16),
+		OcryptKey:    bytes.Repeat([]byte{0x34}, 16),
+		Accountname:  []byte("user_f3"),
+		Random:       rnd,
+		LoginTime:    1700000001,
+		ChannelID:    1,
+	})
+	reFr2 := waitCrossProto(t, homePeer, uproto.TypeSendDataAndIdentityRe)
+	var re2 uproto.SendDataAndIdentityRe
+	if decodeProto(reFr2.payload, &re2) != nil || re2.Retcode != 0 || re2.Flag != 3 {
+		t.Fatalf("expected flag=3 SendDataAndIdentityRe rc=0 with active route, got %+v", re2)
+	}
+
+	matchRaw, err := cross.gate.pc.CallRPCSync(uproto.TypePlayerIdentityMatch, &uproto.PlayerIdentityMatchReq{
+		Accountid:    aid,
+		Roleid:       roleID,
+		Ip:           0x7f000001,
+		Flag:         3,
+		SrcClusterId: 1,
+		Random:       rnd,
+		UclientSid:   502,
+	}, 4*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mres uproto.PlayerIdentityMatchRes
+	if decodeProto(matchRaw, &mres) != nil || mres.Retcode != 0 {
+		t.Fatalf("flag=3 PlayerIdentityMatch failed: %+v", mres)
+	}
+
+	_ = cross.gate.pc.SendProto(uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid: roleID, GateID: 1, UclientSid: 502, Flag: 3,
+	})
+	loginFr := waitCrossProto(t, cross.line, uproto.TypePlayerLogin)
+	var login uproto.PlayerLogin
+	_ = decodeProto(loginFr.payload, &login)
+	_ = cross.line.pc.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+		Result: 0, Roleid: roleID, SrcLineID: login.LineID, UclientSid: 502, GateID: 1, Level: 80, Prof: 2, Gender: 1,
+	})
+	_ = waitCrossProto(t, cross.gate, uproto.TypePlayerLoginRe)
+
+	rlqFr := waitCrossProto(t, homePeer, uproto.TypeRemoteLoginQuery)
+	var rlq uproto.RemoteLoginQuery
+	if decodeProto(rlqFr.payload, &rlq) != nil || rlq.Retcode != 0 || rlq.Roleid != roleID || rlq.Flag != 3 {
+		t.Fatalf("expected RemoteLoginQuery{rc=0 role=%d flag=3}, got %+v", roleID, rlq)
+	}
+}
+
+func TestCentralPlayerLoginRouteNoneRefused(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	homePeer := connectCentralClusterPeer(t, cross, 1)
+
+	const roleID int64 = 3003
+	aid := []byte("aid_none")
+	rnd := bytes.Repeat([]byte{0x66}, 32)
+	seedCrossTestPlayer(t, cross.st, aid, roleID, "NoneHero", 1)
+
+	_ = homePeer.pc.SendProto(uproto.TypeSendDataAndIdentity, &uproto.SendDataAndIdentity{
+		Accountid:    aid,
+		Roleid:       roleID,
+		Flag:         1,
+		SrcClusterID: 1,
+		IcryptKey:    bytes.Repeat([]byte{0x13}, 16),
+		OcryptKey:    bytes.Repeat([]byte{0x35}, 16),
+		Accountname:  []byte("user_none"),
+		Random:       rnd,
+		Data:         makeCrossTestPlayerData(aid, roleID, "NoneHero", 1),
+		LoginTime:    1700000002,
+		ChannelID:    1,
+	})
+	_ = waitCrossProto(t, homePeer, uproto.TypeSendDataAndIdentityRe)
+
+	matchRaw, err := cross.gate.pc.CallRPCSync(uproto.TypePlayerIdentityMatch, &uproto.PlayerIdentityMatchReq{
+		Accountid:    aid,
+		Roleid:       roleID,
+		Ip:           0x7f000001,
+		Flag:         1,
+		SrcClusterId: 1,
+		Random:       rnd,
+		UclientSid:   503,
+	}, 4*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mres uproto.PlayerIdentityMatchRes
+	if decodeProto(matchRaw, &mres) != nil || mres.Retcode != 0 {
+		t.Fatalf("PlayerIdentityMatch failed: %+v", mres)
+	}
+
+	_ = cross.gate.pc.SendProto(uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid: roleID, GateID: 1, UclientSid: 503, Flag: 1,
+	})
+	reFr := waitCrossProto(t, cross.gate, uproto.TypePlayerLoginRe)
+	var re uproto.PlayerLoginRe
+	if decodeProto(reFr.payload, &re) != nil || re.Result != 28 {
+		t.Fatalf("expected PlayerLoginRe Result=28 for routeNone, got %+v", re)
+	}
+	rlqFr := waitCrossProto(t, homePeer, uproto.TypeRemoteLoginQuery)
+	var rlq uproto.RemoteLoginQuery
+	if decodeProto(rlqFr.payload, &rlq) != nil || rlq.Retcode != 28 || rlq.Roleid != roleID || rlq.Flag != 1 {
+		t.Fatalf("expected RemoteLoginQuery{rc=28 role=%d flag=1}, got %+v", roleID, rlq)
+	}
+	select {
+	case fr := <-cross.line.ch:
+		if fr.typeID == uproto.TypePlayerLogin {
+			t.Fatal("PlayerLogin for routeNone must not be forwarded to cross line")
+		}
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func TestCentralFlag2FailKicksAndCleansUp(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	homePeer := connectCentralClusterPeer(t, cross, 1)
+
+	const roleID int64 = 3004
+	aid := []byte("aid_f2fail")
+	rnd := bytes.Repeat([]byte{0x77}, 32)
+	setTestCrossRoute(cross, roleID, 1)
+
+	_ = homePeer.pc.SendProto(uproto.TypeSendDataAndIdentity, &uproto.SendDataAndIdentity{
+		Accountid:     aid,
+		Roleid:        roleID,
+		Flag:          1,
+		PlatformType:  2,
+		SrcClusterID:  1,
+		IcryptKey:     bytes.Repeat([]byte{0x14}, 16),
+		OcryptKey:     bytes.Repeat([]byte{0x36}, 16),
+		Accountname:   []byte("user_f2fail"),
+		Random:        rnd,
+		Data:          makeCrossTestPlayerData(aid, roleID, "F2FailHero", 1),
+		DataTimestamp: 100,
+		LoginTime:     1700000003,
+		ChannelID:     1,
+	})
+	_ = waitCrossProto(t, homePeer, uproto.TypeSendDataAndIdentityRe)
+
+	matchRaw, err := cross.gate.pc.CallRPCSync(uproto.TypePlayerIdentityMatch, &uproto.PlayerIdentityMatchReq{
+		Accountid:    aid,
+		Roleid:       roleID,
+		Ip:           0x7f000001,
+		Flag:         1,
+		PlatformType: 2,
+		SrcClusterId: 1,
+		Random:       rnd,
+		UclientSid:   504,
+	}, 4*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mres uproto.PlayerIdentityMatchRes
+	if decodeProto(matchRaw, &mres) != nil || mres.Retcode != 0 {
+		t.Fatalf("PlayerIdentityMatch failed: %+v", mres)
+	}
+
+	_ = cross.gate.pc.SendProto(uproto.TypePlayerLogin, &uproto.PlayerLogin{
+		Roleid: roleID, GateID: 1, UclientSid: 504, Flag: 1,
+	})
+	loginFr := waitCrossProto(t, cross.line, uproto.TypePlayerLogin)
+	var login uproto.PlayerLogin
+	_ = decodeProto(loginFr.payload, &login)
+	_ = cross.line.pc.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+		Result: 0, Roleid: roleID, SrcLineID: login.LineID, UclientSid: 504, GateID: 1, Level: 80, Prof: 2, Gender: 1,
+	})
+	_ = waitCrossProto(t, cross.gate, uproto.TypePlayerLoginRe)
+
+	if !cross.ctrl.cross.InitiateChangeCS(roleID, 2, 0, 1) {
+		t.Fatal("InitiateChangeCS flag=2 failed")
+	}
+	_ = waitCrossProto(t, cross.line, uproto.TypePlayerChangeCS)
+	_ = cross.line.pc.SendProto(uproto.TypePlayerChangeCSRe, &uproto.PlayerChangeCSRe{
+		Retcode: 0, Roleid: roleID, Flag: 2, PlatformType: 0, UclientSid: 504,
+	})
+	_ = waitCrossProto(t, homePeer, uproto.TypeSendDataAndIdentity)
+
+	_ = homePeer.pc.SendProto(uproto.TypeSendDataAndIdentityRe, &uproto.SendDataAndIdentityRe{
+		Retcode:      162,
+		Accountid:    aid,
+		Roleid:       roleID,
+		Flag:         2,
+		DstClusterID: 1,
+	})
+	kickFr := waitCrossProto(t, cross.gate, uproto.TypeKickoutAccount)
+	var kick uproto.KickoutAccount
+	if decodeProto(kickFr.payload, &kick) != nil || kick.Cause != 162 || kick.UclientSid != 504 {
+		t.Fatalf("expected KickoutAccount cause=162 usid=504, got %+v", kick)
+	}
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		var exists bool
+		_ = cross.st.ReadTx(func(tx *store.Tx) error {
+			_, exists, _ = tx.Get("base", uproto.KeyI64(roleID))
+			return nil
+		})
+		if !exists {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("cross DB base row should be deleted after flag=2 failTransfer")
+}

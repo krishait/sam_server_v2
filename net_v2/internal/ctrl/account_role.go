@@ -24,6 +24,7 @@ type AccountSession struct {
 	RoleID       int64
 	ChannelID    int32
 	LoginIP      int32
+	RemoteIP     int32 // Peer cluster's wire-order IP from SendDataAndIdentity (preserved on flag=2 return).
 	LoginTime    int32
 	SrcClusterID int32
 	RemoteState  uint8 // 0 = local, 1 = changing cross, 2 = on remote cluster
@@ -1246,15 +1247,6 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 	if s.cfg.CentralCS && (msg.Flag == 1 || msg.Flag == 3) {
 		rt, state := s.lookupCentralLoginRoute(msg.Roleid)
 		switch state {
-		case routeClosed:
-			s.campInstDecRole(msg.Roleid)
-			_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
-				Result:     28,
-				Roleid:     msg.Roleid,
-				UclientSid: msg.UclientSid,
-				GateID:     msg.GateID,
-			})
-			return
 		case routeFound:
 			lineID = rt.LineID
 			msg.LoginType = rt.LoginType
@@ -1263,6 +1255,23 @@ func (s *Server) handlePlayerLogin(p *PeerConn, body []byte) {
 			if centralTeamID > 0 {
 				msg.TeamID = centralTeamID
 			}
+		default:
+			s.campInstDecRole(msg.Roleid)
+			if srcCluster > 0 && len(aid) > 0 {
+				s.sendToClusterOrCross(srcCluster, uproto.TypeRemoteLoginQuery, &uproto.RemoteLoginQuery{
+					Retcode:   28,
+					Roleid:    msg.Roleid,
+					Accountid: aid,
+					Flag:      msg.Flag,
+				})
+			}
+			_ = p.SendProto(uproto.TypePlayerLoginRe, &uproto.PlayerLoginRe{
+				Result:     28,
+				Roleid:     msg.Roleid,
+				UclientSid: msg.UclientSid,
+				GateID:     msg.GateID,
+			})
+			return
 		}
 	}
 	if msg.TeamID == 0 && s.teams != nil {
@@ -1494,7 +1503,7 @@ func (s *Server) handlePlayerLoginRe(_ *PeerConn, lineID int32, body []byte) {
 			sess.CrossFlag = 0
 			s.acct.mu.Unlock()
 		}
-		if s.cfg.CentralCS && hasPend && pend.Flag == 1 && pend.SrcClusterID > 0 {
+		if s.cfg.CentralCS && hasPend && (pend.Flag == 1 || pend.Flag == 3) && pend.SrcClusterID > 0 {
 			s.sendToClusterOrCross(pend.SrcClusterID, uproto.TypeRemoteLoginQuery, &uproto.RemoteLoginQuery{
 				Retcode:   0,
 				Roleid:    msg.Roleid,
@@ -1507,6 +1516,13 @@ func (s *Server) handlePlayerLoginRe(_ *PeerConn, lineID int32, body []byte) {
 		if s.camp != nil {
 			s.camp.DoCampSync(msg.Roleid)
 		}
+	} else if s.cfg.CentralCS && hasPend && (pend.Flag == 1 || pend.Flag == 3) && pend.SrcClusterID > 0 {
+		s.sendToClusterOrCross(pend.SrcClusterID, uproto.TypeRemoteLoginQuery, &uproto.RemoteLoginQuery{
+			Retcode:   msg.Result,
+			Roleid:    msg.Roleid,
+			Accountid: aid,
+			Flag:      pend.Flag,
+		})
 	}
 
 	if gateSID != 0 {
