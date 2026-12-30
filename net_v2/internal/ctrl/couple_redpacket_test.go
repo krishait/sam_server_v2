@@ -717,3 +717,40 @@ func TestCoupleAndMarriageEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected unknown_ids in ctrl stats: %+v", unknown)
 	}
 }
+
+func TestCoupleOnRoleEnterWorldSkippedOnCentralCS(t *testing.T) {
+	e := startAuctionTestEnv(t)
+	const roleID int64 = 400099
+	seedAuctionRole(t, e, roleID, []byte("acc_cross_marry"), "CrossMarried", 0, 0, nil)
+
+	// On CentralCS (cross), OnRoleEnterWorld must NOT send MarryInfoNotify(single).
+	e.ctrl.cfg.CentralCS = true
+	e.ctrl.couples.OnRoleEnterWorld(roleID)
+
+	timer := time.NewTimer(150 * time.Millisecond)
+	defer timer.Stop()
+drain:
+	for {
+		select {
+		case fr := <-e.line.ch:
+			if fr.typeID == uproto.TypeMarryInfoNotify {
+				t.Fatal("unexpected MarryInfoNotify on CentralCS")
+			}
+			e.stashL = append(e.stashL, fr)
+		case <-timer.C:
+			break drain
+		}
+	}
+
+	// On home server (CentralCS=false), uncoupled role still receives MarryInfoNotify(single).
+	e.ctrl.cfg.CentralCS = false
+	e.ctrl.couples.OnRoleEnterWorld(roleID)
+	fr := e.waitLine(t, uproto.TypeMarryInfoNotify)
+	var mn uproto.MarryInfoNotify
+	if err := mn.Decode(gnet.NewReader(fr.payload)); err != nil {
+		t.Fatalf("decode MarryInfoNotify: %v", err)
+	}
+	if mn.Roleid != roleID || mn.MarryStatus != marryStateSingle {
+		t.Fatalf("unexpected MarryInfoNotify on home server: %+v", mn)
+	}
+}

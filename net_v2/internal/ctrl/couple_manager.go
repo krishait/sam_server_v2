@@ -232,6 +232,9 @@ func (m *CoupleManager) sendVDataEndSync(p *PeerConn, roleID int64, retcode int3
 
 // OnRoleEnterWorld syncs marriage state on login when the player is coupled.
 func (m *CoupleManager) OnRoleEnterWorld(roleID int64) {
+	if m.srv.cfg.CentralCS {
+		return
+	}
 	cm, ok := m.ensureCoupleLoaded(roleID)
 	if !ok || cm.MarryStatus == marryStateSingle {
 		if online, on := m.srv.roles.GetOnline(roleID); on && online.LineID > 0 {

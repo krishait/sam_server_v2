@@ -1561,7 +1561,7 @@ func (s *Server) handleEnterWorld(p *PeerConn, body []byte) {
 	if s.auctions != nil {
 		go s.auctions.OnRoleEnterWorld(msg.Roleid)
 	}
-	if s.couples != nil {
+	if s.couples != nil && !s.cfg.CentralCS {
 		go s.couples.OnRoleEnterWorld(msg.Roleid)
 	}
 }

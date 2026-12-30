@@ -455,3 +455,45 @@ func TestHugQuest(t *testing.T) {
 	}
 	t.Log(len(bubbles), "bubbles")
 }
+
+func TestMarryInfoIgnoredOnCentralLine(t *testing.T) {
+	s := New(DefaultConfig())
+	p := &Player{
+		RoleID:  20578304,
+		visible: map[int64]bool{},
+		info: &roleData{
+			MarryId:     327682,
+			MarryStatus: marryMarried,
+			SpouseId:    20971520,
+			Detail:      uproto.RoleDetail{CurTitle: 84},
+		},
+	}
+	s.world.players[p.RoleID] = p
+	// Mark this line as a central (cross) line before calling marryInfo.
+	s.couples.once.Do(func() {})
+	s.couples.central = true
+	s.couples.conf = &coupleConf{title: 84}
+
+	before := s.coupleOf(p)
+	if before.id != 327682 || before.status != marryMarried || before.spouse != 20971520 {
+		t.Fatalf("unexpected initial coupleState: %+v", before)
+	}
+	beforeCount := s.Stats()["couple.info"]
+
+	s.marryInfo(&uproto.MarryInfoNotify{
+		Roleid:       p.RoleID,
+		MarryStatus:  marrySingle,
+		WeddingIndex: -1,
+	})
+
+	after := s.coupleOf(p)
+	if after.id != 327682 || after.status != marryMarried || after.spouse != 20971520 {
+		t.Fatalf("central line marryInfo mutated coupleState: %+v", after)
+	}
+	if s.detailOf(p).CurTitle != 84 {
+		t.Fatalf("central line marryInfo changed CurTitle to %d", s.detailOf(p).CurTitle)
+	}
+	if s.Stats()["couple.info"] != beforeCount {
+		t.Fatalf("central line marryInfo incremented couple.info: %d -> %d", beforeCount, s.Stats()["couple.info"])
+	}
+}

@@ -634,6 +634,9 @@ func (s *Server) marryInfo(m *uproto.MarryInfoNotify) {
 	if p == nil {
 		return
 	}
+	if s.centralLine() {
+		return
+	}
 	s.couples.mu.Lock()
 	c := s.coupleRole(p)
 	old := *c
