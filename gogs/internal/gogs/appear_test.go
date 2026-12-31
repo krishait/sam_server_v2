@@ -70,10 +70,11 @@ func TestPlayerAppearPackets(t *testing.T) {
 			Level:       55,
 			SkinId:      1204,
 			EffectLevel: 5,
-			WingId:      3102,
-			CurTitle:    4401,
-			FightValue:  98765,
-			MountData:   testMountData(28001, 28001, [][2]int32{{28001, 7}}, nil),
+			WingId:           3102,
+			CurTitle:         4401,
+			FightValue:       98765,
+			MilitaryRankData: []byte{1, 0, 0, 0, 4, 0, 0, 0, 7, 0, 0, 0},
+			MountData:        testMountData(28001, 28001, [][2]int32{{28001, 7}}, nil),
 		},
 	}
 	p := &Player{RoleID: 65537, GateID: 1, UclientSid: 11, Prof: 4, Level: 55, Exp: 123456, WorldTid: 2,
@@ -98,6 +99,7 @@ func TestPlayerAppearPackets(t *testing.T) {
 	for k, want := range map[string]int64{
 		"cid": 65537, "equipCRC": 4242, "profession": 4, "branch": 2, "level": 55,
 		"power": 98765, "skinId": 1204, "spouseId": 9001, "marry_status": 2,
+		"title_big_level": 4, "title_small_level": 7,
 	} {
 		if v, ok := of.Int(k); !ok || v != want {
 			t.Fatalf("player_info.%s = %v (ok=%v), want %d", k, v, ok, want)
@@ -128,6 +130,7 @@ func TestPlayerAppearPackets(t *testing.T) {
 	}
 	for k, want := range map[string]int64{
 		"cid": 65537, "crcE": 4242, "prof": 4, "branch": 2, "level": 55, "skinId": 1204, "spouseId": 9001, "marry_status": 2,
+		"title_big_level": 4, "title_small_level": 7,
 	} {
 		if v, ok := decSelf.Fields.Int(k); !ok || v != want {
 			t.Fatalf("self_info.%s = %v (ok=%v), want %d", k, v, ok, want)

@@ -324,3 +324,51 @@ func TestCentralRegisterChecks(t *testing.T) {
 		t.Fatalf("too large size of the transformation battle: %d", n)
 	}
 }
+
+func TestCentralMatchSizeFromTemplateAndCancel(t *testing.T) {
+	srv := &Server{cfg: Config{CentralCS: true}}
+	srv.centralInstMgr().setTestTemplates(
+		map[int32]centralInstTemplate{6779: {TID: 6779, InstType: 7, Max: 5}},
+		map[int32]centralInstTemplate{
+			10807: {TID: 10807, InstType: 8, Max: 2},
+			7250:  {TID: 7250, InstType: 8, Max: 8},
+		},
+	)
+	m := &PlatformManager{srv: srv, matchSizes: map[int32]int{}}
+	if got := m.crossRegMatchSizeFor(PlatformTypeBattle, 6779); got != 10 {
+		t.Fatalf("battle 6779 match size = %d, want 10", got)
+	}
+	if got := m.crossRegMatchSizeFor(PlatformTypeChaosWar, 10807); got != 2 {
+		t.Fatalf("chaos 10807 match size = %d, want 2", got)
+	}
+	if got := m.crossRegMatchSizeFor(PlatformTypeChaosWar, 7250); got != 8 {
+		t.Fatalf("chaos 7250 match size = %d, want 8", got)
+	}
+	srv.cfg.BattleMemberCount = 15 // larger than template 5 -> capped at 2*5=10
+	if got := m.crossRegMatchSizeFor(PlatformTypeBattle, 6779); got != 10 {
+		t.Fatalf("battle 6779 capped match size = %d, want 10", got)
+	}
+	srv.cfg.BattleMemberCount = 2 // smaller than template 5 -> 2*2=4
+	if got := m.crossRegMatchSizeFor(PlatformTypeBattle, 6779); got != 4 {
+		t.Fatalf("battle 6779 override match size = %d, want 4", got)
+	}
+
+	// Verify centralHandleCancel removes a queued player (C++ PlatformCancel 705).
+	key := crossRegKey{PlatformType: PlatformTypeBattle, TID: 6779, PoolID: 6}
+	m.creg.init()
+	m.creg.queues[key] = []*crossRegTeam{{
+		cluster: 1,
+		leader:  4242,
+		members: []uproto.PlatformMemberInfo{{Roleid: 4242, ClusterID: 1}},
+		key:     key,
+	}}
+	m.creg.roles[4242] = key
+	m.centralHandleCancel(nil, encodeMsgLocal(&uproto.PlatformCancel{
+		Roleid:       4242,
+		PlatformType: PlatformTypeBattle,
+		TID:          6779,
+	}))
+	if _, ok := m.creg.roles[4242]; ok || len(m.creg.queues[key]) != 0 {
+		t.Fatalf("role 4242 still queued after centralHandleCancel")
+	}
+}

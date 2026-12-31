@@ -119,6 +119,15 @@ func horcruxOf(d *uproto.RoleDetail) int32 {
 	return int32(binary.LittleEndian.Uint32(b[4:]))
 }
 
+// militaryRankOf decodes PlayerMilitaryRank::Save {i32 1, i32 big_rank, i32 small_level, ...}.
+func militaryRankOf(d *uproto.RoleDetail) (big, small int32) {
+	b := d.MilitaryRankData
+	if len(b) < 12 || binary.LittleEndian.Uint32(b) != 1 {
+		return 0, 0
+	}
+	return int32(binary.LittleEndian.Uint32(b[4:])), int32(binary.LittleEndian.Uint32(b[8:]))
+}
+
 func parseQueryIDs(data []byte) []int64 {
 	if len(data) < 4 {
 		return nil
@@ -200,4 +209,7 @@ func (s *Server) applyAppearFields(pp *Player, dst map[string]any) {
 	c := s.coupleOf(pp)
 	dst["spouseId"] = c.spouse
 	dst["marry_status"] = uint8(c.status)
+	big, small := militaryRankOf(d)
+	dst["title_big_level"] = big
+	dst["title_small_level"] = small
 }

@@ -103,6 +103,10 @@ func (m *PlatformManager) crossRegWaitTimeout() time.Duration {
 
 // crossRegMatchSize is GetTempTeamMaxMember.
 func (m *PlatformManager) crossRegMatchSize(platformType int32) int {
+	return m.crossRegMatchSizeFor(platformType, 0)
+}
+
+func (m *PlatformManager) crossRegMatchSizeFor(platformType, tid int32) int {
 	if n, ok := m.matchSizes[platformType]; ok && n > 0 {
 		return n
 	}
@@ -113,11 +117,20 @@ func (m *PlatformManager) crossRegMatchSize(platformType int32) int {
 		}
 		return 2 * crossRegArenaSide
 	case PlatformTypeBattle:
-		n := m.srv.cfg.BattleMemberCount
-		if n <= 0 {
-			n = crossRegDefaultBattleSide
+		side := 0
+		if tid > 0 {
+			side = m.srv.centralInstMgr().battleSideMax(tid)
 		}
-		return 2 * n
+		if n := m.srv.cfg.BattleMemberCount; n > 0 {
+			if side > 0 && n > side {
+				n = side
+			}
+			side = n
+		}
+		if side <= 0 {
+			side = crossRegDefaultBattleSide
+		}
+		return 2 * side
 	case PlatformTypeEachBirth: // EachBirthManager::Init
 		most := m.srv.centralInstMgr().eachBirthMax()
 		if n := m.srv.cfg.EachBirthMemberCount; n > 0 && n <= most {
@@ -125,11 +138,20 @@ func (m *PlatformManager) crossRegMatchSize(platformType int32) int {
 		}
 		return most
 	default:
-		n := m.srv.cfg.ChaosWarMemberCount
-		if n <= 0 {
-			n = crossRegDefaultChaosSize
+		size := 0
+		if tid > 0 {
+			size = m.srv.centralInstMgr().chaosMax(tid)
 		}
-		return n
+		if n := m.srv.cfg.ChaosWarMemberCount; n > 0 {
+			if size > 0 && n > size {
+				n = size
+			}
+			size = n
+		}
+		if size <= 0 {
+			size = crossRegDefaultChaosSize
+		}
+		return size
 	}
 }
 
@@ -216,7 +238,7 @@ func (m *PlatformManager) centralHandleRegister(p *PeerConn, body []byte) {
 // crossRegTryMatch builds a wait team from whole queued teams.
 func (m *PlatformManager) crossRegTryMatch(key crossRegKey) {
 	m.mu.Lock()
-	need := m.crossRegMatchSize(key.PlatformType)
+	need := m.crossRegMatchSizeFor(key.PlatformType, key.TID)
 	m.creg.init()
 	var picked []*crossRegTeam
 	if key.PlatformType == PlatformTypeArena {
@@ -498,6 +520,33 @@ func (m *PlatformManager) crossRegPlayerLeave(msg *uproto.PlatformPlayerLeave) {
 		m.srv.centralHub.SendToCluster(msg.ClusterID, uproto.TypePlatformCancelRe, &uproto.PlatformCancelRe{
 			Roleid: msg.Roleid, PlatformType: msg.PlatformType, TID: msg.TID})
 	}
+}
+
+// centralHandleCancel handles PlatformCancel (705) forwarded by a C++ source cluster.
+func (m *PlatformManager) centralHandleCancel(p *PeerConn, body []byte) {
+	if !m.srv.cfg.CentralCS {
+		return
+	}
+	var msg uproto.PlatformCancel
+	if decodeProto(body, &msg) != nil {
+		return
+	}
+	var cid int32
+	if m.srv.centralHub != nil {
+		cid = m.srv.centralHub.ClusterIDForPeer(p)
+	}
+	leave := &uproto.PlatformPlayerLeave{
+		ClusterID:    cid,
+		PlatformType: msg.PlatformType,
+		TID:          msg.TID,
+		Roleid:       msg.Roleid,
+		Flag:         1,
+	}
+	if isCrossRegisterPlatform(msg.PlatformType) {
+		m.crossRegPlayerLeave(leave)
+		return
+	}
+	m.HandlePlayerLeave(encodeMsgLocal(leave))
 }
 
 // crossRegPlayerLogout is PlayerLogout on the central.

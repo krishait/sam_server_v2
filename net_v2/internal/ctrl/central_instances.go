@@ -207,6 +207,24 @@ func (cm *centralInstManager) eachBirthMax() int {
 	return most
 }
 
+func (cm *centralInstManager) battleSideMax(tid int32) int {
+	if loaded, battle, _ := cm.templates(); loaded && battle != nil {
+		if t, ok := battle[tid]; ok && t.Max > 0 {
+			return t.Max
+		}
+	}
+	return 0
+}
+
+func (cm *centralInstManager) chaosMax(tid int32) int {
+	if loaded, _, chaos := cm.templates(); loaded && chaos != nil {
+		if t, ok := chaos[tid]; ok && t.Max > 0 {
+			return t.Max
+		}
+	}
+	return 0
+}
+
 func (cm *centralInstManager) teamTemplates() (loaded bool, team map[int32]teamInstTemplate, wcfg teamWaitConfig) {
 	cm.templates()
 	cm.templs.mu.RLock()
@@ -304,11 +322,11 @@ func loadCentralPlatformTemplates(el *gamedata.Elements) (battle, chaos, birth m
 				End:          readBaseDataTm(r.Raw[off+28:]),
 			})
 		}
+		t.Max = int(recInt(r, "max_team_members"))
 		switch typ {
 		case 8:
 			chaos[tid] = t
 		case 13:
-			t.Max = int(recInt(r, "max_team_members"))
 			birth[tid] = t
 		default:
 			battle[tid] = t
