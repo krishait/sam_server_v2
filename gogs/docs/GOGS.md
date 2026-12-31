@@ -1475,3 +1475,42 @@ skillhost: op `0x29` {i64 роль, u32 фракція (0 — без сторо�
 - **Чужа карта.** В `InstanceInfoConfig.xml` карти 234 і 268 (сцена J20) мали картинку й межі «Поля боя» (16). Тепер як у карти 20. Мапу малює клієнт, тому той самий файл треба змінити і в клієнті.
 
 Оновлювати `skillhost`, `aiscript/policy73.lua` та `InstanceInfoConfig.xml`; сам `gogs` не змінився. Тести: `TestMageEyeScript`, `TestMageEyeQuest`, `TestNightmareQuests` (справжній skillhost, увесь шлях завдання). `GOGS_INST_QUICK=1` в огляді інстансів — кожен монстр гине з одного удару (після перших 5 секунд, коли скрипти вже почали); завершуються ті самі 262, що й за повільного бою.
+
+## Скриптові API та операції ШІ (`c4d4e43`, 28 грудня)
+
+Додано відсутні методи для скриптів монстрів і босів (`mobscript_api.go`, `mobdance.go`, `leaguemine.go`, `npc.go`, `server.go`) та операції тригерів `20, 32, 39, 47, 48` (`npc_policy.go`):
+
+- `IsPurgatoryWarDay`, `IsCampWarDay` — дні воєн чистилища та табору.
+- `ChangeTarget`, `SetPortraitInfo` — зміна цілі під час руху зі скілами та вигляд/ім'я портрета боса.
+- Операції тригерів `20, 32, 39, 47, 48`.
+
+Тест: `TestScriptWarDaysChangeTargetPortrait`.
+
+## Надійність крос-сервера та `object_be_hurt` (`22a19ab`..`af12114`, 29–30 грудня)
+
+- **Повернення з кросу (`flag=2`, `net_v2` `22a19ab`, `0d29638`):** синхронізація `LoadExchange` у `CentralHub` та збільшення `DataTimestamp` при поверненні; виправлено невідповідність ідентичності при поверненні `flag=2` і обробку входу з `routeNone`.
+- **Захист ролі (`net_v2` `bfb9b4c`):** збереження крос-ролі при `flag=3 DirectToCentralCS` і відхилення порожніх payload кросу.
+- **Весільний титул на кросі (`d4654bd`):** `couple.go`, `couple_manager.go`, `account_role.go` — титул за шлюб більше не знімається при кожному вході на центральний сервер.
+- **Напрямок `PlatformDeQueueNotify` (`net_v2` `af12114`):** коректно виставляється `Flag` (`1=home->cross`, `2=cross->home`) у `central_platform_register.go`, `platform_camp.go`, `platform_home.go`.
+- **Фантомні цифри шкоди біля веж у «Таборі» (`skillhost` `bb0ac1e`):** `object_be_hurt` переведено з `S2C_AROUND` на `S2C_SELF` у `skillhost/host.cpp`, як в оригінальному gs.
+
+Тести: `net_v2/internal/ctrl/cross_test.go`, `couple_redpacket_test.go`, `net_v2/internal/handler/cross_test.go`, `gogs/internal/gogs/couple_test.go`.
+
+## «Свята Гора»: поява боса `10076` (`0354778`, 30 грудня)
+
+В інстансі `9714` (карта `182` / `c82`, `policy56.lua`) бос `10076` не з'являвся з двох причин:
+
+- `attack_player == 0` блокував бій NPC проти NPC у `npc_ai.go` (`addAggro`, `npcAddTail`) та `camp.go` (`guard`), через що Білі Ангели (`10085`) і Архангел (`10115`) не атакували Чорних Ангелів (`10077`) через `ScanEnemy`.
+- Скриптові `CastSkill` під час бою (включно з власним TID і чужим TID) минали `ai.task` або відкидалися, втрачаючи повтори при `-1` (зайнятий). Тепер вони йдуть через `o.ai.task` (`mobscript_api.go`, `mobscript.go`, `npc_ai.go`).
+
+Тести: `TestNPCAttackPlayerOffAllowsEnemyNPC`, `TestScriptCastSkillInCombat`, `TestHolyMountainBossSpawn` (проти реального `skillhost` + `libskill.so`, бос `10076` спавниться через ~29 с).
+
+## Боти-помічники в групових підземеллях (`dd63379`, 30 грудня)
+
+У командних підземеллях (`typ == 1`, наприклад `6527` / `c70`) контрольні NPC `9097` і `9454` (`policy44.lua`) викликають тіньових ботів (`policy46.lua`), щоб доповнити групу до 5 учасників. Виправлено три розбіжності з C++ gs:
+
+- **Прапор `robot_replacement` (`instance.go`, `npc.go`, `mobscript_api.go`):** додано читання `DYNAMIC_INSTANCE_CONFIG + 0x290` (`needRobot`), обмеження `members` до `1..5` для `typ == 1` і повернення `needRobot` у `GetTeamInstMemberCount` замість хардкоду `false`.
+- **Fallback `TargetNear` / `TargetFar` (`mobscript_api.go`):** якщо всі вороги далі за 40 м (боти сканують на 129 м), тепер повертається `rageList()[0]`, а не `"0"`, як у `ai_trigger::target_aggro_near::Get` / `target_aggro_far::Get`.
+- **Без ліміту категорії для `CreateMobs` (`minion.go`, `mobscript_api.go`):** у C++ gs `SummonManager::TestSummonUnit` (`max_count[3] = 3`) діє лише для `CreateMinors`, а `ObjectInterface::CreateMobs` його не викликає. Додано `noLimit` для `scriptMob` і `deathDeeds`, щоб `policy44.lua` спавнив усіх 4 ботів замість видалення 1-го при появі 4-го (для `summon.go` `0x99 CreateMinors` ліміт зберігся).
+
+Тести: `TestTeamInstNeedRobotAndTargetNear`, `TestTeamDungeonRobotHelpers` (проти реального `skillhost` + `libskill.so`: 4 боти створюються, вивчають скіли, пробігають ~26 м, входять у бій і завдають шкоди ворогу).

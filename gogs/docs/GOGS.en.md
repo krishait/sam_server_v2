@@ -276,3 +276,59 @@ The reward (`reward`, optional):
 - The items fall around the boss and go into the bag by themselves. What the player did not get within 30 seconds (full bag, another map, logged out) comes by mail, common items too. Money does not come by mail.
 
 Code: `internal/gogs/bosstune.go`, in skillhost `capHit`, `hitOnPlayer` (op 0x33) and `bossReward` (op 0x34, `host.cpp`). Update `gogs` and `skillhost` together. Tests: `TestBossTuneFile`, `TestBossTuneFight`, `TestBossReward`.
+
+## Rage, Invulnerability, Boss Guard Bar (QTE), and Servant Combat Effects (27 December)
+
+Implemented in `skillhost/fury.cpp` and `internal/gogs/fury.go`:
+
+- **Rage (`IncRage`):** starts at level 60 (`init_max_rage` 200, `dec_rage` 40/s), boosts damage when full, disables healing/stealth, and reports `rage`/`max_rage`/`rage_state` in `self_info_00`/`player_info_00`.
+- **Invulnerability (`SetOverWhelmingMode`):** handles `libskill` Invincible buffs (`fight_bubble_notify` 8) and returns real state to boss scripts via `GetInvincibleBuffInfo`.
+- **Boss guard bar & QTE:** monsters with `boss_type != 0` and `bp > 0` trigger a 15s stun (`boss_break_notify`) and a profession QTE combo (`player_qte_notify`) when broken.
+- **Servants:** combat passive triggers/auras run in `skillhost`, and fully geared summoned servants trigger `assist_skill_id` using real `Servant::Param` values from `growthhost` (op `0x2E`).
+
+Tests: `TestRage`, `TestBossBreak`, `TestInvulnerable`, `TestServantAssist`, `TestServantGear`.
+
+## Stationary Monsters (`id_strategy`, `3e2fc33`, 27 December)
+
+Reads `MONSTER_CONFIG` `id_strategy` (`@60`): `0` chases normally, `4/7/9` attacks in range without moving, and `6` performs no default attack/movement (only triggers/scripts). Fixed fire pillars in quests 493–496. Tests: `TestNPCAIStrategy`, `TestFirePillars`.
+
+## Animus Fix (`4ca2a35`, 27 December)
+
+`animusActive` now reads the first matching reply from `growthhost` when quest checks attach extra facts, preserves saved animus when `growthhost` does not reply, and avoids duplicate entries in `growRole.facts`. Test: `TestGrowAnimus`.
+
+## "Mage's Eye": Queued Buff Damage (`e0f43b9`, `8c0eee9`, 28 December)
+
+In instance `12236` (`policy73.lua`), skill `1523` casts two 90% `SubHP` buffs that should kill control monster `12706` to end the instance. `skillhost` now queues `ObjectInterface::BeHurt` damage so both buffs read full HP (matching C++ `gs` `ActiveImpl::BeHurt`), also fixing instances `13706` and `13748`. Updated `policy73.lua` (bird death also finishes the fight) and `InstanceInfoConfig.xml` map bounds for worlds `234`/`268`. Tests: `TestMageEyeScript`, `TestMageEyeQuest`, `TestNightmareQuests`.
+
+## Script API & AI Trigger Ops (`c4d4e43`, 28 December)
+
+Added `IsPurgatoryWarDay`, `IsCampWarDay`, `ChangeTarget`, `SetPortraitInfo` (`mobscript_api.go`, `mobdance.go`, `leaguemine.go`, `npc.go`, `server.go`) and AI trigger ops `20, 32, 39, 47, 48` (`npc_policy.go`). Test: `TestScriptWarDaysChangeTargetPortrait`.
+
+## Cross-Server Reliability & `object_be_hurt` (`22a19ab`..`af12114`, 29–30 December)
+
+- **Cross return sync (`22a19ab`, `0d29638`):** syncs `CentralHub` `LoadExchange` and bumps `DataTimestamp` on return (`flag=2`); fixes `flag=2` return identity mismatch and `routeNone` login.
+- **Role protection (`bfb9b4c`):** preserves cross role on `flag=3 DirectToCentralCS` and rejects empty cross payloads.
+- **Marriage title preservation (`d4654bd`):** preserves marriage title on central server login (`couple.go`, `couple_manager.go`, `account_role.go`).
+- **`PlatformDeQueueNotify` direction flag (`af12114`):** sets `Flag` (`1=home->cross`, `2=cross->home`) in `central_platform_register.go`, `platform_camp.go`, `platform_home.go`.
+- **Camp tower phantom damage numbers (`bb0ac1e`):** `skillhost/host.cpp` now sends `object_be_hurt` via `S2C_SELF` instead of `S2C_AROUND`.
+
+Tests: `net_v2/internal/ctrl/cross_test.go`, `couple_redpacket_test.go`, `net_v2/internal/handler/cross_test.go`, `gogs/internal/gogs/couple_test.go`.
+
+## Holy Mountain Boss Spawn (`0354778`, 30 December)
+
+In instance `9714` (map `182` / `c82`, `policy56.lua`), boss `10076` did not spawn because:
+
+- `attack_player == 0` blocked NPC-vs-NPC combat in `npc_ai.go` (`addAggro`, `npcAddTail`) and `camp.go` (`guard`), preventing White Angels (`10085`) and Archangel (`10115`) from engaging Black Angels (`10077`) via `ScanEnemy`.
+- In-combat script `CastSkill` calls (including self-TID and other-TID targets) bypassed `ai.task` or were dropped, losing busy (`-1`) retries (`mobscript_api.go`, `mobscript.go`, `npc_ai.go`).
+
+Tests: `TestNPCAttackPlayerOffAllowsEnemyNPC`, `TestScriptCastSkillInCombat`, `TestHolyMountainBossSpawn` (verified against real `skillhost` + `libskill.so`, boss spawns in ~29s).
+
+## Team Dungeon Helper Bots (`dd63379`, 30 December)
+
+In team dungeons (`typ == 1`, e.g. `6527` / `c70`), spawner NPCs `9097` and `9454` (`policy44.lua`) summon shadow bots (`policy46.lua`) to fill teams to 5 members. Fixed three parity gaps against C++ `gs`:
+
+- **`robot_replacement` (`instance.go`, `npc.go`, `mobscript_api.go`):** reads `DYNAMIC_INSTANCE_CONFIG + 0x290` (`needRobot`), clamps `members` to `1..5` for `typ == 1`, and returns `needRobot` in `GetTeamInstMemberCount` instead of hardcoded `false`.
+- **`TargetNear` / `TargetFar` fallback (`mobscript_api.go`):** falls back to `rageList()[0]` instead of `"0"` when all aggro targets are beyond 40m (matching `ai_trigger::target_aggro_near::Get` / `target_aggro_far::Get`).
+- **No `maxCat` limit for `CreateMobs` (`minion.go`, `mobscript_api.go`):** in C++ `gs`, `SummonManager::TestSummonUnit` (`max_count[3] = 3`) is called only by `CreateMinors`, not `ObjectInterface::CreateMobs`. Added `noLimit` for `scriptMob` and `deathDeeds` so `policy44.lua` spawns all 4 bots (`summon.go` `0x99 CreateMinors` keeps category limits).
+
+Tests: `TestTeamInstNeedRobotAndTargetNear`, `TestTeamDungeonRobotHelpers` (verified against real `skillhost` + `libskill.so`: 4 bots spawned, learned skills, moved ~26m, entered combat, and damaged enemy).
