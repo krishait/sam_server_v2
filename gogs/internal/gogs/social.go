@@ -1,6 +1,7 @@
 package gogs
 
 import (
+	"encoding/binary"
 	"fmt"
 	"log"
 	"math"
@@ -37,9 +38,18 @@ const (
 	taskFlowersEvent  = "_Z17OnTaskSendFlowersP13TaskInterfacej"
 	homeWorldFirst    = 0x37
 	homeWorldLast     = 0x3c
-	growLook          = 11 // runCall of growthhost.cpp
-	lookEvery         = 500 * time.Millisecond
-	quickGotoRevived  = 30 * time.Second
+	growLook             = 11 // runCall of growthhost.cpp
+	lookEvery            = 500 * time.Millisecond
+	commonRemoteMessage  = 2    // g2c_remote_message / c2g_remote_message
+	queryRemoteOffline   = 0x25 // 37: target offline, DB data in QueryRemotePlayerRes
+	errObserveNotFound   = 0x6d // 109: QueryCallback::OnGetResult on 0x26
+	s2cPlayerEquipDetail = 87   // 0x57
+	s2cPlayerProperty    = 251  // 0xfb
+	s2cDetailFightValue  = 380  // 0x17c
+	offlinePropBodyLen   = 325  // 1 byte diffTip + 324 bytes extend_prop
+	offlineFightInts     = 74   // 74 x int32 = 296 bytes
+	remoteLookEquipMsg   = 0x20 // first of {0x20, 0x86, 0x8f, 0xca}
+	quickGotoRevived     = 30 * time.Second
 	purgatoryLine     = 2
 	homeLine          = 1
 )
@@ -354,27 +364,154 @@ func (s *Server) quickGotoPay(p *Player) bool {
 // ---- a look at another player ----
 
 // lookAt: the asker gets his own fight values and the equipment, properties
-// and fight values of the other one, made by growthhost.
+// and fight values of the other one (locally from growthhost, or via ctrl
+// QueryRemotePlayer for another line / offline player).
 func (s *Server) lookAt(p *Player, target int64) {
-	o := s.world.Get(target)
-	if o == nil || o.info == nil {
-		s.errMsg(p, errPlayerNotHere)
-		return
-	}
 	s.world.mu.Lock()
 	early := time.Since(p.looked) < lookEvery
 	if !early {
 		p.looked = time.Now()
 	}
 	s.world.mu.Unlock()
-	if early || s.growth == nil {
+	if early {
 		return
 	}
+	if o := s.world.Get(target); o != nil && o.info != nil {
+		if s.growth == nil {
+			return
+		}
+		go func() {
+			s.lookSend(p, p, 0)
+			s.lookSend(p, o, 1)
+			s.count("social.look")
+		}()
+		return
+	}
+	if s.ctrl == nil {
+		s.errMsg(p, errPlayerNotHere)
+		return
+	}
+	gateID := p.GateID
+	usid := p.UclientSid
+	roleID := p.RoleID
+	faction := int32(s.npcs.factionOf(roleID))
 	go func() {
-		s.lookSend(p, p, 0)
-		s.lookSend(p, o, 1)
-		s.count("social.look")
+		if s.growth != nil {
+			s.lookSend(p, p, 0)
+		}
+		raw, err := s.ctrl.call(uproto.TypeQueryRemotePlayer, &uproto.QueryRemotePlayerReq{Roleid: target, Observer: roleID}, s.cfg.RPCTimeout)
+		var res uproto.QueryRemotePlayerRes
+		if err != nil || res.Decode(gnet.NewReader(raw)) != nil {
+			s.errMsg(p, errObserveNotFound)
+			return
+		}
+		switch res.Retcode {
+		case 0:
+			var addr [8]byte
+			binary.LittleEndian.PutUint32(addr[0:4], uint32(gateID))
+			binary.LittleEndian.PutUint32(addr[4:8], usid)
+			for _, msgID := range [4]int32{0x20, 0x86, 0x8f, 0xca} {
+				_ = s.ctrl.send(uproto.TypeCommonCommand, &uproto.CommonCommand{
+					Cmd:   commonRemoteMessage,
+					P1_64: target,
+					P2_64: roleID,
+					P1:    msgID,
+					P2:    faction,
+					Data:  addr[:],
+				})
+			}
+			s.count("social.look_remote")
+		case queryRemoteOffline:
+			s.sendOfflineObservation(p, target, &res)
+			s.count("social.look_offline")
+		default:
+			s.errMsg(p, errObserveNotFound)
+		}
 	}()
+}
+
+// sendOfflineObservation sends the 4 inspection packets built from ctrl's
+// offline QueryRemotePlayerRes (DB GetRoleBase data).
+func (s *Server) sendOfflineObservation(p *Player, target int64, res *uproto.QueryRemotePlayerRes) {
+	prop := make([]byte, 1, max(offlinePropBodyLen, 1+len(res.OfflineProperty)))
+	prop = append(prop, res.OfflineProperty...)
+	if len(prop) < offlinePropBodyLen {
+		prop = append(prop, make([]byte, offlinePropBodyLen-len(prop))...)
+	}
+	s.sendRaw(p, newPkt(s2cPlayerProperty).raw(prop).b)
+
+	infoState := map[string]any{"state": uint64(0)}
+	if res.LeagueId != 0 {
+		infoState["state"] = stateLeague
+		infoState["idLeague"] = res.LeagueId
+	}
+	info := map[string]any{
+		"cid":        target,
+		"profession": res.Prof,
+		"level":      res.Level,
+		"power":      int32(res.FightValue),
+		"skinId":     res.SkinId,
+		"infoState":  infoState,
+	}
+	if data, err := s.spec.Encode(gsproto.S2C, "player_base_info", map[string]any{"info": info}); err == nil {
+		s.sendRaw(p, data)
+	}
+
+	var items []uproto.RoleItem
+	for _, it := range res.Equipment {
+		if it.Pos >= 0 && it.Pos < 10 {
+			items = append(items, it)
+		}
+	}
+	bw := &skillW{}
+	bw.u32(uint32(len(items)))
+	for _, it := range items {
+		bw.i32(it.Pos).u32(uint32(it.Id)).i32(it.ExpireDate).i32(it.Proctype).
+			u32(uint32(it.TotalCount)).u16(0).u16(uint16(len(it.Data))).raw(it.Data)
+	}
+	s.sendRaw(p, newPkt(s2cPlayerEquipDetail).i64(target).u32(uint32(len(bw.b))).raw(bw.b).b)
+
+	fv := res.OfflineFightvalue
+	if len(fv) == 0 {
+		fv = make([]byte, offlineFightInts*4)
+	}
+	s.sendRaw(p, newPkt(s2cDetailFightValue).i64(target).raw(fv).b)
+}
+
+// onRemoteMessage handles CommonCommand cmd=2 (c2g_remote_message) routed from
+// another line via ctrl. growLook(all=1) produces all 4 lookPackets at once,
+// so only the first message (0x20) triggers it.
+func (s *Server) onRemoteMessage(m *uproto.CommonCommand) {
+	if m.P1 != remoteLookEquipMsg || len(m.Data) < 8 {
+		return
+	}
+	o := s.world.Get(m.P1_64)
+	if o == nil || o.info == nil || s.growth == nil {
+		return
+	}
+	gateID := int32(le32(m.Data, 0))
+	usid := le32(m.Data, 4)
+	observer := m.P2_64
+	go func() {
+		a := s.growRun(o, "remote look", 0, growStep{kind: 1, data: (&skillW{}).u8(growLook).i32(1).b})
+		if a == nil {
+			return
+		}
+		for _, x := range a.packets {
+			if len(x.data) > 2 && lookPackets[s.spec.Decode(gsproto.S2C, x.data).Name] {
+				s.sendRawToGate(gateID, observer, usid, x.data)
+			}
+		}
+		s.count("social.looked_remote")
+	}()
+}
+
+func (s *Server) sendRawToGate(gateID int32, roleID int64, uclientSid uint32, data []byte) {
+	g := s.gateFor(gateID)
+	if g == nil {
+		return
+	}
+	_ = g.send(uproto.TypeS2CLineData, &uproto.C2SLineData{Roleid: roleID, UclientSid: uclientSid, Data: data})
 }
 
 func (s *Server) lookSend(to, of *Player, all int32) {

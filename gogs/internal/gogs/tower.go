@@ -163,6 +163,10 @@ func (s *Server) handleTowerCmd(p *Player, name string, data []byte) bool {
 
 // onCommonCommand: ctrl -> gs.
 func (s *Server) onCommonCommand(m *uproto.CommonCommand) {
+	if m.Cmd == commonRemoteMessage { // social.go
+		s.onRemoteMessage(m)
+		return
+	}
 	if m.Cmd == commonLeagueItem { // league.go
 		s.leagueItemRe(m)
 		return

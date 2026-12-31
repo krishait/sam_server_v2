@@ -1178,7 +1178,7 @@ func (s *Server) handleCommonCommand(body []byte) {
 		return
 	}
 	switch msg.Cmd {
-	case 0:
+	case 0, 2:
 		if msg.P1_64 > 0 {
 			if online, ok := s.roles.GetOnline(msg.P1_64); ok && online.LineID > 0 {
 				_ = s.lines.SendToLine(online.LineID, uproto.TypeCommonCommand, body)
