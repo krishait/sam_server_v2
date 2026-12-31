@@ -1,6 +1,8 @@
 package gogs
 
 import (
+	"bytes"
+	"compress/zlib"
 	"encoding/binary"
 	"net"
 	"os"
@@ -310,4 +312,99 @@ func TestTyp1Empty(t *testing.T) {
 			t.Errorf("%s: closed after %d s, want %d", c.name, got, c.want)
 		}
 	}
+}
+
+func TestInstanceCreateRPCFromZero(t *testing.T) {
+	schema, err := gamedata.DefaultSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dt := schema.DataType("DYNAMIC_INSTANCE_CONFIG")
+	if dt <= 0 {
+		t.Fatal("DYNAMIC_INSTANCE_CONFIG not in schema")
+	}
+	rec := make([]byte, 0x2a0)
+	binary.LittleEndian.PutUint32(rec[0x08:], 1)   // typ = 1 (team dungeon)
+	binary.LittleEndian.PutUint32(rec[0x14:], 101) // mapTid = 101
+	binary.LittleEndian.PutUint32(rec[0x44:], 300) // lastSecs = 300
+	var zbuf bytes.Buffer
+	zw := zlib.NewWriter(&zbuf)
+	_, _ = zw.Write(rec)
+	_ = zw.Close()
+	zrec := zbuf.Bytes()
+
+	var db []byte
+	db = binary.LittleEndian.AppendUint32(db, 1) // header[0]
+	db = binary.LittleEndian.AppendUint32(db, 1) // header[1]
+	for i := 1; i <= dt; i++ {
+		if i < dt {
+			db = binary.LittleEndian.AppendUint32(db, 0) // count
+			db = binary.LittleEndian.AppendUint32(db, 0) // recSize
+			continue
+		}
+		db = binary.LittleEndian.AppendUint32(db, 1)                 // count
+		db = binary.LittleEndian.AppendUint32(db, uint32(len(rec)))  // recSize
+		db = binary.LittleEndian.AppendUint32(db, 9001)              // id
+		db = binary.LittleEndian.AppendUint16(db, uint16(len(zrec))) // len
+		db = binary.LittleEndian.AppendUint32(db, uint32(len(zrec))) // blob size
+		db = append(db, zrec...)
+	}
+	elems, err := gamedata.ParseElements(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	cfg := DefaultConfig()
+	cfg.CtrlAddr = ln.Addr().String()
+	s := New(cfg)
+	s.npcs = &npcSystem{
+		elems:  elems,
+		worlds: map[int32]*npcWorld{},
+		insts:  map[int32]*npcInstWorld{},
+		paths:  map[int32]string{},
+	}
+	s.ctrl = newLink("ctrl", cfg.CtrlAddr, nil, nil)
+	s.ctrl.start()
+	defer s.ctrl.close()
+	fc := acceptCtrl(t, ln)
+	defer fc.conn.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for !s.ctrl.up.Load() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	req := &uproto.InstanceCreateReq{
+		From:         0,
+		PlatformType: -1,
+		TID:          9001,
+		CreatorID:    55,
+		TeamID:       7,
+		RoleList:     []uproto.InstanceRoleInfo{{Roleid: 55, Level: 80}},
+	}
+	body := gnet.NewWriter(64)
+	req.Encode(body)
+	s.onInstanceCreateRPC(gnet.RPCPayload(42|gnet.RPCRequestBit, body.Bytes()))
+
+	raw := fc.want(uproto.TypeInstanceCreate)
+	var res uproto.InstanceCreateRes
+	if err := res.Decode(gnet.NewReader(raw[4:])); err != nil {
+		t.Fatal(err)
+	}
+	if res.Retcode != 0 || res.InstanceID < instIDBase {
+		t.Fatalf("InstanceCreateRes = %+v, want retcode=0 inst>=%d", res, instIDBase)
+	}
+	st := s.instSt()
+	st.mu.Lock()
+	inst := st.byID[res.InstanceID]
+	st.mu.Unlock()
+	if inst == nil {
+		t.Fatalf("instance %d missing from instSt.byID", res.InstanceID)
+	}
+	s.instClose(inst)
 }

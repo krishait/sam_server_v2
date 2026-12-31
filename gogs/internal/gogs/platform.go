@@ -241,6 +241,47 @@ func (s *Server) platformCreate(m *uproto.InstanceCreateReq) uint32 {
 	return inst.id
 }
 
+// rpcCreateInstance makes a personal or team dungeon requested via the
+// InstanceCreate RPC (From == 0, e.g. from C++ ctrl after InstanceCreateRequest).
+func (s *Server) rpcCreateInstance(m *uproto.InstanceCreateReq) uint32 {
+	t := s.instTemplOf(m.TID)
+	if s.npcs == nil || t == nil || t.mapTid <= 0 || t.typ == instTypeMaze {
+		log.Printf("gogs: rpc instance create: no template %d here", m.TID)
+		return 0
+	}
+	roles := m.RoleList
+	if len(roles) == 0 && m.CreatorID > 0 {
+		lvl := uint8(1)
+		if p := s.world.Get(m.CreatorID); p != nil {
+			lvl = p.Level
+		}
+		roles = []uproto.InstanceRoleInfo{{Roleid: m.CreatorID, Level: lvl}}
+	}
+	if len(roles) == 0 {
+		return 0
+	}
+	levels := make([]int32, 0, len(roles))
+	for _, r := range roles {
+		levels = append(levels, int32(r.Level))
+	}
+	inst := s.instMake(t, m.TeamID, len(roles), s.instMobLevel(t, levels), 0, nil, func(inst *instWorld) {
+		for _, r := range roles {
+			inst.orig[r.Roleid] = true
+			if p := s.world.Get(r.Roleid); p != nil {
+				v := s.world.snap(p)
+				inst.pending[r.Roleid] = place{v.WorldTid, v.X, v.Y, v.Z, v.Dir}
+			}
+		}
+	})
+	if inst == nil {
+		return 0
+	}
+	log.Printf("gogs: rpc instance %d (tid %d, map %d, key %d, team %d, roles %d)",
+		inst.id, t.id, t.mapTid, inst.key, m.TeamID, len(roles))
+	s.instTeamInfo(inst, teamInstOpen)
+	return inst.id
+}
+
 // handleChangeCS is player_change_cs.
 func (s *Server) handleChangeCS(m *uproto.PlayerChangeCS) {
 	re := &uproto.PlayerChangeCSRe{Roleid: m.Roleid, Flag: m.Flag, PlatformType: m.PlatformType, UclientSid: m.UclientSid}

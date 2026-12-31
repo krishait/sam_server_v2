@@ -219,6 +219,10 @@ func (s *Server) onInstanceCreateRPC(payload []byte) {
 		} else {
 			res.Retcode, res.InstanceID = 0, id
 		}
+	} else if err == nil && m.From == 0 {
+		if id := s.rpcCreateInstance(&m); id != 0 {
+			res.Retcode, res.InstanceID = 0, id
+		}
 	}
 	w := gnet.NewWriter(16)
 	res.Encode(w)
