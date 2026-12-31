@@ -234,10 +234,11 @@ type playerBag struct {
 	cashUsed  int32 // spent here, not yet in p.info
 	cashOps   int32
 	cashHeld  bool  // the DB is taking cash or bind cash (auction.go): nothing else spends it
-	effect    uint8 // RoleDetail.EffectLevel
-	maxEff    uint8 // RoleDetail.MaxEffectLevel
-	dirty     bool
-	cd        map[int]time.Time // cooldown id -> ready time
+	effect      uint8 // RoleDetail.EffectLevel
+	maxEff      uint8 // RoleDetail.MaxEffectLevel
+	dirty       bool
+	saveCounter int32             // RoleBag.DbSaveCounter, monotonically incremented for VitalRoleData & dirty PutRole
+	cd          map[int]time.Time // cooldown id -> ready time
 }
 
 // itemTmpl is what the bag needs from an item essence.
@@ -426,6 +427,7 @@ func (s *Server) loadBag(p *Player) *playerBag {
 	}
 	b.money = min(bag.Money, moneyCapacity)
 	b.bindCash = bag.BindCash
+	b.saveCounter = bag.DbSaveCounter
 	sizes := [5]int{clampSize(bag.NormalCapacity), clampSize(bag.EquipCapacity), clampSize(bag.ServantCapacity), invEquipSlots, 0}
 	lists := [5][]uproto.RoleItem{bag.NormalBackpack, bag.EquipBackpack, bag.ServantBackpack, bag.Equipment, bag.TempBackpack}
 	dropped := 0
@@ -472,9 +474,12 @@ func (s *Server) invSave(p *Player, v *roleData) {
 	v.CashUsed += b.cashUsed
 	v.CashSerial += b.cashOps
 	if !b.dirty {
+		v.Bag.DbSaveCounter = b.saveCounter
 		return
 	}
+	b.saveCounter++
 	b.store(&v.Bag)
+	v.Bag.DbSaveCounter = b.saveCounter
 	v.DataMask |= 0x01
 }
 

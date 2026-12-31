@@ -122,12 +122,16 @@ func (s *Server) activityOf(p *Player) int32 {
 
 func (s *Server) buildSyncRoleData(p *Player) *uproto.SyncRoleData {
 	at := s.world.snap(p)
+	var extra [3]byte
+	extra[0] = p.Gender
 	m := &uproto.SyncRoleData{Roleid: p.RoleID, Prof: at.Prof, Level: at.Level, WorldTid: s.mapTid(at.WorldTid), WorldType: 1,
-		Activity: s.activityOf(p), ExtraInfo: []byte{p.Gender}}
+		Activity: s.activityOf(p)}
 	if p.info != nil {
 		d := s.detailOf(p)
 		m.Branch, m.Contribution, m.ContributionTotal = d.Branch, d.LeagueContribution, d.LeagueContributionTotal
+		binary.BigEndian.PutUint16(extra[1:], d.SkinId)
 	}
+	m.ExtraInfo = extra[:]
 	if v, _ := s.vipOf(p); v > 0 {
 		m.VipLevel = uint8(v)
 	}

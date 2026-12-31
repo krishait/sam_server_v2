@@ -487,6 +487,7 @@ func TestSyncRoleDataActivity(t *testing.T) {
 	binary.LittleEndian.PutUint32(repu[repuVip*4:], 0)
 	p := &Player{RoleID: 77, Prof: 1, Level: 20, Gender: 1, WorldTid: 2, info: &roleData{}, visible: map[int64]bool{}}
 	p.info.Detail.ReputationData = repu
+	p.info.Detail.SkinId = 0x1234
 	s.world.add(p)
 	if got := s.activityOf(p); got != -10 {
 		t.Fatalf("activityOf = %d, want -10", got)
@@ -494,6 +495,9 @@ func TestSyncRoleDataActivity(t *testing.T) {
 	m := s.buildSyncRoleData(p)
 	if m.Activity != -10 || m.VipLevel != 0 || m.Roleid != 77 {
 		t.Fatalf("unexpected SyncRoleData: %+v", m)
+	}
+	if len(m.ExtraInfo) != 3 || m.ExtraInfo[0] != 1 || m.ExtraInfo[1] != 0x12 || m.ExtraInfo[2] != 0x34 {
+		t.Fatalf("ExtraInfo = %x, want 011234", m.ExtraInfo)
 	}
 	// Ensure syncRoleData safely returns without panicking when ctrl is nil.
 	s.syncRoleData(p)

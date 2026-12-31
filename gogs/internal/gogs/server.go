@@ -550,7 +550,12 @@ func (s *Server) putRole(p *Player) error {
 		return nil
 	}
 	v := s.roleValue(p, false)
-	res, err := s.db.call(uproto.TypePutRole, &uproto.PutRoleReq{Key: uproto.RoleId{Id: p.RoleID}, LineId: s.cfg.LineID, Value: v}, s.cfg.RPCTimeout)
+	res, err := s.db.call(uproto.TypePutRole, &uproto.PutRoleReq{
+		Key:      uproto.RoleId{Id: p.RoleID},
+		DataMask: int32(v.DataMask),
+		LineId:   s.cfg.LineID,
+		Value:    v,
+	}, s.cfg.RPCTimeout)
 	if err != nil {
 		return err
 	}

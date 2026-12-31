@@ -292,7 +292,9 @@ func (s *Server) vitalData(p *Player) uproto.VitalRoleData {
 		v.Bag = p.info.Bag
 	}
 	v.CashTotal = b.cashTotal
+	b.saveCounter++
 	b.store(&v.Bag)
+	v.Bag.DbSaveCounter = b.saveCounter
 	return v
 }
 
@@ -513,6 +515,9 @@ func (s *Server) applyVData(p *Player, h *syncHold, sent, got *uproto.VitalRoleD
 	var left []*invItem
 	sentMoney := sent.Bag.Money
 	b.mu.Lock()
+	if got.Bag.DbSaveCounter > b.saveCounter {
+		b.saveCounter = got.Bag.DbSaveCounter
+	}
 	if h != nil {
 		h.heldOut(sent)
 		if h.n > 0 {

@@ -3,6 +3,7 @@ package gogs
 import (
 	"encoding/binary"
 	"fmt"
+	"net"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -516,5 +517,104 @@ func TestExpiredMountMailAndGrowSysMail(t *testing.T) {
 	if len(sent) != 1 || sent[0].Mail.Header.Sender != mailWingExpired ||
 		string(sent[0].Mail.Header.Title) != string(uproto.EncodeUTF16LE("2002")) {
 		t.Fatalf("unexpected forwarded wing mail: %+v", sent)
+	}
+}
+
+func TestDbSaveCounterAndPutRoleMask(t *testing.T) {
+	s, _ := invTestServer(t, map[int32]*itemTmpl{500: {pile: 99}})
+	s.cfg.SaveTasks = true
+	p := invPlayer(s, 42, uproto.RoleBag{
+		DbSaveCounter:  9686,
+		Money:          1000,
+		NormalCapacity: 48,
+	})
+	v1 := s.vitalData(p)
+	if v1.Bag.DbSaveCounter != 9687 {
+		t.Fatalf("vitalData #1 DbSaveCounter = %d, want 9687", v1.Bag.DbSaveCounter)
+	}
+	v2 := s.vitalData(p)
+	if v2.Bag.DbSaveCounter != 9688 {
+		t.Fatalf("vitalData #2 DbSaveCounter = %d, want 9688", v2.Bag.DbSaveCounter)
+	}
+	got := v2
+	got.Bag.DbSaveCounter = 9695
+	s.applyVData(p, nil, &v2, &got)
+	rv := s.roleValue(p, false)
+	if rv.DataMask&0x01 == 0 || rv.Bag.DbSaveCounter != 9696 {
+		t.Fatalf("dirty roleValue mask=%#x counter=%d, want mask&1!=0 counter=9696", rv.DataMask, rv.Bag.DbSaveCounter)
+	}
+
+	// Clean player keeps its loaded DbSaveCounter and does not set bag bit.
+	clean := invPlayer(s, 43, uproto.RoleBag{DbSaveCounter: 500, NormalCapacity: 48})
+	_ = s.bagOf(clean)
+	cv := s.roleValue(clean, false)
+	if cv.DataMask&0x01 != 0 || cv.Bag.DbSaveCounter != 500 {
+		t.Fatalf("clean roleValue mask=%#x counter=%d, want mask&1==0 counter=500", cv.DataMask, cv.Bag.DbSaveCounter)
+	}
+
+	// Verify putRole puts v.DataMask onto PutRoleReq.DataMask (0x01 bag + 0x02 task).
+	st := s.taskSt()
+	st.mu.Lock()
+	st.roles[p.RoleID] = &roleTasks{status: 1, changed: true, data: []byte{1, 2, 3}}
+	st.mu.Unlock()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	reqCh := make(chan uproto.PutRoleReq, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		var buf []byte
+		tmp := make([]byte, 64*1024)
+		for {
+			n, err := conn.Read(tmp)
+			if n > 0 {
+				buf = append(buf, tmp[:n]...)
+				if typeID, payload, _, ok, ferr := gnet.PeekFrame(buf, maxFrame); ferr == nil && ok {
+					if typeID == uproto.TypePutRole && len(payload) >= 4 {
+						xid := binary.BigEndian.Uint32(payload) & ^gnet.RPCRequestBit
+						var req uproto.PutRoleReq
+						if derr := req.Decode(gnet.NewReader(payload[4:])); derr == nil {
+							reqCh <- req
+						}
+						res := enc(&uproto.RpcRetcode{Retcode: 0})
+						_, _ = conn.Write(gnet.Frame(uproto.TypePutRole, gnet.RPCPayload(xid, res)))
+					}
+					return
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	s.db = newLink("db", ln.Addr().String(), nil, nil)
+	s.db.start()
+	defer s.db.close()
+	deadline := time.Now().Add(2 * time.Second)
+	for !s.db.up.Load() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := s.putRole(p); err != nil {
+		t.Fatalf("putRole: %v", err)
+	}
+	select {
+	case req := <-reqCh:
+		if req.DataMask != 0x03 || req.Value.DataMask != 0x03 {
+			t.Fatalf("PutRoleReq.DataMask=%#x Value.DataMask=%#x, want 0x3/0x3", req.DataMask, req.Value.DataMask)
+		}
+		if req.Value.Bag.DbSaveCounter != 9697 {
+			t.Fatalf("PutRoleReq DbSaveCounter=%d, want 9697", req.Value.Bag.DbSaveCounter)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for PutRoleReq")
 	}
 }
