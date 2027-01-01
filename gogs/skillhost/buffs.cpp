@@ -774,15 +774,11 @@ void ObjectInterface::OnSkillCast(unsigned short skill, const XID&) {
 // gs ObjectInterface::SendAttackFeedBack -> MSG 0x28 to the attacker ->
 // ActiveImpl::MessageHandler: 1 attack (EF_AttackEnemy, attack HP/MP steal at
 // 5 %), 2 damage, 4 kill (target level? gs Object + 0xf0, NPC template id), 8 dodge
-void ObjectInterface::SendAttackFeedBack(const XID& to, int flags) {
-  if (!ours(_imp)) return;
- 
-  ActiveImpl* att = find(to);
-  if (!att || !att->buffs || att->dead) return;
+static void attackFeedBack(ActiveImpl* att, XID from, int flags, int lvl, int tid) {
+  if (!att->buffs || att->dead) return;
   BuffMan* m = att->buffs;
-  XID self = A->id;
   if (flags & 1) {
-    m->EF(P_ATTACK_ENEMY, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_ATTACK_ENEMY], &self); });
+    m->EF(P_ATTACK_ENEMY, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_ATTACK_ENEMY], &from); });
     int hpSteal = att->gsf<int>(0x136c), mpSteal = att->gsf<int>(0x1370);
     if (hpSteal > 0 && std::uniform_real_distribution<double>(0, 1)(g_rng) < 0.05) {
       ObjectInterface aoi(att);
@@ -793,12 +789,17 @@ void ObjectInterface::SendAttackFeedBack(const XID& to, int flags) {
       att->propsDirty = true;
     }
   }
-  if (flags & 2) m->EF(P_DAMAGE_ENEMY, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_DAMAGE_ENEMY], &self); });
-  if (flags & 4) {
-    int lvl = A->level(), tid = A->npc ? A->tid : 0;
-    m->EF(P_KILL_ENEMY, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_KILL_ENEMY], &self, lvl, tid); });
-  }
-  if (flags & 8) m->EF(P_ENEMY_DODGE, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_ENEMY_DODGE], &self); });
+  if (flags & 2) m->EF(P_DAMAGE_ENEMY, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_DAMAGE_ENEMY], &from); });
+  if (flags & 4) m->EF(P_KILL_ENEMY, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_KILL_ENEMY], &from, lvl, tid); });
+  if (flags & 8) m->EF(P_ENEMY_DODGE, [&](Buff* b) { vc<void>(b, kPoolVfunc[P_ENEMY_DODGE], &from); });
+}
+void ObjectInterface::SendAttackFeedBack(const XID& to, int flags) {
+  if (!ours(_imp)) return;
+  ActiveImpl* att = find(to);
+  if (!att) return;
+  post_msg([to = att->id.id, from = A->id, flags, lvl = A->level(), tid = A->npc ? A->tid : 0] {
+    if (ActiveImpl* att = findID(to)) attackFeedBack(att, from, flags, lvl, tid);
+  });
 }
 
 // BuffNotifier icons

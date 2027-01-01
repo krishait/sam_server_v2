@@ -79,6 +79,8 @@ chmod +x servman.sh
 ./servman.sh logs server1-samnet
 ```
 
+`skillhost` сам запускає себе наново після збою: у `ps` видно два процеси, `skillhost` (його pid у `run/`) і `sk-worker 127.0.0.1:порт`. Зупиняти треба перший. Причина збою пишеться в `game/logs/skillhost_*.log`.
+
 ## Оновлення бінарників із сирців
 
 На Windows з кореня `server_v2/`:

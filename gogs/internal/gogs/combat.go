@@ -163,7 +163,16 @@ func (c *combatSys) close() {
 // and the players again.
 func (c *combatSys) onUp() {
 	c.mu.Lock()
+	// It may have been started again in the middle of a fight (guard.cpp): the
+	// players go on with the HP they had, the dead are still dead.
+	was := c.actors
 	c.actors = map[int64]*combatActor{}
+	for id, a := range was {
+		if !a.npc && a.known {
+			c.actors[id] = &combatActor{known: true, hp: a.hp, maxHP: a.maxHP, mp: a.mp, maxMP: a.maxMP, walk: a.walk, run: a.run,
+				dead: a.dead, deaths: a.deaths, deathAt: a.deathAt, revivedAt: a.revivedAt, reviveWait: a.reviveWait}
+		}
+	}
 	c.worldMaps = map[int32]int32{}
 	c.mu.Unlock()
 	c.link.send(0x01, &skillW{b: c.hello})

@@ -51,9 +51,7 @@ func (l *skillLink) start() {
 			c, err := net.DialTimeout("tcp", l.addr, 3*time.Second)
 			if err != nil {
 				time.Sleep(backoff)
-				if backoff < 10*time.Second {
-					backoff *= 2
-				}
+				backoff = min(backoff*2, 2*time.Second) // a line without it has no combat
 				continue
 			}
 			backoff = time.Second

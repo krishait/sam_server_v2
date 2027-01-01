@@ -15,4 +15,4 @@ Files:
 - `gen_stubs.py` — stubs for `gs` functions not yet implemented (return `0`; with `-v`, log their names).
 - `build.sh` — build script: `LIBDIR=path/to/libskill.so sh build.sh`.
 
-Run: `./skillhost -listen 127.0.0.1:29900 -gs path/to/gs [-v] [-skdebug] [-noitems]`. Both `gs.conf` and `config/` must be located alongside `gs` (for gear, experience, and drops); `-noitems` disables the item system (kills will yield neither experience nor drops). `libskill.so` must be next to `skillhost` (rpath `$ORIGIN`) or in `LD_LIBRARY_PATH`.
+Run: `./skillhost -listen 127.0.0.1:29900 -gs path/to/gs [-v] [-single] [-skdebug] [-noitems]`. skillhost is two processes: the first one watches, the second one (`sk-worker` in `ps`) does the work and is started again within 1–2 s when it crashes (`guard.cpp`); `-single` turns that off (for gdb). Both `gs.conf` and `config/` must be located alongside `gs` (for gear, experience, and drops); `-noitems` disables the item system (kills will yield neither experience nor drops). `libskill.so` must be next to `skillhost` (rpath `$ORIGIN`) or in `LD_LIBRARY_PATH`.

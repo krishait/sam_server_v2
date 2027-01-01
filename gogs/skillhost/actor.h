@@ -5,6 +5,7 @@
 #include "items.h"
 #include "reward.h"
 
+#include <functional>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -206,6 +207,7 @@ struct ActiveImpl {
 
 extern std::map<int64_t, ActiveImpl*> g_actors;
 ActiveImpl* findID(int64_t id);
+void post_msg(std::function<void()> f);  // gs Game::SendMessage: after what runs now (host.cpp)
 ActiveImpl* find(const XID& x);
 bool strangers(ActiveImpl* a, ActiveImpl* b);  // host.cpp: one of them is there for another player only
 bool monster_foe(const ActiveImpl* mon, const ActiveImpl* t);  // may a monster (or its SubObject) fight t

@@ -13,6 +13,7 @@
 #include "actor.h"
 #include "buffs.h"
 #include "gsimage.h"
+#include "guard.h"
 #include "items.h"
 #include "learn.h"
 #include "reward.h"
@@ -42,6 +43,8 @@
 #include <algorithm>
 #include <cstring>
 #include <deque>
+#include <functional>
+#include <iterator>
 #include <list>
 #include <map>
 #include <new>
@@ -738,7 +741,44 @@ static bool canHit(ActiveImpl* att, ActiveImpl* t, int affect) {
   return dofilter(t, att, affect);
 }
 
+// ------------------------------------------------------------------ messages
+// gs Game::SendMessage only puts a message into MsgQueueList: what a skill or a
+// buff sends (0x24 enchant, 0x26 hurt, 0x28 attack feedback) counts after it is
+// through, and what the handling of a message sends waits for the next 50 ms
+// tick. Handled at once, a hit that sets off a buff that hits back goes deeper
+// into the stack with every step, until a fight of ten players ends the process.
+static std::vector<std::function<void()>> g_msgs;      // from a request or the tick: handled right after it
+static std::vector<std::function<void()>> g_nextMsgs;  // from the handling of a message: the next tick
+static bool g_inMsgs = false;
+void post_msg(std::function<void()> f) {
+  auto& q = g_inMsgs ? g_nextMsgs : g_msgs;
+  // buffs that set off each other in a crowd: gs would choke on it, we drop the rest of the tick
+  const size_t most = 20000;
+  if (q.size() >= most) {
+    static uint64_t last = 0;
+    if (!last || g_now - last > 1000) LOGI("skillhost: more than %zu messages in a tick, the rest is dropped\n", most);
+    last = g_now;
+    return;
+  }
+  q.push_back(std::move(f));
+}
+// tick: also what the last messages sent
+static void msgs_run(bool tick) {
+  if (tick && !g_nextMsgs.empty()) {
+    g_msgs.insert(g_msgs.begin(), std::make_move_iterator(g_nextMsgs.begin()), std::make_move_iterator(g_nextMsgs.end()));
+    g_nextMsgs.clear();
+  }
+  if (g_msgs.empty()) return;
+  std::vector<std::function<void()>> now;
+  now.swap(g_msgs);
+  g_inMsgs = true;
+  for (auto& f : now) f();
+  g_inMsgs = false;
+  buffs_flush();
+}
+
 static bool g_pkFlag = false;  // the hit counts for the PK value (AttackMSG bit 3)
+// A message 0x24 to t (ActiveImpl::MessageHandler), out of the queue only.
 static void deliver(int64_t attackerID, const Vector3& apos, ActiveImpl* t, AttackMSG m) {
   if (!t || t->dead || m.target_faction == 0) return;
   ActiveImpl* src = findID(attackerID);
@@ -761,6 +801,10 @@ static void deliver(int64_t attackerID, const Vector3& apos, ActiveImpl* t, Atta
   g_pkFlag = was;
 }
 
+static void postEnchant(int64_t attackerID, const Vector3& apos, ActiveImpl* t, const AttackMSG& m) {
+  post_msg([attackerID, apos, to = t->id.id, m] { deliver(attackerID, apos, findID(to), m); });
+}
+
 // gs tick rounding: 50 ms per tick (ms * 0.02f + 0.5f)
 static inline int msToTicks(int ms) {
   return ms > 0 ? (int)((float)ms * 0.02f + 0.5f) : 0;
@@ -776,7 +820,7 @@ static void enchantTo(ActiveImpl* att, ActiveImpl* t, AttackMSG& m, int delay) {
     g_pending.push_back(Pending{g_now + (uint64_t)ticks * 50, att->id.id, att->pos, t->id.id, m});
     return;
   }
-  deliver(att->id.id, att->pos, t, m);
+  postEnchant(att->id.id, att->pos, t, m);
 }
 
 void ObjectInterface::Enchant(const XID& target, AttackMSG& m, int delay) {
@@ -817,7 +861,7 @@ void ObjectInterface::TeamEnchant(AttackMSG& m, float range, bool excludeSelf, b
     to.push_back(t);
   }
   LOGV("skillhost: %lld TeamEnchant skill %u -> %zu members\n", (long long)att->id.id, m.skill_id, to.size());
-  for (auto t : to) deliver(att->id.id, att->pos, t, m);
+  for (auto t : to) postEnchant(att->id.id, att->pos, t, m);
 }
 
 static void applyRegion(const PendingRegion& r) {
@@ -857,7 +901,7 @@ static void applyRegion(const PendingRegion& r) {
     hit.push_back(t);
     if (r.maxCount && hit.size() >= r.maxCount) break;
   }
-  for (auto t : hit) deliver(r.attID, r.attPos, t, r.m);
+  for (auto t : hit) postEnchant(r.attID, r.attPos, t, r.m);
 }
 
 static void dispatchRegion(ActiveImpl* att, PendingRegion& r, AttackMSG& m, int delay) {
@@ -1006,22 +1050,16 @@ int ObjectInterface::DoDamage(const XID& att, const AttackMSG& m, int dmg, bool 
   return dmg;
 }
 void ObjectInterface::DoEnchant(const XID&, const AttackMSG&, int, bool, char, int, const Vector3&) {}
-// ActiveImpl::BeHurt only posts the hurt (message 0x26), it counts after the
-// skill or the buff that made it is through. libskill leaves 1 HP of what it
-// sees (SubHP), so two hurts of one skill kill only when the second one still
-// sees the HP before the first: skill 1523, by which a control monster ends
-// its instance, is two times 90 %.
-struct Hurt {
-  int64_t to;
-  XID att;
-  attacker_info_t ainfo;
-  int dmg;
-  bool flag;
-};
-static std::vector<Hurt> g_hurts;
+static void applyHurt(ActiveImpl* t, const XID& att, const attacker_info_t& ainfo, int dmg, bool flag);
+// ActiveImpl::BeHurt only posts the hurt (message 0x26). libskill leaves 1 HP
+// of what it sees (SubHP), so two hurts of one skill kill only when the second
+// one still sees the HP before the first: skill 1523, by which a control
+// monster ends its instance, is two times 90 %.
 void ObjectInterface::BeHurt(const XID& att, const attacker_info_t& ainfo, int dmg, bool flag, char) {
   if (A->dead || dmg <= 0 || invulnerable(A)) return;
-  g_hurts.push_back({A->id.id, att, ainfo, dmg, flag});
+  post_msg([to = A->id.id, att, ainfo, dmg, flag] {
+    if (ActiveImpl* t = findID(to)) applyHurt(t, att, ainfo, dmg, flag);
+  });
 }
 static void applyHurt(ActiveImpl* t, const XID& att, const attacker_info_t& ainfo, int dmg, bool flag) {
   if (t->dead || dmg <= 0 || invulnerable(t)) return;
@@ -1054,15 +1092,6 @@ static void applyHurt(ActiveImpl* t, const XID& att, const attacker_info_t& ainf
     die(t, realAtt);
     g_pkFlag = was;
   }
-}
-// hurts_apply is the message queue's turn; a hurt made by a hurt waits for the next.
-static void hurts_apply() {
-  if (g_hurts.empty()) return;
-  std::vector<Hurt> now;
-  now.swap(g_hurts);
-  for (const Hurt& h : now)
-    if (ActiveImpl* t = findID(h.to)) applyHurt(t, h.att, h.ainfo, h.dmg, h.flag);
-  buffs_flush();
 }
 void ObjectInterface::SendPerformSkill(unsigned short skill, unsigned char lvl, unsigned char stage, unsigned short ptime,
                                        unsigned char byServer, unsigned char flag, unsigned short, const XID* targets,
@@ -1220,7 +1249,7 @@ static void tickCasts() {
     if (it->due <= g_now) {
       Pending p = *it;
       it = g_pending.erase(it);
-      deliver(p.attacker, p.pos, findID(p.target), p.m);
+      if (ActiveImpl* t = findID(p.target)) postEnchant(p.attacker, p.pos, t, p.m);
     } else {
       ++it;
     }
@@ -2768,26 +2797,30 @@ static void dropClient() {
   g_actors.clear();
   g_pending.clear();
   g_pendingRegions.clear();
+  g_msgs.clear();
+  g_nextMsgs.clear();
   world_clear_maps();
   LOGI("skillhost: gogs disconnected, actors cleared\n");
 }
 
 int main(int argc, char** argv) {
-  const char* listen = "127.0.0.1:29900";
-  const char* gs = "./gs";
-  bool skdebug = false, noItems = false, noTasks = false;
+  std::string listen = "127.0.0.1:29900", gs = "./gs";  // copies: the worker gets another command line
+  bool single = false, skdebug = false, noItems = false, noTasks = false;
   for (int i = 1; i < argc; i++) {
     std::string a = argv[i];
     if (a == "-listen" && i + 1 < argc) listen = argv[++i];
     else if (a == "-gs" && i + 1 < argc) gs = argv[++i];
     else if (a == "-v") g_verbose = 1;
+    else if (a == "-single") single = true;  // for a debugger: one process, nobody starts it again
     else if (a == "-skdebug") skdebug = true;
     else if (a == "-noitems") noItems = true;
     else if (a == "-notasks") noTasks = true;
-    else { fprintf(stderr, "usage: skillhost [-listen 127.0.0.1:29900] [-gs path/to/gs] [-v] [-skdebug] [-noitems] [-notasks]\n"); return 2; }
+    else { fprintf(stderr, "usage: skillhost [-listen 127.0.0.1:29900] [-gs path/to/gs] [-v] [-single] [-skdebug] [-noitems] [-notasks]\n"); return 2; }
   }
+  if (!single) guard_start(argc, argv, listen);
+  guard_crashlog();
   signal(SIGPIPE, SIG_IGN);
-  if (!loadGsCode(gs)) return 1;
+  if (!loadGsCode(gs.c_str())) return 1;
   std::string gsDir = gs;
   {
     size_t sl = gsDir.rfind('/');
@@ -2817,7 +2850,8 @@ int main(int argc, char** argv) {
     perror("skillhost: listen");
     return 1;
   }
-  LOGI("skillhost: listening on %s\n", listen);
+  LOGI("skillhost: listening on %s\n", listen.c_str());
+  guard_ready();
   std::vector<unsigned char> rbuf;
   uint64_t nextTick = (nowMs() - g_start) + 50, nextBeat = (nowMs() - g_start) + 1000;
   for (;;) {
@@ -2854,6 +2888,7 @@ int main(int argc, char** argv) {
           if (rbuf.size() - off - 4 < n) break;
           In in(rbuf.data() + off + 5, n - 1);
           handle(rbuf[off + 4], in);
+          msgs_run(false);
           off += 4 + n;
         }
         buffs_flush();
@@ -2869,13 +2904,14 @@ int main(int argc, char** argv) {
       tasks_tick();
       taskLevelUps();
       buffs_flush();
+      msgs_run(true);
     }
     if (g_now >= nextBeat) {
       nextBeat = (g_now - nextBeat > 2000) ? (g_now + 1000) : (nextBeat + 1000);
       heartbeat();
       buffs_flush();
+      msgs_run(false);
     }
-    hurts_apply();
     if (g_client >= 0 && !g_wbuf.empty()) {
       ssize_t w = send(g_client, g_wbuf.data(), g_wbuf.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
       if (w > 0) g_wbuf.erase(g_wbuf.begin(), g_wbuf.begin() + w);
