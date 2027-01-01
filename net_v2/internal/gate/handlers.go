@@ -40,6 +40,9 @@ func (g *GateServer) handleClientFrame(sess *ClientSession, typeID uint32, paylo
 		if ign {
 			return true
 		}
+		if st == StateReadyGame && typeID == uproto.TypeLineData {
+			return true
+		}
 		log.Printf("gate[%d] sid=%d proto %d(%s) disallowed in state %d", g.cfg.ID, sess.sid, typeID, ProtoName(typeID), st)
 		return false
 	}

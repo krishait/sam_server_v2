@@ -1156,3 +1156,89 @@ func TestCentralLeaveThenCloseDoesNotBlockCampLogin(t *testing.T) {
 		t.Fatalf("re-entering camp after failed login did not assign camp 1, got %d", cid)
 	}
 }
+
+func TestCentralCampReturnClearsReservation(t *testing.T) {
+	cross := startDualClusterStack(t, 100, true, "")
+	home := startDualClusterStack(t, 2, false, cross.ctrl.centralHub.Addr().String())
+	waitUntil(t, "connected", func() bool {
+		return home.ctrl.CanCross() && len(cross.ctrl.centralHub.ConnectedClusterIDs()) == 1
+	})
+
+	cm := cross.ctrl.campInstMgr()
+	now := time.Date(2026, 12, 13, 21, 0, 0, 0, time.Local)
+	cm.nowFn = func() time.Time { return now }
+	cm.setTestConfig(campBattleInstConfig{
+		OpenAlways:   true,
+		PlayerLimit:  4,
+		Ratio:        20,
+		MinThreshold: 0,
+	})
+
+	const roleID int64 = 730099
+	aid := []byte("ca99")
+	const homeUSID uint32 = 9899
+	const crossUSID uint32 = 7899
+
+	seedCrossTestPlayer(t, home.st, aid, roleID, "CampRet", 2)
+	_ = home.gate.pc.SendProto(uproto.TypeRoleList, &uproto.RoleList{Handle: -1, Accountid: aid, UclientSid: homeUSID})
+	_ = waitProtoMatching(t, home.gate, uproto.TypeRoleListRe, func(b []byte) bool {
+		var re uproto.RoleListRe
+		return decodeProto(b, &re) == nil && re.Roleinfo.Id == roleID
+	})
+	loginTestPlayer(t, home, aid, roleID, homeUSID, nil, nil)
+
+	// Enter camp -> creates instance 9301 on cross.line.
+	go func() {
+		_ = waitInstanceCreateRPC(t, cross.line, 9301)
+	}()
+	_ = home.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdEnterCampInst, P1_64: roleID, P1: 1})
+	fr := waitCrossProto(t, home.gate, uproto.TypePlayerEnterCampRe)
+	var ecRe uproto.PlayerEnterCampRe
+	if err := decodeProto(fr.payload, &ecRe); err != nil || ecRe.Retcode != 0 {
+		t.Fatalf("first camp enter = %+v err=%v, want ret=0", ecRe, err)
+	}
+	_ = waitProtoMatching(t, home.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+		var m uproto.PlayerChangeCS
+		return decodeProto(b, &m) == nil && m.Roleid == roleID && m.Flag == 1 && m.PlatformType == campPlatformType
+	})
+
+	// Complete cross login into camp instance.
+	login := completeCrossLogin(t, home, cross, aid, roleID, homeUSID, crossUSID, campPlatformType)
+	if login.LoginType != loginTypeCamp || login.WorldTid != 9301 {
+		t.Fatalf("Camp PlayerLogin = %+v, want LoginType=28 WorldTid=9301", login)
+	}
+
+	// NotifyCampStatus(2) initiates ChangeCS(flag=2). Cross line answers PlayerChangeCSRe (no PlayerLogout).
+	_ = cross.line.pc.SendProto(uproto.TypeNotifyCampStatus, &uproto.NotifyCampStatus{Status: 2, LineID: 1, InstID: 9301})
+	_ = waitProtoMatching(t, cross.line, uproto.TypePlayerChangeCS, func(b []byte) bool {
+		var c uproto.PlayerChangeCS
+		return decodeProto(b, &c) == nil && c.Roleid == roleID && c.Flag == 2 && c.PlatformType == campPlatformType
+	})
+	_ = waitProtoMatching(t, cross.line, uproto.TypeAllCampScoreSync, func([]byte) bool { return true })
+
+	_ = cross.line.pc.SendProto(uproto.TypePlayerChangeCSRe, &uproto.PlayerChangeCSRe{
+		Retcode:      0,
+		Roleid:       roleID,
+		Flag:         2,
+		PlatformType: campPlatformType,
+		UclientSid:   crossUSID,
+	})
+	waitUntil(t, "camp reservation cleared on ChangeCS flag=2", func() bool {
+		return cm.getCampID(roleID) == 0
+	})
+
+	// Complete return login on home cluster, then re-enter camp immediately (no 541 / 2-minute TTL wait).
+	loginTestPlayer(t, home, aid, roleID, homeUSID, nil, nil)
+	_ = cross.line.pc.SendProto(uproto.TypeNotifyCampStatus, &uproto.NotifyCampStatus{Status: 1, LineID: 1, InstID: 9301})
+	_ = waitProtoMatching(t, cross.line, uproto.TypeAllCampScoreSync, func([]byte) bool { return true })
+
+	_ = home.line.pc.SendProto(uproto.TypeCommonCommand, &uproto.CommonCommand{Cmd: commonCmdEnterCampInst, P1_64: roleID, P1: 1})
+	fr = waitProtoMatching(t, home.gate, uproto.TypePlayerEnterCampRe, func(b []byte) bool {
+		var r uproto.PlayerEnterCampRe
+		return decodeProto(b, &r) == nil && r.Roleid == roleID
+	})
+	var reenterRe uproto.PlayerEnterCampRe
+	if err := decodeProto(fr.payload, &reenterRe); err != nil || reenterRe.Retcode != 0 {
+		t.Fatalf("immediate camp re-enter after return = %+v err=%v, want ret=0", reenterRe, err)
+	}
+}

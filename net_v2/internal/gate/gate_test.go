@@ -1115,3 +1115,86 @@ func TestChangeCSReSetsReadyCloseClearsAccountAndStopsBroadcasts(t *testing.T) {
 		}
 	}
 }
+
+func TestReadyGameIgnoresPrematureLineData(t *testing.T) {
+	ctrlLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctrlLn.Close()
+
+	ctrlAccepted := make(chan *mockPeerConn, 1)
+	go func() {
+		conn, err := ctrlLn.Accept()
+		if err == nil {
+			ctrlAccepted <- &mockPeerConn{conn: conn}
+		}
+	}()
+
+	srv := NewGateServer(InstanceConfig{
+		ID:                2,
+		GateListen:        "127.0.0.1:0",
+		LineListen:        "127.0.0.1:0",
+		CtrlAddr:          ctrlLn.Addr().String(),
+		MaxAccounts:       3000,
+		HalfLoginAccounts: 6000,
+		ClientVersion:     210,
+		TCPNoDelay:        true,
+	})
+	if err := srv.Start(); err != nil {
+		t.Fatalf("srv.Start: %v", err)
+	}
+	defer srv.Close()
+
+	var ctrlPeer *mockPeerConn
+	select {
+	case ctrlPeer = <-ctrlAccepted:
+		defer ctrlPeer.conn.Close()
+	case <-time.After(3 * time.Second):
+		t.Fatal("ctrl accept timeout")
+	}
+
+	c1, c2 := net.Pipe()
+	t.Cleanup(func() { _ = c1.Close(); _ = c2.Close() })
+
+	const sid uint32 = 428
+	const roleID int64 = 20578304
+	sess := &ClientSession{
+		sid:            sid,
+		conn:           c1,
+		state:          StateReadyGame,
+		ignore:         false,
+		inGame:         true,
+		status:         3,
+		roleID:         roleID,
+		lineID:         1,
+		stateEnteredAt: time.Now(),
+		lastRecvAt:     time.Now(),
+		accountID:      []byte("acc-re"),
+	}
+	srv.mu.Lock()
+	srv.sessions[sid] = sess
+	srv.mu.Unlock()
+
+	ldW := gnet.NewWriter(8)
+	(&uproto.LineData{Data: []byte{0x0c, 0x00}}).Encode(ldW)
+	if ok := srv.handleClientFrame(sess, uproto.TypeLineData, ldW.Bytes()); !ok {
+		t.Fatal("premature LineData in StateReadyGame with ignore=false closed the session")
+	}
+
+	ewW := gnet.NewWriter(16)
+	(&uproto.EnterWorld{Roleid: roleID}).Encode(ewW)
+	if ok := srv.handleClientFrame(sess, uproto.TypeEnterWorld, ewW.Bytes()); !ok {
+		t.Fatal("EnterWorld after premature LineData failed")
+	}
+	fr, err := ctrlPeer.recv(2 * time.Second)
+	if err != nil || fr.typeID != uproto.TypeEnterWorld {
+		t.Fatalf("expected TypeEnterWorld on ctrl, got id=%d err=%v", fr.typeID, err)
+	}
+	sess.mu.Lock()
+	st := sess.state
+	sess.mu.Unlock()
+	if st != StateDataExchgServer {
+		t.Fatalf("state after EnterWorld = %v, want StateDataExchgServer", st)
+	}
+}
