@@ -1020,6 +1020,9 @@ func TestGrowCompensate(t *testing.T) {
 		if strings.HasPrefix(l, "compensate_exp_info") {
 			t.Log(l)
 		}
+		if strings.HasPrefix(l, "self_inventory") { // the bags come from invAllData, and the client cannot read the short form (75)
+			t.Errorf("a bag from growthhost: %.80s", l)
+		}
 	}
 	s.growExpGain(p, 500)
 	s.growCall(p, "heartbeat", growStep{})

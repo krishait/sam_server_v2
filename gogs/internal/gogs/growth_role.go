@@ -1038,7 +1038,7 @@ var growEntryIDs = map[uint16]bool{
 
 // growDataSkip: packets of get_all_data gogs makes by itself.
 var growDataSkip = map[uint16]bool{
-	s2cInvDetailData: true, s2cCooldownData: true, s2cInstGradesAll: true, s2cInstTimesData: true, s2cTaskData: true,
+	s2cInventory: true, s2cInvDetailData: true, s2cCooldownData: true, s2cInstGradesAll: true, s2cInstTimesData: true, s2cTaskData: true,
 	s2cBindCash: true, s2cPlayerCash: true, s2cOwnMoney: true, s2cRandomStoreData: true, s2cPlayerSkinData: true,
 	s2cVipInfo: true, s2cLongCooldownData: true, s2cExchangeLimitInfo: true, s2cMazeInfo: true,
 }
