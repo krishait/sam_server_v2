@@ -993,8 +993,12 @@ func (s *Server) combatKeep(p *Player, v *roleData) {
 		if a := c.actors[p.RoleID]; a != nil && a.known {
 			v.Detail.Hp, v.Detail.Mp = a.maxHP, a.maxMP
 		}
-	} else if a := c.actors[p.RoleID]; a != nil && a.known && !a.dead && a.hp > 0 {
-		v.Detail.Hp, v.Detail.Mp = a.hp, a.mp
+	} else if a := c.actors[p.RoleID]; a != nil && a.known {
+		if !a.dead && a.hp > 0 {
+			v.Detail.Hp, v.Detail.Mp = a.hp, a.mp
+		} else if v.Detail.Hp <= 0 && a.maxHP > 0 {
+			v.Detail.Hp, v.Detail.Mp = a.maxHP, a.maxMP
+		}
 	}
 }
 

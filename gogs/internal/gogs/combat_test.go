@@ -502,3 +502,112 @@ func TestSyncRoleDataActivity(t *testing.T) {
 	// Ensure syncRoleData safely returns without panicking when ctrl is nil.
 	s.syncRoleData(p)
 }
+
+func TestLeavePersistsHPMP(t *testing.T) {
+	run := func(name string, status int, a *combatActor) uproto.PutRoleReq {
+		t.Helper()
+		cfg := DefaultConfig()
+		cfg.SaveRoles = true
+		s := New(cfg)
+		p := &Player{RoleID: 55, WorldTid: 30001, info: &roleData{}, visible: map[int64]bool{}}
+		p.info.Detail.Hp, p.info.Detail.Mp = 0, 0
+		s.world.add(p)
+		inst := &instWorld{
+			id:      1,
+			key:     30001,
+			t:       &instTempl{id: 6779},
+			players: map[int64]*instPlayer{p.RoleID: {}},
+			battle:  &battleField{status: status},
+		}
+		st := s.instSt()
+		st.mu.Lock()
+		st.in[p.RoleID] = inst
+		st.mu.Unlock()
+		c := &combatSys{
+			s:       s,
+			link:    &skillLink{},
+			targets: map[int64]int64{},
+			byTgt:   map[int64]map[int64]bool{},
+			actors:  map[int64]*combatActor{p.RoleID: a},
+		}
+		s.combat = c
+
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("%s: listen: %v", name, err)
+		}
+		defer ln.Close()
+		reqCh := make(chan uproto.PutRoleReq, 1)
+		go func() {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			var buf []byte
+			tmp := make([]byte, 64*1024)
+			for {
+				n, err := conn.Read(tmp)
+				if n > 0 {
+					buf = append(buf, tmp[:n]...)
+					if typeID, payload, _, ok, ferr := gnet.PeekFrame(buf, maxFrame); ferr == nil && ok {
+						if typeID == uproto.TypePutRole && len(payload) >= 4 {
+							xid := binary.BigEndian.Uint32(payload) & ^gnet.RPCRequestBit
+							var req uproto.PutRoleReq
+							if derr := req.Decode(gnet.NewReader(payload[4:])); derr == nil {
+								reqCh <- req
+							}
+							res := enc(&uproto.RpcRetcode{Retcode: 0})
+							_, _ = conn.Write(gnet.Frame(uproto.TypePutRole, gnet.RPCPayload(xid, res)))
+						}
+						return
+					}
+				}
+				if err != nil {
+					return
+				}
+			}
+		}()
+		s.db = newLink("db", ln.Addr().String(), nil, nil)
+		s.db.start()
+		defer s.db.close()
+		deadline := time.Now().Add(2 * time.Second)
+		for !s.db.up.Load() && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		s.leave(p.RoleID)
+
+		if _, still := c.actor(p.RoleID); still {
+			t.Fatalf("%s: actor still present after leave", name)
+		}
+		select {
+		case req := <-reqCh:
+			return req
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s: timed out waiting for PutRoleReq", name)
+			return uproto.PutRoleReq{}
+		}
+	}
+
+	// Case 1: battlefield finished -> full maxHP/maxMP and active cooldown persisted.
+	cd := skillCD{at: time.Now().Add(30 * time.Second), most: 30000}
+	req := run("battleDone", battleDone, &combatActor{
+		known: true, hp: 500, maxHP: 1200, mp: 100, maxMP: 300,
+		cds: map[int32]skillCD{101: cd},
+	})
+	if req.Value.Detail.Hp != 1200 || req.Value.Detail.Mp != 300 {
+		t.Fatalf("battleDone PutRole HP/MP = %d/%d, want 1200/300", req.Value.Detail.Hp, req.Value.Detail.Mp)
+	}
+	if _, most, ok := readCooldown(req.Value.Detail.CooldownData, 101); !ok || most != 30000 {
+		t.Fatalf("battleDone cooldown 101 missing: ok=%v most=%d", ok, most)
+	}
+
+	// Case 2: early leave while dead after p.info.Detail.Hp=0 entry -> restored to maxHP/maxMP (not 0).
+	req = run("earlyDead", battleOpen, &combatActor{
+		known: true, dead: true, hp: 0, maxHP: 1200, mp: 0, maxMP: 300,
+	})
+	if req.Value.Detail.Hp != 1200 || req.Value.Detail.Mp != 300 {
+		t.Fatalf("earlyDead PutRole HP/MP = %d/%d, want 1200/300", req.Value.Detail.Hp, req.Value.Detail.Mp)
+	}
+}

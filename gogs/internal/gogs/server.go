@@ -490,7 +490,6 @@ func (s *Server) leave(roleID int64) {
 	s.ladderOut(p) // ladder.go: before the role is saved
 	s.chaosLost(p) // chaos.go, birth.go
 	s.mazeOut(p)   // maze.go: needs the HP
-	s.combatLeave(roleID)
 	if s.cfg.SaveRoles {
 		if err := s.putRole(p); err != nil {
 			log.Printf("gogs: save role=%d: %v", roleID, err)
@@ -499,6 +498,7 @@ func (s *Server) leave(roleID int64) {
 	if p.gone != nil { // world.go: from here on nobody makes the role's state again
 		p.gone.Store(true)
 	}
+	s.combatLeave(roleID) // after putRole: combatKeep and combatSaveCooldowns need the actor
 	s.mountLeave(roleID)
 	s.invLeave(roleID)
 	s.equipLeave(roleID)
